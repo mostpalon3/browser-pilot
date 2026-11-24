@@ -1,0 +1,160 @@
+// Browser Pilot daemon: one local process that the extension(s) connect to and the `pilot` CLI talks to.
+// Listens on 127.0.0.1 only. CLI calls need the token from ~/.browser-pilot/config.json; browsers cannot forge them.
+import http from 'node:http';
+import { Bridge, isInternalUrl } from './bridge.mjs';
+import { ensureConfig, buildId, readBody, safeJson, parseArgs, sleep } from './util.mjs';
+
+const cfg = ensureConfig();
+const bridge = new Bridge(cfg);
+const BUILD = buildId();
+const state = { pinned: null, started: Date.now(), lastRpc: Date.now(), busy: 0, servers: new Map() };
+const IDLE_EXIT_MS = (Number(process.env.BROWSER_PILOT_IDLE_MIN) || 120) * 60000;
+const STICKY_IDLE_MS = 10 * 60000;
+
+const BOOLS = ['reload', 'full', 'bg', 'main', 'json', 'clear', 'enter', 'all', 'hires', 'replay', 'live', 'probe-maps',
+  'with-storage', 'force', 'viewport', 'bodies', 'active', 'quiet', 'deep', 'guard', 'keep', 'slow', 'mirror-only', 'lite', 'here', 'source-stack', 'find', 'isolated', 'double', 'values', 'stop', 'responsive', 'states', 'static', 'dry-run',
+  'echo', 'fail', 'trace', 'once', 'hold', 'send-to-server', 'current', 'writes', 'strict'];
+const MULTI = ['set', 'del', 'from'];
+
+const NO_BROWSER = `No browser is connected to Browser Pilot.
+  - First time? Run \`pilot setup\` (30-second, one-time extension install).
+  - Already installed? Click the Browser Pilot toolbar icon and switch on "Allow Claude to connect".`;
+
+const commands = {};
+for (const mod of ['control', 'clone', 'verify', 'flow', 'target', 'scaffold', 'site', 'simcmd']) {
+  try { Object.assign(commands, (await import(`./${mod}.mjs`)).commands); }
+  catch (e) { console.error(`[daemon] module ${mod} failed to load:`, e.stack || e); }
+}
+
+/** Reload a memory-saver-discarded tab where it sits (it stays in the background) and wait for it to be a page again. */
+async function reviveTab(browser, tab) {
+  await browser.chrome('tabs.reload', tab.id).catch(() => {});
+  for (let i = 0; i < 80; i++) {
+    await sleep(250);
+    let t = await browser.chrome('tabs.get', tab.id).catch(() => null);
+    if (!t) t = (await browser.chrome('tabs.query', { windowId: tab.windowId, index: tab.index }).catch(() => []))[0];   // the id can change when a tab is restored
+    if (t && !t.discarded && t.status === 'complete') return { ...tab, id: t.id, url: t.url || tab.url, title: t.title || tab.title, discarded: false };
+  }
+  throw new Error(`The tab "${tab.title || tab.url}" was unloaded by the browser to save memory and did not come back within 20s. Click it once, then try again.`);
+}
+
+async function resolveTarget(flags = {}, { wait = 9000 } = {}) {
+  if (!(await bridge.waitForBrowser(wait))) throw new Error(NO_BROWSER);
+  let browsers = bridge.list();
+  if (flags.browser) {
+    const q = String(flags.browser).toLowerCase();
+    browsers = browsers.filter((b) => b.short === q || b.id.startsWith(q) || b.name.toLowerCase().includes(q));
+    if (!browsers.length) throw new Error(`No connected browser matches "${flags.browser}". Run: pilot status`);
+  }
+  browsers.sort((a, b) => b.lastFocus - a.lastFocus);
+  const make = async (browser, tab) => {
+    if (isInternalUrl(tab.url)) throw new Error(`"${tab.url || 'this tab'}" is an internal browser page and cannot be driven. Switch to a normal web page (or pass --tab).`);
+    if (tab.discarded && browser.kind === 'extension') tab = await reviveTab(browser, tab);
+    const session = bridge.session(browser, tab.id);
+    if (session.state.sim) session.state.sim.touched = Date.now();
+    return { browser, tab, session };
+  };
+  if (flags.tab === '') throw new Error('--tab needs a value: a tab id from `pilot tabs`, or part of its title or URL.');
+  if (flags.tab != null && flags.tab !== true) {
+    const want = String(flags.tab), m = /^(b\d+):(.+)$/.exec(want), bq = m && m[1], tq = (m ? m[2] : want).toLowerCase();
+    for (const b of browsers) {
+      if (bq && b.short !== bq) continue;
+      const tabs = await b.tabs();
+      let t = tabs.find((x) => String(x.id).toLowerCase() === tq) || (tq.length >= 6 && tabs.find((x) => String(x.id).toLowerCase().startsWith(tq)));
+      if (!t) { const hit = tabs.filter((x) => (x.url + ' ' + x.title).toLowerCase().includes(tq)); t = hit.find((x) => x.active) || hit[0]; }
+      if (t) return make(b, t);
+    }
+    throw new Error(`No tab matches "${want}". Run: pilot tabs`);
+  }
+  if (state.pinned) {
+    const b = bridge.browsers.get(state.pinned.browserId);
+    const t = b && b.connected && (await b.tabs()).find((x) => x.id === state.pinned.tabId);
+    if (t) return make(b, t);
+    state.pinned = null;
+  }
+  for (const b of browsers) { const t = await b.activeTab(); if (t && !isInternalUrl(t.url)) return make(b, t); }
+  throw new Error('No normal web page is open in the connected browser. Open the page you want and try again.');
+}
+
+commands.status = async (ctx) => {
+  await bridge.waitForBrowser(ctx.flags.wait ? Number(ctx.flags.wait) : 3500);
+  const lines = [`daemon   running on 127.0.0.1:${cfg.port} (pid ${process.pid}, up ${Math.round((Date.now() - state.started) / 1000)}s)`];
+  const list = bridge.list().sort((a, b) => b.lastFocus - a.lastFocus);
+  if (!list.length) lines.push('browsers none connected', '', NO_BROWSER);
+  for (const b of list) {
+    const tabs = await b.tabs().catch(() => []);
+    const act = await b.activeTab().catch(() => null);
+    lines.push(`browser  ${b.short}  ${b.name} ${b.info.version || ''}  (${tabs.length} tabs, via ${b.kind})`);
+    if (act) lines.push(`  active ${act.id}  ${act.title.slice(0, 60)}  ${act.url.slice(0, 90)}`);
+  }
+  if (state.pinned) lines.push(`pinned   tab ${state.pinned.tabId} (pilot use active to unpin)`);
+  const att = [...bridge.sessions.values()].map((s) => s.tabId);
+  if (att.length) lines.push(`attached ${att.join(', ')}`);
+  for (const s of bridge.sessions.values()) if (s.state.sim) lines.push(`simulating tab ${s.tabId}: writes are answered in the browser and not sent (pilot sim status · pilot sim off)`);
+  return lines.join('\n');
+};
+commands.connect = async (ctx) => {
+  const b = await bridge.addCdp(ctx.args[0] || '9222');
+  return `connected ${b.short}: ${b.name}`;
+};
+commands.detach = async () => { const n = bridge.sessions.size; await bridge.releaseAll(); return `released ${n} tab${n === 1 ? '' : 's'}`; };
+
+const server = http.createServer(async (req, res) => {
+  const end = (code, body, type = 'application/json') => { res.writeHead(code, { 'content-type': type }); res.end(typeof body === 'string' ? body : JSON.stringify(body)); };
+  try {
+    if (!/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host || '')) return end(403, { error: 'bad host' });
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (url.pathname.startsWith('/ext/')) return await bridge.handleExt(req, res, url);
+    if (req.headers.origin || req.headers['x-bp-token'] !== cfg.token) return end(401, { error: 'unauthorized' });
+    if (url.pathname === '/status') return end(200, { ok: true, build: BUILD, pid: process.pid, browsers: bridge.list().length, busy: state.busy, holds: [...bridge.sessions.values()].filter((s) => s.holds > 0).length });
+    if (url.pathname === '/shutdown') { end(200, { ok: true }); return shutdown(); }
+    if (url.pathname === '/rpc' && req.method === 'POST') {
+      const body = safeJson((await readBody(req)).toString('utf8'), {});
+      const [name, ...rest] = body.argv || [];
+      const fn = commands[name];
+      res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+      const emit = (o) => { try { res.write(JSON.stringify(o) + '\n'); } catch {} };
+      if (!fn) { emit({ ok: false, error: `Unknown command "${name}". Run: pilot help` }); return res.end(); }
+      const { _: args, flags } = parseArgs(rest, BOOLS, name === 'sim' ? MULTI : []);
+      const ctx = {
+        name, args, flags, cwd: body.cwd || process.cwd(), bridge, state, cfg,
+        log: (msg) => emit({ log: String(msg) }),
+        target: (opts) => resolveTarget(flags, opts),
+        targetFor: (f, opts) => resolveTarget(f, opts),
+      };
+      state.busy++; state.lastRpc = Date.now();
+      try { emit({ ok: true, out: await fn(ctx) }); }
+      catch (e) { emit({ ok: false, error: String((e && e.message) || e), stack: process.env.BROWSER_PILOT_DEBUG ? e.stack : undefined }); console.error(`[${name}]`, e.stack || e); }
+      finally { state.busy--; state.lastRpc = Date.now(); }
+      return res.end();
+    }
+    end(404, { error: 'not found' });
+  } catch (e) { try { end(500, { error: String(e.message || e) }); } catch {} }
+});
+
+async function shutdown() {
+  // a tab left in a simulated state must not start sending for real: tell each page first, then let go
+  try { await Promise.race([Promise.all([...bridge.sessions.values()].filter((s) => s.state.sim).map((s) => s.state.sim.stop({ keep: true, reason: 'the pilot daemon stopped' }))), sleep(2500)]); } catch {}
+  try { await Promise.race([bridge.releaseAll(), sleep(1500)]); } catch {}
+  for (const s of state.servers.values()) { try { s.kill(); } catch {} }
+  process.exit(0);
+}
+
+// Housekeeping: drop the "being debugged" banner when a tab is no longer in use; exit when nobody needs us.
+setInterval(() => {
+  const now = Date.now();
+  for (const s of bridge.sessions.values()) {
+    if (s.holds > 0 || state.busy) continue;
+    if (now - s.lastUsed > (s.sticky ? STICKY_IDLE_MS : 4000)) bridge.release(s).catch(() => {});
+  }
+  if (!state.busy && now - state.lastRpc > IDLE_EXIT_MS && ![...bridge.sessions.values()].some((s) => s.holds)) shutdown();
+}, 2000).unref();
+
+server.on('error', (e) => { console.error('[daemon] cannot listen:', e.message); process.exit(e.code === 'EADDRINUSE' ? 3 : 1); });
+server.listen(cfg.port, '127.0.0.1', async () => {
+  console.error(`[daemon] listening on 127.0.0.1:${cfg.port} build ${BUILD}`);
+  if (process.env.BROWSER_PILOT_CDP) { try { await bridge.addCdp(process.env.BROWSER_PILOT_CDP); } catch (e) { console.error('[daemon] cdp connect failed:', e.message); } }
+});
+process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
+process.on('unhandledRejection', (e) => console.error('[daemon] unhandled rejection:', e && e.stack || e));
+process.on('uncaughtException', (e) => console.error('[daemon] uncaught exception:', e && e.stack || e));

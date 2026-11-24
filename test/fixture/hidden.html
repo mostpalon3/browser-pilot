@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Hidden Tab Probe</title>
+<style>body{margin:0;font:16px/1.5 system-ui}section{min-height:900px;padding:32px;border-bottom:1px solid #ddd}
+.reveal{opacity:0;transform:translateY(30px);transition:opacity .3s,transform .3s}.reveal.revealed{opacity:1;transform:none}
+img{display:block;width:200px;height:200px}</style></head><body>
+<section><h1>Hidden tab probe</h1><p>frames: <b id="raf">0</b> · timer ticks: <b id="ti">0</b></p><p id="log"></p></section>
+<section><h2 class="reveal" id="r1">Revealed on scroll 1</h2><img id="lazy1" loading="lazy" src="img/a.svg" alt="lazy one"></section>
+<section><h2 class="reveal" id="r2">Revealed on scroll 2</h2><img id="lazy2" loading="lazy" src="img/b.svg" alt="lazy two"></section>
+<section><h2 class="reveal" id="r3">Revealed on scroll 3</h2><div id="late"></div></section>
+<script>
+const L=[],t0=performance.now(),log=m=>{L.push(Math.round(performance.now()-t0)+'ms '+m);document.getElementById('log').textContent=L.join(' | ')};
+log('start '+document.visibilityState);
+document.addEventListener('visibilitychange',()=>log(document.visibilityState));
+let raf=0;(function tick(){raf++;document.getElementById('raf').textContent=raf;requestAnimationFrame(tick)})();
+let ti=0;setInterval(()=>{ti++;document.getElementById('ti').textContent=ti},100);
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('revealed');if(e.target.id==='r3')document.getElementById('late').textContent='Loaded when section 3 came into view'}}),{threshold:.2});
+document.querySelectorAll('.reveal').forEach(e=>io.observe(e));
+</script></body></html>

@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Provider frame</title><style>body{margin:0;padding:12px;font:14px system-ui}</style></head>
+<body><span id="s">Provider frame ready</span>
+<script>
+addEventListener('message', async (e) => {
+  if (!e.data || !e.data.go) return;
+  try { const r = await fetch('/api/provider/confirm', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ intent: 'pi_test' }) }); document.getElementById('s').textContent = 'confirmed ' + r.status; parent.postMessage({ frameDone: r.status }, '*'); }
+  catch (err) { parent.postMessage({ frameDone: 'error' }, '*'); }
+});
+</script></body></html>

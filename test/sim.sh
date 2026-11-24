@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Simulation test: walk a checkout that must not really happen and prove that nothing which changes data reached the
+# server. The fixture server remembers every non-GET request and every WebSocket frame it receives.
+# Runs in a throwaway headless browser profile with its own daemon; your browser is not touched.
+#   test/sim.sh
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"; PILOT="$ROOT/bin/pilot"; TMP="$(mktemp -d)"; SP=8947
+export BROWSER_PILOT_HOME="$TMP/home" BROWSER_PILOT_PORT="${BROWSER_PILOT_PORT:-17587}"
+BROWSER="${BROWSER_BIN:-/Applications/Brave Browser.app/Contents/MacOS/Brave Browser}"
+[ -x "$BROWSER" ] || { echo "Set BROWSER_BIN to a Chromium-based browser that accepts --load-extension"; exit 2; }
+cleanup() { "$PILOT" stop >/dev/null 2>&1 || true; kill "${SITE_PID:-}" "${BR_PID:-}" 2>/dev/null || true; rm -rf "$TMP"; }
+trap cleanup EXIT
+node "$ROOT/test/server.mjs" $SP >/dev/null 2>&1 & SITE_PID=$!; disown $SITE_PID 2>/dev/null || true
+"$PILOT" status >/dev/null 2>&1 || true
+"$BROWSER" --headless=new --user-data-dir="$TMP/profile" --no-first-run --disable-features=DisableLoadExtensionCommandLineSwitch \
+  --load-extension="$BROWSER_PILOT_HOME/extension" --window-size=1440,900 "http://127.0.0.1:$SP/shop.html" >/dev/null 2>&1 & BR_PID=$!
+for i in $(seq 1 40); do "$PILOT" status 2>/dev/null | grep -q "^browser" && break; sleep 0.5; done
+"$PILOT" status | grep -q "^browser" || { echo "FAIL: extension did not connect"; exit 1; }
+fail=0; check() { if echo "$2" | grep -Eq "$3"; then echo "ok    $1"; else echo "FAIL  $1"; echo "$2" | head -14; fail=1; fi; }
+B="http://127.0.0.1:$SP"; sent() { curl -s "$B/__writes" | grep -o '"kind":"http"' | wc -l | tr -d ' '; }; frames() { curl -s "$B/__writes" | grep -c 'paying' || true; }
+mkdir -p "$TMP/work" && cd "$TMP/work"
+
+# ---- 1. a payment that is never sent, and the screen after it
+out=$("$PILOT" sim on --reload 2>&1)
+check "simulation covers the page and the provider frame"   "$out" 'covered +this page \+ 1 frame from other sites'
+check "it learned the page's own requests"                  "$out" 'knows +[2-9] real answers'
+"$PILOT" eval "fetch('/api/payments/8831').then(r=>r.json()).then(j=>j.id)" >/dev/null 2>&1      # the app shows an earlier payment
+out=$("$PILOT" click '#pay' 2>&1)
+check "the payment is answered in the browser"              "$out" 'POST /api/payments'
+check "… shaped like a recorded payment, with a new id"     "$out" 'not sent, answered here → 200 · sibling: shaped like GET /api/payments/:id.*new id'
+check "… and the page's reads of it are traced"             "$out" 'the page read: .*status'
+check "the read of the invented id is answered here too"    "$out" 'the simulated object itself'
+check "the app moved on to its confirmation screen"         "$("$PILOT" text '#result' 2>&1)" 'Payment confirmed'
+check "the card number is not in the log"                   "$("$PILOT" sim log 1 2>&1)" '"number":"\[redacted\]"'
+out=$("$PILOT" click '#viaframe' 2>&1);                     check "a write from the provider's frame is held"       "$out" 'provider/confirm +\[from an iframe\]'
+out=$("$PILOT" click '#gql' 2>&1);                          check "a GraphQL mutation gets the fields it asks for"  "$out" 'mutation UpgradePlan.*|selection: exactly the fields'
+                                                            check "… so the app shows its result"                   "$("$PILOT" text '#result' 2>&1)" 'Plan is now pro'
+out=$("$PILOT" click 'text=Submit request' 2>&1);           check "a form post does not leave either"               "$out" 'POST /api/form'
+sleep 0.5
+check "NOTHING that changes data reached the server"        "writes=$(sent) frames=$(frames)" '^writes=0 frames=0$'
+check "the websocket frame was held"                        "$("$PILOT" sim log --all 2>&1)" 'websocket frame'
+
+# ---- 2. capture: the screen as a kit and as a state
+out=$("$PILOT" clone --out "$TMP/kit" --no-check --source-stack 2>&1)
+check "a kit captured under simulation says so"             "$out" 'sim +[0-9]+ requests? behind this screen'
+check "… and marks simulated endpoints in its API map"      "$(cat "$TMP/kit/api/API.md")" 'simulated'
+check "… with every answer's source"                        "$(cat "$TMP/kit/sim/SIM.md")" 'sibling: shaped like'
+
+# ---- 3. UI behind a plan
+"$PILOT" goto "$B/shop.html" >/dev/null 2>&1
+out=$("$PILOT" sim flags 2>&1);                             check "plan field found, with the value the code wants" "$out" 'plan = "free" +code compares \.plan with: "pro"'
+"$PILOT" sim rule 'GET /api/me' --set plan=pro >/dev/null 2>&1
+out=$("$PILOT" reload 2>&1)
+check "the real answer is changed on its way to the page"   "$out" 'answer changed → 200'
+check "what the server refuses is reported, not invented"   "$out" 'refused by the server → 403'
+check "the gated UI shows"                                  "$("$PILOT" text '#premium' 2>&1)" 'Reports'
+"$PILOT" sim rule 'GET /api/reports' --body '{}' >/dev/null 2>&1
+out=$("$PILOT" reload 2>&1);                                check "the page says which field it wanted"            "$out" 'looked for, not in the answer: rows'
+out=$("$PILOT" sim values status 2>&1);                     check "values the code compares a field with"          "$out" '"succeeded"'
+
+# ---- 4. a held write: the in-between state, then a state of the kit
+"$PILOT" sim unrule all >/dev/null 2>&1; "$PILOT" goto "$B/shop.html" >/dev/null 2>&1
+"$PILOT" sim rule 'POST /api/payments' --hold --set status=succeeded >/dev/null 2>&1
+"$PILOT" click '#pay' >/dev/null 2>&1
+check "a held write leaves the app waiting"                 "$("$PILOT" text '#pay' 2>&1)" 'Paying'
+"$PILOT" sim release >/dev/null 2>&1; sleep 1
+out=$("$PILOT" sim state "$TMP/kit" paid 2>&1);             check "what appeared is saved as a state of the kit"   "$out" 'state +.*/states/paid'
+check "… with what it rests on"                             "$(cat "$TMP/kit/states/STATES.md")" 'simulated: `POST /api/payments` not sent'
+"$PILOT" sim unrule all >/dev/null 2>&1; "$PILOT" goto "$B/shop.html" >/dev/null 2>&1
+out=$("$PILOT" explore "$TMP/kit" --writes 2>&1);           check "explore --writes finds what each button leads to" "$out" 'found +[3-9]: .*sim-upgrade-plan'
+check "still nothing reached the server"                    "writes=$(sent)" '^writes=0$'
+
+# ---- 5. switching off, and being cut off
+out=$("$PILOT" sim off 2>&1);                               check "off restores and reloads"                        "$out" 'the tab was reloaded and shows the live app again'
+out=$("$PILOT" sim variants "$TMP/kit" 2>&1)
+check "loading, empty and error variants are captured"      "$out" '3 variants: loading-api-cart, empty-api-cart, error-api-cart'
+"$PILOT" sim on >/dev/null 2>&1
+"$PILOT" eval "setTimeout(() => document.getElementById('pay').click(), 1500); setTimeout(() => fetch('/api/late', { method: 'POST', body: 'x' }).catch(() => {}), 4000); 1" >/dev/null 2>&1
+kill -9 "$("$PILOT" status | sed -n 's/.*pid \([0-9]*\).*/\1/p')"; sleep 8
+check "daemon killed mid-simulation: the page sends nothing" "writes=$(sent)" '^writes=0$'
+out=$("$PILOT" click '#pay' 2>&1); sleep 0.5
+check "… and keeps refusing until it is reloaded"           "writes=$(sent) $("$PILOT" eval 'document.querySelector("[data-bp-overlay]") ? "banner" : "none"' 2>&1)" '^writes=0 banner$'
+"$PILOT" reload >/dev/null 2>&1; "$PILOT" click '#pay' >/dev/null 2>&1; sleep 0.6
+check "control: without the simulation the same click does reach the server" "writes=$(sent)" '^writes=[1-9]'
+"$PILOT" detach >/dev/null 2>&1 || true
+[ $fail = 0 ] && echo "ALL PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

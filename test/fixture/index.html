@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Pilot Test Page</title>
+<link rel="stylesheet" href="main.css">
+<style>.hero{padding:48px 32px;background:linear-gradient(135deg,#4f46e5,#9333ea);color:#fff}</style></head>
+<body>
+<header class="top"><a class="logo" href="/">Acme</a><nav><a href="/pricing.html">Pricing</a><a href="/docs.html">Docs</a><button id="signin">Sign in</button></nav></header>
+<main>
+<section class="hero"><h1>Build faster</h1><p>The platform for testing clones.</p>
+<form id="f"><input id="email" type="email" placeholder="you@example.com"><button type="submit">Get started</button></form><p id="out"></p></section>
+<section class="cards"><h2>Features</h2><div class="grid">
+<article class="card"><img src="img/a.svg" alt="Speed"><h3>Speed</h3><p>Fast as light.</p><a href="/f/speed">Learn more</a></article>
+<article class="card"><img src="img/b.svg" alt="Safety"><h3>Safety</h3><p>Guarded writes.</p><a href="/f/safety">Learn more</a></article>
+<article class="card"><img src="img/a.svg" alt="Scale"><h3>Scale</h3><p>Grows with you.</p><a href="/f/scale">Learn more</a></article>
+</div></section>
+<section class="tall"><h2>Details</h2><details><summary>What is this?</summary><p>A fixture.</p></details><div id="api"></div></section>
+</main>
+<footer><p>&copy; 2026 Acme Inc.</p></footer>
+<script>
+document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();document.getElementById('out').textContent='Thanks '+document.getElementById('email').value});
+document.getElementById('signin').addEventListener('click',()=>{document.body.classList.toggle('modal-open')});
+fetch('/api/items.json').then(r=>r.json()).then(d=>{document.getElementById('api').innerHTML=d.items.map(i=>'<span class="pill">'+i.name+'</span>').join('')});
+</script></body></html>

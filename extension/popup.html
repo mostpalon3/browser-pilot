@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { color-scheme: light dark; --fg: #16161d; --mut: #6b6b78; --bg: #fff; --line: #e4e4ec; --acc: #4f46e5; --ok: #15803d; --bad: #b45309; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #ececf1; --mut: #9b9bab; --bg: #1b1b22; --line: #32323e; --acc: #8b85ff; --ok: #4ade80; --bad: #fbbf24; } }
+  body { font: 13px/1.45 system-ui, sans-serif; color: var(--fg); background: var(--bg); width: 292px; margin: 0; padding: 14px; }
+  h1 { font-size: 14px; margin: 0 0 10px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--bad); }
+  .dot.on { background: var(--ok); }
+  .mut { color: var(--mut); font-size: 12px; }
+  input[type=text] { flex: 1; min-width: 0; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: inherit; font: inherit; }
+  button { font: inherit; padding: 4px 9px; border-radius: 5px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+  button:hover { border-color: var(--acc); color: var(--acc); }
+</style>
+</head>
+<body>
+  <h1>Browser Pilot</h1>
+  <div><span id="dot" class="dot"></span><span id="state">…</span></div>
+  <div id="detail" class="mut" style="margin:4px 0 10px"></div>
+  <label class="row"><span>Allow Claude to connect</span><input id="enabled" type="checkbox"></label>
+  <div class="row"><span>Name</span><input id="label" type="text" placeholder="e.g. Office profile"></div>
+  <div class="row"><span id="tabs" class="mut">No tabs attached</span><button id="release">Release tabs</button></div>
+  <p class="mut" style="margin:10px 0 0">Local only (127.0.0.1), paired by a key on this Mac. Turn it off whenever you don't need it.</p>
+  <script src="popup.js"></script>
+</body>
+</html>

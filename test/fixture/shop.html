@@ -1,0 +1,54 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Checkout</title>
+<style>body{margin:0;font:16px/1.5 system-ui;color:#111}main{max-width:720px;margin:0 auto;padding:32px}h1{font-size:28px;margin:0 0 8px}
+ul{list-style:none;padding:0;margin:16px 0}li{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #e5e7eb}
+button{font:inherit;padding:10px 18px;border:0;border-radius:8px;background:#4f46e5;color:#fff;cursor:pointer;margin:8px 8px 8px 0}button[disabled]{opacity:.5}
+.loading{color:#6b7280}.empty{padding:24px;border:1px dashed #d1d5db;border-radius:8px;text-align:center}.error{padding:12px 16px;background:#fef2f2;color:#991b1b;border-radius:8px}
+.upsell{padding:12px 16px;background:#eef2ff;border-radius:8px}.done{margin-top:16px;padding:20px;background:#ecfdf5;border-radius:12px}.done h2{margin:0 0 4px;color:#065f46}
+iframe{width:100%;height:70px;border:1px solid #e5e7eb;border-radius:8px;margin-top:12px}form{margin-top:12px}input{font:inherit;padding:8px;border:1px solid #d1d5db;border-radius:6px}</style></head>
+<body><main>
+<h1>Checkout</h1><p id="who">&nbsp;</p>
+<div id="cart"><p class="loading">Loading your cart…</p></div>
+<section id="premium"></section>
+<button id="pay">Pay now</button><button id="gql" type="button">Upgrade plan</button><button id="viaframe" type="button">Confirm with provider</button>
+<form id="legacy" method="post" action="/api/form"><input name="note" value="hi"><button type="submit">Submit request</button></form>
+<iframe id="pf" title="Payment provider"></iframe>
+<div id="result"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+$('pf').src = 'http://localhost:' + location.port + '/frame.html';
+fetch('/api/me').then((r) => r.json()).then((me) => {
+  $('who').textContent = me.name + ' · ' + me.plan;
+  if (me.plan === 'pro') {
+    $('premium').innerHTML = '<h2>Reports</h2><p id="rep">Loading reports…</p>';
+    fetch('/api/reports').then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((d) => { $('rep').textContent = d.rows.length + ' reports'; }, (e) => { $('rep').textContent = 'Reports unavailable (' + e + ')'; });
+  } else $('premium').innerHTML = '<p class="upsell">Upgrade to Pro to see reports</p>';
+});
+fetch('/api/cart').then((r) => { if (!r.ok) throw new Error('cart'); return r.json(); }).then((c) => {
+  $('cart').innerHTML = c.items.length ? '<ul>' + c.items.map((i) => '<li><span>' + i.name + '</span><span>' + i.price + '</span></li>').join('') + '</ul><p class="total">Total ' + c.total + ' ' + c.currency + '</p>' : '<p class="empty">Your cart is empty</p>';
+}).catch(() => { $('cart').innerHTML = '<p class="error">Could not load your cart</p>'; });
+const ws = new WebSocket('ws://' + location.host + '/ws');
+ws.onopen = () => ws.send('ping');
+$('pay').onclick = async () => {
+  $('pay').disabled = true; $('pay').textContent = 'Paying…';
+  navigator.sendBeacon('/api/track', 'pay-click');
+  try { ws.send(JSON.stringify({ type: 'message', text: 'paying' })); } catch (e) {}
+  try {
+    const r = await fetch('/api/payments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ amount: 2000, currency: 'USD', card: { number: '4242424242424242', cvc: '123' } }) });
+    const p = await r.json();
+    if (p.status === 'succeeded') {
+      history.pushState({}, '', '/shop.html?paid=' + p.id);
+      const d = await (await fetch('/api/payments/' + p.id)).json();
+      $('result').innerHTML = '<div class="done"><h2>Payment confirmed</h2><p>Reference ' + d.id + ' · ' + d.amount + ' ' + d.currency + '</p><a href="' + (d.receipt && d.receipt.url) + '">Receipt</a></div>';
+    } else $('result').innerHTML = '<p class="error">Payment failed</p>';
+  } catch (e) { $('result').innerHTML = '<p class="error">Network problem</p>'; }
+  $('pay').textContent = 'Pay now'; $('pay').disabled = false;
+};
+$('gql').onclick = async () => {
+  const r = await fetch('/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ operationName: 'UpgradePlan', query: 'mutation UpgradePlan($plan: String!) { upgradePlan(plan: $plan) { account { id plan renewsAt } errors { message } } }', variables: { plan: 'pro' } }) });
+  const j = await r.json();
+  $('result').innerHTML = '<p class="up">Plan is now ' + j.data.upgradePlan.account.plan + '</p>';
+};
+$('viaframe').onclick = () => $('pf').contentWindow.postMessage({ go: 1 }, '*');
+addEventListener('message', (e) => { if (e.data && e.data.frameDone) $('result').insertAdjacentHTML('beforeend', '<p class="frame">Provider answered ' + e.data.frameDone + '</p>'); });
+</script></body></html>

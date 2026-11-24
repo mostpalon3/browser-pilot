@@ -1,0 +1,11 @@
+#!/usr/bin/env node
+import { realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+if (Number(process.versions.node.split('.')[0]) < 20) {
+  console.error('Browser Pilot needs Node 20 or newer (found ' + process.versions.node + ').');
+  process.exit(1);
+}
+const here = dirname(realpathSync(fileURLToPath(import.meta.url)));
+await import(pathToFileURL(join(here, '..', 'src', 'cli.mjs')).href);
