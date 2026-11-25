@@ -300,6 +300,9 @@ export class Session {
     }
     if (method === 'Pilot.detached') return this._closed(params.reason === 'canceled_by_user' ? 'debugging was cancelled from the browser banner' : 'tab detached (' + params.reason + ')');
     if (method === 'Runtime.executionContextsCleared') this.ctx = null;
+    // A navigation of the page itself ends every script context it had. When it also moves the page to another
+    // process, context ids start over there, and a remembered id can then name a context that is not ours.
+    if (method === 'Page.frameNavigated' && params.frame && !params.frame.parentId) this.ctx = null;
     if (method === 'Runtime.consoleAPICalled') this._log(params.type, (params.args || []).map((a) => a.value !== undefined ? (typeof a.value === 'string' ? a.value : JSON.stringify(a.value)) : (a.description || a.type)).join(' '));
     if (method === 'Runtime.exceptionThrown') this._log('exception', (params.exceptionDetails.exception && params.exceptionDetails.exception.description) || params.exceptionDetails.text);
     if (method === 'Log.entryAdded') this._log(params.entry.level, params.entry.text + (params.entry.url ? ' (' + params.entry.url + ')' : ''));
@@ -340,6 +343,9 @@ export class Session {
         return r.result.value;
       } catch (e) {
         if (!e.page && attempt < 2 && /context|navigat|frame/i.test(e.message)) { this.ctx = null; await sleep(150); continue; }
+        // The page library is missing where this ran: the remembered context id now names some other context (see
+        // above). That is never the page's own error. Look the context up again and repeat.
+        if (!main && e.page && attempt < 2 && /\b__bp(Shared)? is not defined/.test(e.message)) { this.ctx = null; continue; }
         throw e;
       }
     }

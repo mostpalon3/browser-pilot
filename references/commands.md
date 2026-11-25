@@ -93,7 +93,7 @@ forgotten the first time it fails.
 
 | Command | Does |
 |---|---|
-| `pilot sim on` | For the target tab: requests that change data (POST/PUT/PATCH/DELETE, GraphQL mutations, form posts, beacons; from the page, frames of other sites and workers) are answered in the browser and never sent. WebSocket frames are held except keep-alives and subscriptions. Reads pass, except ones carrying an id invented here. Learns real answers from the tab's own traffic. |
+| `pilot sim on` | For the target tab: requests that change data (POST/PUT/PATCH/DELETE, GraphQL mutations, form posts, beacons; from the page, frames of other sites and workers) are answered in the browser and never sent. WebSocket frames are held except keep-alives and subscriptions. Reads pass, except ones carrying an id invented here. Learns real answers from the tab's own traffic. A site's content policy does not stop it, and a server that refuses the browser's cross-origin check (the CORS preflight) cannot stop a request that is answered here; a request that would really be sent stays refused and is not sent. |
 | `  --from DIR` | Also load recorded answers from a kit, a site capture or a recorded flow (repeatable). Captures of the same site under the project's `.pilot/` are loaded by themselves (`--no-auto` to skip). |
 | `  --reload` | Reload under the simulation first, so it learns the page's own requests and every frame is covered from its first line. |
 | `  --rules FILE` | Start with the `rules.json` a previous simulation saved. |

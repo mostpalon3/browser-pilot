@@ -133,14 +133,34 @@ that nothing which changes data leaves the tab. The exact scope of that claim:
 - `POST`, `PUT`, `PATCH` and `DELETE` requests, GraphQL mutations, form posts and beacons;
 - from the page, from frames of other sites inside it (for example a payment provider's frame) and from workers;
 - WebSocket and data-channel frames, except keep-alives and subscriptions;
-- any later request that carries an identifier invented by an earlier simulated answer.
+- any later request that carries an identifier invented by an earlier simulated answer;
+- the browser's CORS preflight for a `PUT`, `PATCH` or `DELETE`, so that nothing about a held request leaves the
+  tab, not even that it was going to be made.
 
 **Not held**
 
 - Links and other `GET` requests. A "Log out" link is a real navigation.
-- CORS preflight requests (`OPTIONS`, with no body and no cookies).
+- The CORS preflight of a `POST` or of a read (`OPTIONS`, with no body and no cookies). The server is asked,
+  because a `POST` can be a read and the method alone does not say.
 - Anything in other tabs.
 - A request you explicitly allow with a `--send-to-server` rule.
+
+**A site's own policies.** Pilot works through the browser's DevTools interface, which sits below the layer
+these policies govern, so they neither block it nor are weakened for real traffic.
+
+| Policy | What happens |
+|---|---|
+| Content-Security-Policy, Trusted Types | They restrict what the page's own scripts may load and do. Code pilot sends through DevTools is not subject to them, and pilot's code uses none of the restricted operations. Reading, driving, cloning and the in-page part of the simulation work on a page with a strict policy. |
+| CORS, a server that allows the request | Nothing is changed. |
+| CORS, a server that refuses the preflight, for a request that is **answered in the browser** | The page is told yes and gets the simulated answer. The request is never sent, so nothing crosses the origin boundary. The log notes that the real server refuses it. |
+| CORS, a server that refuses the preflight, for a request that **would really be sent** | The request is failed in the browser, as the browser itself would have failed it, and is not sent. A server never receives a request it said no to. |
+| CORS, an answer without the headers that let the page read it | Unchanged for a real answer: the page cannot read it. An answer given by a rule is one the page can read. |
+
+`test/policy.sh` checks each row against a page with a strict policy and an API that refuses every cross-origin
+caller and records every request it receives.
+
+**What pilot does not get around.** Anything a server enforces: sign-in, a CAPTCHA, a bot check, a rate limit, data
+the account may not have. It does not hide that a debugger is attached to the tab.
 
 **If the simulation is cut off** by anything other than `pilot sim off`:
 

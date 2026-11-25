@@ -27,8 +27,21 @@ While it is on for a tab:
   cancelled from the browser's banner, an hour without a command), the page refuses to send writes until it is
   reloaded. A page that believes a payment went through cannot act on it for real.
 
-It does not hold: links and other GETs (a "Log out" link is a real navigation, do not click it), CORS preflights
-(OPTIONS, no body, no cookies), and what other tabs do.
+It does not hold: links and other GETs (a "Log out" link is a real navigation, do not click it), and what other
+tabs do. The question a browser asks a server before a cross-origin request (the CORS preflight: OPTIONS, no body,
+no cookies) is answered here for a PUT, PATCH or DELETE. For a POST the server is still asked, because a POST can
+be a read.
+
+**A site's own policies do not get in the way.** A strict content-security policy or Trusted Types does not stop
+pilot from reading, driving, cloning or simulating a page. And a server that refuses the cross-origin request (its
+preflight comes back 403, or without CORS headers) cannot stop a request that is answered here: the page gets its
+answer, and the report adds `the server itself does not allow this cross-origin request`. Write that down for the
+rebuild: for real, that call fails. A request that would really be sent is still refused, and is not sent
+(`not sent … the server does not allow this cross-origin request`). If the screen behind such a read is what you
+need, answer it with a rule, from evidence.
+
+Pilot does not get around what a server enforces: sign-in, a CAPTCHA, a bot check, a rate limit. Those are the
+user's to pass (`pilot focus TAB`, then wait).
 
 **What it cannot do:** produce what only the server has. A next page that the server renders after a form post,
 and data the server refuses to this account (403), do not exist in the browser. You get the client's UI for that

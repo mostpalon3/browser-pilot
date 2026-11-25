@@ -44,6 +44,12 @@ out=$(BROWSER_PILOT_DEBUG=1 "$PILOT" _chrome tabs.get "[$("$PILOT" tabs --mine |
                                                                          miss  "pilot's tabs sit in a tab group"             "$out" '"groupId": ?-1'
 out=$(BROWSER_PILOT_DEBUG=1 "$PILOT" _chrome tabs.get "[$THEIRS]" 2>&1 || true); check "… and the user's tab does not"       "$out" '"groupId": ?-1'
 
+# --- a remembered script context that has come to mean another one (it happens when a navigation moves the page to
+#     another browser process): commands must find the right one again instead of failing in the wrong one
+"$PILOT" _stale >/dev/null 2>&1 || true
+out=$(p text h1);                                                        check "a stale script context is noticed and replaced" "$out" '^Workspace'
+out=$(p snap);                                                           check "… and stays right for the next command"      "$out" 'button "Alert"'
+
 # --- tabs that a click opens
 out=$(p click "#blank");                                                 check "a link that opens a new tab is noticed"      "$out" 'opened a new tab t6: .*docs.html'
 out=$(p eval "location.pathname" --tab t6);                              check "… and can be driven straight away"           "$out" '^/docs.html'

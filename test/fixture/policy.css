@@ -1,0 +1,4 @@
+body { font: 16px/1.5 system-ui, sans-serif; margin: 32px; color: #16161d; }
+input, button { font: inherit; margin: 6px 8px 6px 0; padding: 6px 10px; }
+#out { margin-top: 16px; padding: 12px; border: 1px solid #c9c9d6; min-height: 24px; }
+.done { color: #15803d; }

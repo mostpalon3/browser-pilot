@@ -187,6 +187,19 @@ pilot reload
 If the unlocked screen then asks the server for data and the log says `refused by the server → 403`, that data
 does not exist for this account. The simulation shows the client's UI for that case; it cannot produce the data.
 
+### Sites with strict policies
+
+A site's own browser policies do not stop the simulation, and the simulation does not weaken them for real traffic.
+
+| The site has | What you see |
+|---|---|
+| A strict Content-Security-Policy or Trusted Types | Nothing different. Pilot reads, drives, clones and simulates the page as any other. |
+| An API on another origin that allows the app | Nothing different. |
+| An API that refuses the browser's cross-origin check for a request pilot answers | The page gets its answer and moves on. The report adds that the real server refuses that request, which is worth knowing for the rebuild. |
+| An API that refuses a request that would really be sent | The page sees the same network error it would see without pilot, and the request is not sent. A rule can answer it instead. |
+
+What stays in the way is what a server enforces: sign-in, a CAPTCHA, a bot check, data the account may not have.
+
 ### Capturing what you reached
 
 | What is showing | Command |

@@ -21,7 +21,7 @@ B="http://127.0.0.1:$SP"; sent() { curl -s "$B/__writes" | grep -o '"kind":"http
 mkdir -p "$TMP/work" && cd "$TMP/work"
 
 # ---- 1. a payment that is never sent, and the screen after it
-out=$("$PILOT" sim on --reload 2>&1)
+out=$("$PILOT" sim on --reload --out "$TMP/simrec" 2>&1)
 check "simulation covers the page and the provider frame"   "$out" 'covered +this page \+ 1 frame from other sites'
 check "it learned the page's own requests"                  "$out" 'knows +[2-9] real answers'
 "$PILOT" eval "fetch('/api/payments/8831').then(r=>r.json()).then(j=>j.id)" >/dev/null 2>&1      # the app shows an earlier payment
@@ -74,7 +74,7 @@ check "still nothing reached the server"                    "writes=$(sent)" '^w
 out=$("$PILOT" sim off 2>&1);                               check "off restores and reloads"                        "$out" 'the tab was reloaded and shows the live app again'
 out=$("$PILOT" sim variants "$TMP/kit" 2>&1)
 check "loading, empty and error variants are captured"      "$out" '3 variants: loading-api-cart, empty-api-cart, error-api-cart'
-"$PILOT" sim on >/dev/null 2>&1
+"$PILOT" sim on --out "$TMP/simrec2" >/dev/null 2>&1
 "$PILOT" eval "setTimeout(() => document.getElementById('pay').click(), 1500); setTimeout(() => fetch('/api/late', { method: 'POST', body: 'x' }).catch(() => {}), 4000); 1" >/dev/null 2>&1
 kill -9 "$("$PILOT" status | sed -n 's/.*pid \([0-9]*\).*/\1/p')"; sleep 8
 check "daemon killed mid-simulation: the page sends nothing" "writes=$(sent)" '^writes=0$'

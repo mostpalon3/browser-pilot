@@ -207,6 +207,14 @@ export const commands = {
     const b = ctx.bridge.list()[0];
     return JSON.stringify(await b.chrome(ctx.args[0], ...JSON.parse(ctx.args[1] || '[]')));
   },
+  /** For the tests: make the session remember a script context that is valid but is not the one holding the page library. */
+  async _stale(ctx) {
+    if (!process.env.BROWSER_PILOT_DEBUG) throw new Error('Unknown command "_stale". Run: pilot help');
+    const t = await ctx.target(), s = t.session;
+    const { executionContextId } = await s.send('Page.createIsolatedWorld', { frameId: await s.frameId(), worldName: 'not-browser-pilot' });
+    s.ctx = executionContextId;
+    return 'the session now remembers context ' + executionContextId + ', which does not hold the page library';
+  },
   async tabs(ctx) {
     if (!(await ctx.bridge.waitForBrowser(7000))) throw new Error('No browser is connected. Run: pilot setup');
     const lines = [];

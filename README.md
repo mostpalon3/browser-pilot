@@ -58,6 +58,13 @@ pilot click "text=Export" --tab t1
 pilot close --all                                                                   # closes what it opened, never your tabs
 ```
 
+### Strict site policies do not stop it
+
+A strict Content-Security-Policy or Trusted Types does not block reading, driving, cloning or simulating a page.
+An API that refuses the browser's cross-origin check cannot stop a request the simulation answers locally, and the
+report says when that happened. A request that would really be sent is still refused. What a server enforces
+(sign-in, CAPTCHAs, bot checks) is not bypassed.
+
 ### It picks up where the last session stopped
 
 ```bash

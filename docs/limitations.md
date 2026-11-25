@@ -26,9 +26,10 @@ Check counts are the numbers of `ok` lines a passing run prints.
 | `test/smoke.sh` | 7 | Snapshot refs, a clone whose mirror is at least 99.5% pixel-identical, API recording, `verify` passing on the mirror, accessibility comparison, a component clone, the codebase profiler. |
 | `test/scaffold.sh` | 14 | A three-route site is captured, generated as static files and as Next.js + Tailwind + TypeScript, existing files are not overwritten, shared sections are written once, repeated cards become one template, breakpoints and theme tokens are used. |
 | `test/sim.sh` | 33 | Under simulation no write reaches a server that records everything it receives, including from a cross-site frame, over a WebSocket and after the daemon is killed; answers carry their source; gated UI, held states, variants and storage restore work. |
+| `test/policy.sh` | 33 | On a page with a strict content policy and Trusted Types, whose API refuses every cross-origin caller: the page is read, driven and cloned; a `PUT` is answered in the browser without its preflight leaving; a `POST` the API refuses is answered in the browser and the page reaches its next screen; a read the API refuses is failed and never sent; a rule answers such a read; a socket frame is held; no write reaches the server at any point. |
 | `test/hidden.sh` | 9 | Capturing and driving a background tab and a minimised window. Opens a visible browser window. |
 | `test/context.sh` | 42 | A control pilot acted on is remembered by a steady locator and one that nothing tells apart is not; typed text, a password and a query string are not in the store; notes; `snap --diff` is shorter than the snapshot; `clone --reuse` does not capture again; a check result and the last commands show in the briefing; a new daemon acts on a remembered control without a snapshot; a locator that stops matching is forgotten; `off` stops saving; `--delete` removes the store and leaves the capture. |
-| `test/tabs.sh` | 49 | Pilot opens tabs of its own (one, several, named, in a new window), drives four at once, picks up tabs opened by a link and by `window.open` from a background tab, does not take over a tab it did not cause, answers alert, confirm and prompt, fills file inputs, refuses to close a tab it did not open, still knows its tabs and its target after the daemon restarts, and captures a page that raises dialogs while loading. |
+| `test/tabs.sh` | 51 | Pilot opens tabs of its own (one, several, named, in a new window), drives four at once, picks up tabs opened by a link and by `window.open` from a background tab, does not take over a tab it did not cause, answers alert, confirm and prompt, fills file inputs, refuses to close a tab it did not open, still knows its tabs and its target after the daemon restarts, and captures a page that raises dialogs while loading. |
 
 All four run against a fixture site in a throwaway browser profile. They do not prove behaviour on any particular
 real application.
@@ -56,7 +57,12 @@ These paths exist in the code and have not been run against the situation they a
   across several projects;
 - the briefing's lines for failing routes, recorded flows and simulation sessions, which the test project does not
   have;
-- the limits on what is kept (200 notes, 300 pages, 40 controls a page, 60 log entries).
+- the limits on what is kept (200 notes, 300 pages, 40 controls a page, 60 log entries);
+- the preflight handling against a real third-party API, and Private Network Access preflights. The browser
+  reports a refused preflight either with its status or as a network error; both are handled as a refusal, and the
+  test meets the second only on some runs;
+- the write guard (`pilot guard on`) with a server that refuses the preflight: the guard still depends on the
+  server's answer there.
 
 ## Capture
 
@@ -124,7 +130,10 @@ By design:
   the server refuses to this account, do not exist in the browser. For such a case the simulation shows the
   client's UI with data shaped from evidence, never the real data.
 - **Links and other `GET` requests are real.** A "Log out" link logs out.
-- **CORS preflight requests still go out** (`OPTIONS`, no body, no cookies).
+- **The CORS preflight of a `POST` still goes out** (`OPTIONS`, no body, no cookies), because a `POST` can be a
+  read. The preflight of a `PUT`, `PATCH` or `DELETE` is answered in the browser.
+- **It does not get around what a server enforces.** Sign-in, CAPTCHAs, bot checks and rate limits are untouched,
+  and pilot does not hide that a debugger is attached.
 - **Server state does not change.** After a simulated "add to cart", a real read of the cart returns the old cart
   unless a rule changes that read.
 - **Reads sent as `POST` are held like writes** until allowed with a `--send-to-server` rule.

@@ -27,15 +27,33 @@ the browser's extensions page in every profile.
 - `pilot clone --reuse` hands back the newest kit of the address in the tab instead of capturing it again.
 - `pilot snap --diff` prints only what is new, changed or gone since the last snapshot of the tab.
 - `test/context.sh` and `test/fixture/context.html`.
+- `test/policy.sh`: a hardened page (strict Content-Security-Policy, Trusted Types, isolation headers) and an API
+  that refuses every cross-origin caller, served by `test/server.mjs`.
 
 ### Changed
+
+- **The simulation no longer depends on the server's answer to a CORS preflight.** The preflight of a `PUT`,
+  `PATCH` or `DELETE` is answered in the browser, so nothing about a held request leaves the tab. For other methods
+  the server is still asked; if it refuses, a request the simulation answers goes ahead all the same, and the log
+  notes that the real server refuses it. `pilot sim status` counts both.
 
 - `pilot clone` notes it when a kit of the same address already exists.
 - `pilot open` and `pilot goto` add a line when the page is known from saved context.
 - The skills tell Claude to start a session with `pilot context`.
 
+### Security
+
+- Under the simulation, a request whose preflight the server refused is never sent. One that would really have
+  gone to the server is failed in the browser, as the browser itself would have failed it.
+
 ### Fixed
 
+- After a navigation that moved a page to another browser process, a command could run in the wrong script context
+  and fail with `__bp is not defined` until the page was reloaded. The context is now dropped when the page
+  navigates and looked up again when the page library is missing.
+- `pilot sim on` created an empty `.pilot/` folder in the project just by looking for earlier captures.
+- A `pilot sim on` that failed half-way left the tab held: it stayed attached and the daemon would not restart on
+  new code until `pilot stop`.
 - `pilot open` on a slow connection could report the new tab as `about:blank`. It now waits for the address to
   leave `about:blank` before it reports.
 

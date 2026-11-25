@@ -22,6 +22,18 @@ const PAY = /card|cvc|cvv|^number$|exp(iry|_?month|_?year)?$|ssn|account_?number
 const UPKEEP = /(^|\/)(oauth2?|token|refresh|renew|csrf|xsrf|session|auth|login|keep-?alive)(\/|$|[?_-])/i;
 const hdr = (h, name) => { for (const k of Object.keys(h || {})) if (k.toLowerCase() === name) return h[k]; return undefined; };
 const short = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+/** Would a browser accept this answer to a CORS preflight? (status, the origin, the method, every header that was asked for) */
+function preflightPasses(status, headers, origin, method, wanted) {
+  if (!(status >= 200 && status <= 299)) return false;
+  const h = (n) => { const e = (headers || []).find((x) => String(x.name).toLowerCase() === n); return e ? String(e.value) : ''; };
+  const list = (v) => v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+  const from = h('access-control-allow-origin').trim();
+  if (from !== '*' && from !== origin) return false;
+  const methods = list(h('access-control-allow-methods'));
+  if (!/^(GET|HEAD|POST)$/.test(method) && !methods.includes(method.toLowerCase()) && !methods.includes('*')) return false;
+  const allowed = list(h('access-control-allow-headers'));
+  return list(wanted).every((w) => allowed.includes(w) || allowed.includes('*'));
+}
 const one = (v) => String(v).split('\n')[0];
 
 /** Request bodies go into a log on disk: card numbers and the like never do. */
@@ -46,11 +58,25 @@ export class Sim {
     this.rules = []; this.log = []; this.known = []; this.byKey = new Map(); this.byPair = new Map(); this.learned = new WeakSet();
     this.minted = new Map(); this.objects = new Map(); this.children = new Map(); this.pending = new Map(); this.holding = new Map();
     this.gqlKinds = new Map(); this.asked = new Set(); this.offs = []; this.notes = []; this.sources = [];
-    this.counts = { passed: 0, sent: 0, frames: 0, beacons: 0, stripped: 0 }; this.beacons = new Map(); this.host = ''; this.cursor = 0; this.ruleSeq = 0; this.active = false; this.touched = Date.now(); this.started = Date.now();
+    this.denied = new Map();    // "METHOD url" -> the server said no to the preflight of this request (and the page was told yes)
+    this.counts = { passed: 0, sent: 0, frames: 0, beacons: 0, stripped: 0, preflights: 0, overruled: 0 }; this.beacons = new Map(); this.host = ''; this.cursor = 0; this.ruleSeq = 0; this.active = false; this.touched = Date.now(); this.started = Date.now();
   }
 
   // ---- lifecycle --------------------------------------------------------------------------------------------------
   async start() {
+    try { return await this._start(); }
+    catch (e) {
+      // switching on failed half-way: the tab must not stay held, intercepted or marked as simulated
+      const s = this.s; this.active = false; clearInterval(this.timer);
+      for (const off of this.offs.splice(0)) { try { off(); } catch {} }
+      await s.send('Fetch.disable').catch(() => {});
+      if (this.ownRec && this.rec) await this.rec.stop().catch(() => {});
+      if (s.state.sim === this) s.state.sim = null;
+      s.holds = Math.max(0, s.holds - 1);
+      throw e;
+    }
+  }
+  async _start() {
     const s = this.s;
     if (s.state.guard) { await s.state.guard.stop().catch(() => {}); s.state.guard = null; }
     s.sticky = true; s.holds++;
@@ -307,6 +333,45 @@ export class Sim {
     return toks.length ? Object.keys(h || {}).filter((k) => !/^(referer|cookie)$/i.test(k) && toks.some((t) => String(h[k]).includes(t))) : [];
   }
   /** Something went wrong in here: a write still must not leave. */
+  _refusedBy(method, url) {
+    const k = method + ' ' + url, v = this.denied.get(k);
+    if (v && Date.now() - v.t > 60000) { this.denied.delete(k); return null; }
+    return v || null;
+  }
+  /**
+   * A CORS preflight: the browser asking the server whether the request behind it may be sent at all. A request that
+   * is answered here never reaches the server, so the server's answer to that question must not decide whether the
+   * page gets its answer.
+   *  - The request is certain to be held (PUT, PATCH, DELETE, or it carries an id invented here): the question is
+   *    answered here as well. Nothing about the request leaves the tab, not even that it was going to be made.
+   *  - The method does not say (a POST can be a GraphQL query, a GET can have a rule): the server is asked. If it
+   *    agrees, nothing is touched. If it refuses, the page is told yes and the refusal is remembered: the request
+   *    that follows is answered here if it is one pilot answers, and refused, as the browser would have refused it,
+   *    if it is one that would really be sent. A server never receives a request it said no to.
+   */
+  async _preflight(p, send, u, real) {
+    const r = p.request, id = p.requestId, origin = hdr(r.headers, 'origin') || '', wanted = String(hdr(r.headers, 'access-control-request-headers') || '');
+    const go = (extra) => send('Fetch.continueRequest', { requestId: id, ...extra }).catch(() => {});
+    const yes = () => {
+      const H = [['access-control-allow-origin', origin || '*'], ['access-control-allow-methods', real], ['access-control-max-age', '0'], ['vary', 'Origin'], [HDR, 'preflight']];
+      if (origin) H.push(['access-control-allow-credentials', 'true']);
+      if (wanted) H.push(['access-control-allow-headers', wanted]);
+      if (hdr(r.headers, 'access-control-request-private-network')) H.push(['access-control-allow-private-network', 'true']);
+      return send('Fetch.fulfillRequest', { requestId: id, responseCode: 204, responseHeaders: H.map(([name, value]) => ({ name, value })) }).catch(() => {});
+    };
+    if (p.responseStatusCode !== undefined || p.responseErrorReason) {     // the server's answer to a question that was passed on
+      if (!p.responseErrorReason && preflightPasses(p.responseStatusCode, p.responseHeaders, origin, real, wanted)) return go();
+      if (!this.active) return go();
+      this.denied.set(real + ' ' + r.url, { t: Date.now(), status: p.responseErrorReason ? 'with a network error' : p.responseStatusCode });
+      this.counts.overruled++;
+      return yes();
+    }
+    if (!this.active) return go();
+    const rule = this._match({ method: real, u, op: null });
+    if (rule && rule.send) return go();                     // the user said this request may really be sent: then the server decides
+    if (/^(PUT|PATCH|DELETE)$/.test(real) || this._tainted(r.url, '')) { this.counts.preflights++; return yes(); }
+    return go({ interceptResponse: true });
+  }
   _oops(p, sid, e) {
     const opt = sid ? { sessionId: sid } : {};
     this.notes.push(`internal error while handling ${p.request.method} ${short(p.request.url, 80)}: ${one(e.message)}`);
@@ -318,6 +383,8 @@ export class Sim {
     const go = () => send('Fetch.continueRequest', { requestId: id }).catch(() => {});
     let u; try { u = new URL(r.url); } catch { return go(); }
     if (!/^https?:$/.test(u.protocol)) return go();
+    const asks = method === 'OPTIONS' && hdr(r.headers, 'access-control-request-method');
+    if (asks) return this._preflight(p, send, u, String(asks).toUpperCase());
     if (p.responseStatusCode !== undefined || p.responseErrorReason) return this._response(p, send, u);
     const pk = id + '|' + (sid || '');
     this.pending.set(pk, { send, method });
@@ -336,6 +403,13 @@ export class Sim {
       }
       const write = this._isWrite(method, op), rule = this._match(cx), taint = this._tainted(r.url, body);
       const here = rule && !(rule.needsResponse && !write && !taint);   // otherwise the rule acts when the server's answer comes back
+      // The server said no to this request's preflight and the page was told yes, so that a request answered here still
+      // gets its answer. One that would really be sent is refused here, exactly as the browser would have refused it.
+      const no = this._refusedBy(method, r.url);
+      if (no && !write && !taint && !(rule && (rule.respond || rule.fail || rule.hold))) {
+        this._push({ ...this._base(cx), action: 'not sent', write: false, source: `the server does not allow this cross-origin request (its preflight came back ${no.status}): the page sees the network error it would see without pilot` });
+        return send('Fetch.failRequest', { requestId: id, errorReason: 'AccessDenied' }).catch(() => {});
+      }
       if (here) { rule.hits++; if (rule.once) this._drop(rule); }
       // analytics beacons are held too, but they are not part of any flow: counted, not listed
       if (!rule && write && (cx.type === 'Ping' || TELEMETRY_HOST.test(u.hostname) || (u.host !== this.host && TELEMETRY_PATH.test(u.pathname)))) {
@@ -364,6 +438,7 @@ export class Sim {
       if (rule && rule.respond) res = this._render(rule, cx);
       else res = write ? this._synth(cx) : this._simRead(cx, taint);
       if (rule && rule.ops.length) { if (!isObj(res.body) && !Array.isArray(res.body)) res.body = {}; applyOps(res.body, rule.ops, (v) => render(v, cx, res.minted)); res.source += ` + rule ${rule.id}`; if (res.status === 204) res.status = 200; }
+      if (no) res.note = [res.note, `the server itself does not allow this cross-origin request (its preflight came back ${no.status}): without pilot the page would have got a network error here, not an answer`].filter(Boolean).join(' · ');
       return this._answer(cx, res, write);
     } finally { this.pending.delete(pk); }
   }
@@ -540,6 +615,7 @@ export class Sim {
     const L = [`simulation ON for this tab, ${Math.round((Date.now() - this.started) / 60000)} min`,
       `  held     ${w} request${w === 1 ? '' : 's'} that would have changed data ${w === 1 ? 'was' : 'were'} answered here and never sent${this.counts.frames ? ` · ${this.counts.frames} socket frame${this.counts.frames === 1 ? '' : 's'} held` : ''}${this.counts.beacons ? ` · ${this.counts.beacons} analytics beacon${this.counts.beacons === 1 ? '' : 's'} held` : ''}${this.counts.sent ? ` · ${this.counts.sent} SENT on purpose (--send-to-server)` : ''}`,
       `  reads    ${this.counts.passed} passed to the server${this.counts.stripped ? ` (${this.counts.stripped} of them without a credential that was invented here)` : ' unchanged'}${ch ? ` · ${ch} answered by the server and changed by a rule` : ''}${ref ? ` · ${ref} refused by the server` : ''}`,
+      ...(this.counts.preflights || this.counts.overruled ? [`  cors     ${this.counts.preflights} preflight${this.counts.preflights === 1 ? '' : 's'} of held requests answered here${this.counts.overruled ? ` · ${this.counts.overruled} time${this.counts.overruled === 1 ? '' : 's'} the server refused a preflight and a request answered here went ahead all the same (a request that would really be sent is still refused)` : ''}`] : []),
       `  covered  ${this.coverage()}`,
       `  knows    ${this.known.length} real answers (${eps} endpoints) from this tab${this.sources.length ? ' + ' + this.sources.map((x) => path.basename(x.dir)).join(', ') : ''}`,
       `  rules    ${this.rules.length}${this.rules.length ? ': ' + this.rules.map((r) => `#${r.id} ${r.text}${r.hits ? ` (×${r.hits})` : ''}`).join(' · ') : ''}`];

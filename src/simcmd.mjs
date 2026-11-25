@@ -8,7 +8,7 @@ import { saveState, writeStates } from './flow.mjs';
 import { navigate, settle, keepAwake } from './control.mjs';
 import { gqlOp, pathTemplate } from './net.mjs';
 import { TELEMETRY_HOST, TELEMETRY_PATH } from './kitdocs.mjs';
-import { pilotDir, outputBase } from './target.mjs';
+import { pilotDir, resolveProject } from './target.mjs';
 import { sleep, slugify, safeJson } from './util.mjs';
 import { codeValues, gateFields, emptyArrays, clone } from './simlib.mjs';
 
@@ -84,7 +84,7 @@ async function on(ctx) {
 
 /** The newest clone kits / site captures of this origin under the project's .pilot folder (they hold recorded API answers). */
 function recentCaptures(cwd, origin) {
-  const base = outputBase(cwd).dir, found = [];
+  const proj = resolveProject(cwd), base = proj ? path.join(proj.root, '.pilot', 'clones') : path.join(cwd, 'clones'), found = [];   // only looking: must not create the folder
   for (const [root, marker] of [[base.replace(/clones$/, 'sites'), 'site.json'], [base, 'kit.json']]) {
     let names = []; try { names = fs.readdirSync(root); } catch { continue; }
     for (const n of names) {

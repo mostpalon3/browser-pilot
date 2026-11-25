@@ -62,20 +62,29 @@ Each script starts its own daemon, fixture server and throwaway browser profile,
 | `test/sim.sh` | Brave or `BROWSER_BIN` | 17587 | 8947 |
 | `test/tabs.sh` | Brave or `BROWSER_BIN`, `python3` | 17589 | 8949 |
 | `test/context.sh` | Brave or `BROWSER_BIN`, `python3` | 17593 | 8953 |
+| `test/policy.sh` | Brave or `BROWSER_BIN` | 17595 | 8955 |
 
 ```bash
-test/smoke.sh && test/scaffold.sh && test/sim.sh && test/tabs.sh && test/context.sh
+test/smoke.sh && test/scaffold.sh && test/sim.sh && test/tabs.sh && test/context.sh && test/policy.sh
 BROWSER_BIN=/path/to/chromium test/smoke.sh
 ```
 
 Each prints one line per check and ends with `ALL PASSED` or `SOME CHECKS FAILED` and a non-zero exit code.
 Every suite except `test/context.sh` sets `BROWSER_PILOT_NO_CONTEXT`, so that driving the fixture pages leaves no
 saved context in the folder the suite is started from; `test/context.sh` works in a project folder of its own.
+A suite must leave nothing behind in that folder: captures and simulation records are written with `--out` into
+the suite's temporary folder.
 
 `test/sim.sh` is the test of the simulation's safety claim. Its fixture server (`test/server.mjs`) records every
 non-`GET` request and every WebSocket frame it receives, and the script asserts that list is empty. A change to
 `src/sim.mjs`, `src/page/shim.js`, `src/net.mjs`, `src/bridge.mjs` or `extension/background.js` is not done until
 this script passes, and a new way for data to leave a page needs a new check in it.
+
+`test/policy.sh` covers the same claim where the site works against it: a page with a strict content policy and
+Trusted Types, and an API that refuses every cross-origin caller and records every request, preflights included.
+It asserts both directions: a refused request that is answered in the browser goes ahead, and a refused request
+that would really be sent never arrives at the server. Changes to how the simulation treats `OPTIONS` requests are
+not done until it passes.
 
 `test/tabs.sh` is the test of the rule that pilot closes only what it opened. The tab the test browser starts with,
 and one created beside pilot's tabs without any page having opened it, stand for the user's tabs; the script asserts
@@ -114,7 +123,7 @@ it touches are in [CLAUDE.md](CLAUDE.md#documentation-rule), which applies to pe
 Version numbers follow `extension/manifest.json`, the only versioned artefact. Releases are commits on the default
 branch.
 
-1. Run `test/smoke.sh`, `test/scaffold.sh`, `test/sim.sh`, `test/tabs.sh` and `test/context.sh`. Run `test/hidden.sh` when focus
+1. Run `test/smoke.sh`, `test/scaffold.sh`, `test/sim.sh`, `test/tabs.sh`, `test/context.sh` and `test/policy.sh`. Run `test/hidden.sh` when focus
    handling, tab revival or screenshots changed.
 2. If anything under `extension/` changed, raise `version` in `extension/manifest.json`. Users must reload the
    extension for such a release; say so in the changelog entry.

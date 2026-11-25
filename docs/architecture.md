@@ -253,6 +253,14 @@ The simulation (`src/sim.mjs`) adds three things to plain interception:
 3. **A fallback in the extension.** The extension tracks which requests are paused. If the daemon vanishes, it
    fails the held writes itself, lets reads continue, and tells each simulated page that the simulation ended.
 
+**Preflights.** Before a cross-origin request that is not "simple", the browser asks the server with an `OPTIONS`
+request whether it may be sent. That question is intercepted like any other request. For a `PUT`, `PATCH` or
+`DELETE`, which is certain to be held, it is answered in the browser. For other methods it is passed on with
+response interception switched on for that one request; a refusal is replaced by a yes, and the address is marked.
+When the request itself arrives it is answered in the browser if it is one the simulation answers, and failed if it
+would have gone to the server. So a refusing server cannot stop a simulated request, and never receives a request
+it refused.
+
 Identifiers minted by a simulated answer are remembered. A later request that carries one is answered in the
 browser too, and a minted value found in a request header is removed before a read is sent.
 

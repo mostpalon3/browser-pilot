@@ -206,6 +206,18 @@ Some applications send reads as `POST` (search endpoints, GraphQL operations sen
 held like writes. Once you are sure the request only reads, allow it:
 `pilot sim rule 'POST /api/search' --send-to-server`.
 
+### The report says `the server itself does not allow this cross-origin request`
+
+The API refused the browser's cross-origin check for that request. Because the request was answered in the
+browser, the page got its answer anyway. Without pilot the page would have shown a network error at this point;
+keep that in mind when you rebuild the call.
+
+### A request is reported as `not sent`: `the server does not allow this cross-origin request`
+
+The same refusal, for a request that would really have gone to the server (a read). It was failed in the browser,
+as the browser itself would have failed it. If you need the screen that follows, give the answer with a rule:
+`pilot sim rule 'GET /api/orders' --body '{"orders":[]}'`.
+
 ### `pilot sim on` reports an older extension build
 
 Reload the extension on the extensions page. Until then one case is not covered: a request being held at the

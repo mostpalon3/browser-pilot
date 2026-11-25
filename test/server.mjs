@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // Fixture server for test/sim.sh: static files plus a small API that REMEMBERS every request that could change data
 // (any non-GET, any WebSocket frame), so a test can prove that nothing of the kind arrived.   node test/server.mjs PORT
+// For test/policy.sh it also plays a hardened site: /policy.html is served with a strict Content-Security-Policy,
+// Trusted Types and the usual isolation headers, and /strict/* is an API that refuses every cross-origin caller
+// (a preflight gets 403, no answer carries a CORS header) and remembers every request it sees, preflights included.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,14 +12,26 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixture'), PORT = Number(process.argv[2]) || 8945;
 const MIME = { html: 'text/html; charset=utf-8', css: 'text/css', js: 'text/javascript', json: 'application/json', svg: 'image/svg+xml', png: 'image/png' };
-const writes = [];
+const writes = [], strict = [];
+const HARDENED = {
+  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' http://localhost:" + PORT + " ws://127.0.0.1:" + PORT + "; frame-src http://localhost:" + PORT + "; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'",
+  'x-frame-options': 'DENY', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-resource-policy': 'same-origin',
+  'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'permissions-policy': 'geolocation=(), camera=()',
+};
 const json = (res, code, body, extra = {}) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store', ...extra }); res.end(JSON.stringify(body)); };
 const PAYMENT = { id: 8831, status: 'succeeded', amount: 1500, currency: 'USD', createdAt: '2026-01-05T10:00:00.000Z', receipt: { url: '/receipts/8831' } };
 
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), cors = req.headers.origin ? { 'access-control-allow-origin': req.headers.origin, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'content-type' } : {};
   if (u.pathname === '/__writes') return json(res, 200, writes);
-  if (u.pathname === '/__reset') { writes.length = 0; return json(res, 200, []); }
+  if (u.pathname === '/__reset') { writes.length = 0; strict.length = 0; return json(res, 200, []); }
+  if (u.pathname === '/__strict') return json(res, 200, strict);
+  if (u.pathname.startsWith('/strict/')) {                 // an API that lets no other origin in
+    strict.push({ method: req.method, path: u.pathname, origin: req.headers.origin || null });
+    if (req.method === 'OPTIONS') { res.writeHead(403, { 'content-type': 'text/plain' }); return res.end('cross-origin callers are not allowed'); }
+    if (req.method !== 'GET' && req.method !== 'HEAD') writes.push({ kind: 'http', method: req.method, path: u.pathname, body: '' });
+    return json(res, req.method === 'GET' ? 200 : 201, { id: 4242, status: 'succeeded', real: true, plan: 'free' });
+  }
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     let body = '';
@@ -37,7 +52,7 @@ const server = http.createServer((req, res) => {
   if (!file.startsWith(ROOT)) { res.writeHead(403); return res.end(); }
   if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
   if (!fs.existsSync(file)) { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('not found'); }
-  res.writeHead(200, { 'content-type': MIME[path.extname(file).slice(1)] || 'application/octet-stream', 'cache-control': 'no-store' });
+  res.writeHead(200, { 'content-type': MIME[path.extname(file).slice(1)] || 'application/octet-stream', 'cache-control': 'no-store', ...(/^\/policy\.(html|js|css)$/.test(u.pathname) ? HARDENED : {}) });
   fs.createReadStream(file).pipe(res);
 });
 // A minimal WebSocket endpoint: every text frame a client sends is remembered.
