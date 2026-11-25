@@ -111,14 +111,20 @@ The source site's own stack is used only when you ask for it with `--source-stac
 
 ## Install
 
-Needs Node 20+ and a Chromium browser.
+Needs Node 20+ and a Chromium browser. Developed and tested on macOS with Brave.
 
 ```bash
+git clone https://github.com/mostpalon3/browser-pilot.git ~/browser-pilot
+cd ~/browser-pilot
 ./install.sh        # or: node bin/pilot setup
 ```
 
-That pairs the machine, links two skills into `~/.claude/skills/` (`browser-pilot` for pages, components and
-driving the browser; `site-scaffold` for whole sites) and `pilot` into `~/.local/bin`.
+Keep the folder: the skills and the `pilot` command are links into it. To update, `git pull` there, and reload the
+extension on the extensions page when `extension/` changed.
+
+The install pairs the machine, links three skills into `~/.claude/skills/` (`browser-pilot` for pages, components
+and driving the browser; `site-scaffold` for whole sites; `flow-sim` for screens that cannot be reached for real)
+and `pilot` into `~/.local/bin` if that folder exists.
 Then, once per browser profile:
 
 1. open `brave://extensions` (or `chrome://extensions`)
