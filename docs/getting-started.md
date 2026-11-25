@@ -127,6 +127,15 @@ pilot detach        # release every tab; the debugging bar disappears
 pilot stop          # also stop the daemon (it exits by itself after two idle hours)
 ```
 
+## 8. Come back later
+
+```bash
+pilot context       # what was captured, checked and noted in this project, in one short answer
+```
+
+A new session starts here instead of looking through `.pilot/` again. Claude does this by itself when it uses the
+skills. `pilot context --delete` removes what was saved; your captures stay.
+
 ## Where to go next
 
 | You want to | Read |

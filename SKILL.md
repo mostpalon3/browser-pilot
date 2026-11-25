@@ -12,6 +12,28 @@ measured design, API recordings, original sources) so that nothing has to be est
 Run it as `pilot …` (or `~/.claude/skills/browser-pilot/bin/pilot …` if it is not on PATH).
 `pilot help` lists everything; details are in `references/commands.md`.
 
+## Start from what is already known
+
+```bash
+pilot context          # what pilot has captured, checked, noted and acted on in this project
+```
+
+Run this first in every session. It needs no browser and is a few hundred tokens: it replaces looking through
+`.pilot/` and re-reading capture documents to find out where things stand. Then spend tokens only on what is new:
+
+- **Do not capture again what is listed and recent.** Read the kit it names. `pilot clone --reuse` hands back the kit
+  of the page in the tab instead of capturing it again. Capture afresh when the page has changed, or when the kit
+  lacks what you need (API recordings: `--reload`).
+- **Act on known controls directly.** `pilot context page` lists the controls pilot has acted on in the current page,
+  each with a locator (`#pay`, `input[name="q"]`, `text=Archive all`). Use the locator. Take a snapshot only when a
+  control is not listed or its locator no longer matches.
+- **After an action, look at what changed, not at everything.** `pilot snap --diff` prints only the lines that are
+  new, changed or gone since the last snapshot of that tab.
+- **Leave a note for the next session** when something cost effort to find out and is in no file: a gotcha, a
+  decision the user made, what is left to do. `pilot context note "…" [--about /path]`. Not for what a kit records.
+- The saved context is as private as a capture and stays in `.pilot/`. `pilot context --delete` removes it when the
+  user asks; captures are separate files and stay.
+
 ## Before anything: is a browser connected?
 
 ```bash

@@ -19,13 +19,16 @@ purpose: a limitation listed here is cheaper than one discovered in the middle o
 
 ## What is verified automatically
 
+Check counts are the numbers of `ok` lines a passing run prints.
+
 | Suite | Checks | What it proves |
 |---|---|---|
 | `test/smoke.sh` | 7 | Snapshot refs, a clone whose mirror is at least 99.5% pixel-identical, API recording, `verify` passing on the mirror, accessibility comparison, a component clone, the codebase profiler. |
 | `test/scaffold.sh` | 14 | A three-route site is captured, generated as static files and as Next.js + Tailwind + TypeScript, existing files are not overwritten, shared sections are written once, repeated cards become one template, breakpoints and theme tokens are used. |
 | `test/sim.sh` | 33 | Under simulation no write reaches a server that records everything it receives, including from a cross-site frame, over a WebSocket and after the daemon is killed; answers carry their source; gated UI, held states, variants and storage restore work. |
 | `test/hidden.sh` | 9 | Capturing and driving a background tab and a minimised window. Opens a visible browser window. |
-| `test/tabs.sh` | 48 | Pilot opens tabs of its own (one, several, named, in a new window), drives four at once, picks up tabs opened by a link and by `window.open` from a background tab, does not take over a tab it did not cause, answers alert, confirm and prompt, fills file inputs, refuses to close a tab it did not open, still knows its tabs and its target after the daemon restarts, and captures a page that raises dialogs while loading. |
+| `test/context.sh` | 42 | A control pilot acted on is remembered by a steady locator and one that nothing tells apart is not; typed text, a password and a query string are not in the store; notes; `snap --diff` is shorter than the snapshot; `clone --reuse` does not capture again; a check result and the last commands show in the briefing; a new daemon acts on a remembered control without a snapshot; a locator that stops matching is forgotten; `off` stops saving; `--delete` removes the store and leaves the capture. |
+| `test/tabs.sh` | 49 | Pilot opens tabs of its own (one, several, named, in a new window), drives four at once, picks up tabs opened by a link and by `window.open` from a background tab, does not take over a tab it did not cause, answers alert, confirm and prompt, fills file inputs, refuses to close a tab it did not open, still knows its tabs and its target after the daemon restarts, and captures a page that raises dialogs while loading. |
 
 All four run against a fixture site in a throwaway browser profile. They do not prove behaviour on any particular
 real application.
@@ -48,7 +51,12 @@ These paths exist in the code and have not been run against the situation they a
   and the "older build" notes behaved as documented), not covered by a test script;
 - a popup that opens as a separate small window, and the tab group in Chrome, Edge and Arc;
 - `pilot open --window` without `--bg`, and `pilot focus`, in a browser with visible windows;
-- `pilot upload` with several files at once, and a "leave this page?" dialog.
+- `pilot upload` with several files at once, and a "leave this page?" dialog;
+- saved context outside a project (the store in `~/.browser-pilot/context/`), and `pilot context --delete --all`
+  across several projects;
+- the briefing's lines for failing routes, recorded flows and simulation sessions, which the test project does not
+  have;
+- the limits on what is kept (200 notes, 300 pages, 40 controls a page, 60 log entries).
 
 ## Capture
 
@@ -92,6 +100,21 @@ These paths exist in the code and have not been run against the situation they a
 - **`pilot upload` needs a file input on the page.** A control that only creates its input after a click has to be
   clicked first; pages that use the file-system picker API instead of an input are not covered.
 - **Content inside a frame from another site** is not listed by `pilot snap` and cannot be addressed by a ref.
+
+## Saved context
+
+- **It is per project.** A session started in another folder sees that folder's context, not this one's.
+  `pilot context --projects` lists the others.
+- **The briefing tells the age of a capture, not whether the page has changed since.** Whether to capture again is
+  a judgement; `pilot clone --reuse` does not check the live page.
+- **A control is remembered only when something steady identifies it.** Controls inside a shadow root or a frame,
+  and controls that differ from their neighbours only by position, are not, and need a snapshot each time.
+- **A remembered locator is per page shape.** `/orders/123` and `/orders/456` share one entry, so a control that
+  exists on only some of those pages can fail on the others; it is then forgotten.
+- **`pilot snap --diff` compares within one tab and one document.** After a navigation it shows the whole page.
+- **The token figures in the user guide are measurements on one fixture and one demo application.** They show the
+  mechanism, not what your pages will give.
+- **Only `click` and `type` teach pilot a control.** `select`, `hover` and `upload` do not.
 
 ## Simulation
 

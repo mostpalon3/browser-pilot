@@ -142,6 +142,23 @@
   };
 
   function describe(el) { const r = roleOf(el) || el.localName, n = nameOf(el, 50); return bp.ref(el) + ' ' + r + (n ? ' ' + q(n) : ''); }
+  /**
+   * A way to find this element again without a snapshot: its id, a test id, its name, its label, its text.
+   * Only when that is both steady (not a generated value) and matches this element alone; otherwise null.
+   */
+  function locator(el) {
+    const steady = (v) => !!v && v.length <= 60 && !/\d{4,}|[0-9a-f]{8,}|^:|:$|^(ember|react|radix|headlessui|mui|rc|el)[-_:]?\d/i.test(v);
+    const only = (sel) => { try { const m = doc.querySelectorAll(sel); return m.length === 1 && m[0] === el; } catch (e) { return false; } };
+    const quoted = (v) => '"' + v.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+    if (steady(el.id) && only('#' + CSS.escape(el.id))) return '#' + CSS.escape(el.id);
+    for (const a of ['data-testid', 'data-test', 'data-cy', 'data-qa', 'name', 'aria-label', 'placeholder']) {
+      const v = el.getAttribute(a);
+      if (steady(v)) { const sel = el.localName + '[' + a + '=' + quoted(v) + ']'; if (only(sel)) return sel; }
+    }
+    const n = nameOf(el, 60);
+    if (n && n.length >= 2 && !/\d{4,}/.test(n)) { try { if (byText(n) === el) return 'text=' + n; } catch (e) {} }
+    return null;
+  }
   bp.describe = (t, h) => describe(bp.resolve(t, h));
 
   /** Scroll the target into view and return a clickable viewport point. */
@@ -160,7 +177,8 @@
       if (hit && (hit === el || el.contains(hit) || hit.contains(el))) { pt = { x, y }; break; }
     }
     const first = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    return { ...(pt || first), desc: describe(el), obscuredBy: pt ? null : top ? describe(top) : 'nothing', tag: el.localName, type: el.type || '' };
+    return { ...(pt || first), desc: describe(el), obscuredBy: pt ? null : top ? describe(top) : 'nothing', tag: el.localName, type: el.type || '',
+      loc: locator(el), role: roleOf(el) || el.localName, name: nameOf(el, 60) };
   };
 
   /** The <input type=file> a target stands for: the input itself, one inside it, the one its label points at, one next to it; with no target, the page's only one. */
@@ -269,7 +287,7 @@
     walk(doc.body || doc.documentElement, 0);
     const i = bp.info();
     const head = `page ${q(cut(i.title, 80))} ${i.url}\nviewport ${i.vw}x${i.vh}, scrolled ${i.scrollY}/${Math.max(0, i.docH - i.vh)}`;
-    return { text: head + '\n' + lines.join('\n') + (more ? `\n… ${more} more lines (use --max N, --viewport, or scroll)` : ''), hints };
+    return { text: head + '\n' + lines.join('\n') + (more ? `\n… ${more} more lines (use --max N, --viewport, or scroll)` : ''), hints, doc: Math.round(performance.timeOrigin) };
   };
 
   // ---- scrolling / lazy content -----------------------------------------------------------------------------

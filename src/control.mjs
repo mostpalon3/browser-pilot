@@ -5,6 +5,7 @@ import path from 'node:path';
 import { sleep, ensureDir, fmtBytes, pool } from './util.mjs';
 import { isInternalUrl } from './bridge.mjs';
 import { handleOf, keepsTabs, GROUP } from './tabs.mjs';
+import * as saved from './context.mjs';
 import { Recorder, Guard, isApi } from './net.mjs';
 import * as png from './png.mjs';
 import { pilotDir } from './target.mjs';
@@ -179,6 +180,13 @@ const pickBrowser = (ctx) => {
 const tagOf = (e) => handleOf(e) + (e.name ? ' ' + e.name : e.by === 'work' ? ' (capture)' : e.by === 'tab' ? ' (from a click)' : '');
 
 const hintFor = (s, t) => s.refHints[t];
+/** Where on the page a target is. A locator that was handed out from saved context and no longer matches is forgotten. */
+async function pointOf(ctx, s, before, t) {
+  try { return await s.call('point', t, hintFor(s, t)); }
+  catch (e) { if (!/^e\d+$/.test(t) && /No element matches/.test(String(e.message))) saved.unlearn(ctx.cwd, before.url, t); throw e; }
+}
+/** Pilot acted on a control: keep how to find it again, for sessions to come. Never what was typed. */
+const remember = (ctx, page, act, p) => { if (p && p.loc && /^https?:/.test(page.url)) saved.learned(ctx.cwd, page.url, page.title, { act, role: p.role, name: p.name, loc: p.loc }); };
 const simBrief = (s) => (s.state.sim ? s.state.sim.brief().catch(() => '') : '');
 const simMark = (s) => (s.state.sim ? s.call('ensureMark').catch(() => {}) : null);
 const need = (v, usage) => { if (v === undefined || v === true || v === '') throw new Error('Usage: pilot ' + usage); return v; };
@@ -246,7 +254,11 @@ export const commands = {
       const s = ctx.bridge.session(b, tab.id); s.sticky = true;
       await s.enable('Page').catch(() => {});
       const stop = await keepAwake(s, { screencast: false });
-      try { await sleep(300); await settle(s, { max: 15000 }); } finally { await stop().catch(() => {}); }
+      try {
+        // a new tab starts on about:blank; on a slow connection it is still there when "the page is quiet" would already be true
+        if (!/^about:/i.test(tab.url)) for (let i = 0; i < 60; i++) { const p = await s.call('probe').catch(() => null); if (p && p.url && !/^about:blank/i.test(p.url)) break; await sleep(200); }
+        await sleep(300); await settle(s, { max: 15000 });
+      } finally { await stop().catch(() => {}); }
       return s.call('info');
     });
     const own = await work.list(b);
@@ -254,7 +266,7 @@ export const commands = {
     const row = (tab, i) => (infos[i] && !infos[i].error ? `${infos[i].title} ${infos[i].url}` : `${tab.url}  (did not finish loading: ${(infos[i] && infos[i].error) || 'no answer'})`);
     const target = f['keep-target'] ? '' : ' (now the target)';
     const old = b.kind === 'extension' && !keepsTabs(b) ? `\nnote: the Browser Pilot extension in this browser is an older build (${b.info.ext || '?'}). Reload it once (extensions page → Browser Pilot → reload). Until then pilot forgets which tabs are its own when its daemon restarts, does not notice tabs that a click opens, and cannot group its tabs.` : '';
-    if (tabs.length === 1) return `opened ${label(tabs[0])}${target}: ${row(tabs[0], 0)}` + old;
+    if (tabs.length === 1) return `opened ${label(tabs[0])}${target}: ${row(tabs[0], 0)}` + (infos[0] && !infos[0].error ? saved.hint(ctx.cwd, infos[0].url) : '') + old;
     return `opened ${tabs.length} tabs${f.window ? ' in a new window' : ''}\n` + tabs.map((t, i) => `  ${label(t).padEnd(6)} ${row(t, i)}${i === 0 && target ? '   ← the target' : ''}`).join('\n')
       + `\nWork in one with --tab ${label(tabs[Math.min(1, tabs.length - 1)]).split(' ')[0]} (any command), or \`pilot use\` it. They are pilot's own: \`pilot close --all\` closes them.` + old;
   },
@@ -267,7 +279,7 @@ export const commands = {
   },
   async goto(ctx) {
     const url = need(ctx.args[0], 'goto URL');
-    return withSession(ctx, async (s) => { await navigate(s, fixUrl(String(url))); const i = await s.call('info'); return `${i.title}\n${i.url}` + (await simBrief(s)); }, ACT);
+    return withSession(ctx, async (s) => { await navigate(s, fixUrl(String(url))); const i = await s.call('info'); return `${i.title}\n${i.url}` + saved.hint(ctx.cwd, i.url) + (await simBrief(s)); }, ACT);
   },
   async reload(ctx) {
     return withSession(ctx, async (s) => {
@@ -355,17 +367,37 @@ export const commands = {
 
   async snap(ctx) {
     return withSession(ctx, async (s) => {
-      const r = await s.call('snapshot', { viewport: !!ctx.flags.viewport, max: ctx.flags.all ? 5000 : Number(ctx.flags.max) || 350 });
+      const opts = { viewport: !!ctx.flags.viewport, max: ctx.flags.all ? 5000 : Number(ctx.flags.max) || 350 };
+      const r = await s.call('snapshot', opts);
       Object.assign(s.refHints, r.hints);
-      return r.text;
+      // A ref stays with its element for as long as the document lives, so two snapshots of one document can be told apart line by line.
+      const lines = r.text.split('\n'), head = lines.slice(0, 2), now = new Map(), count = new Map();
+      for (const l of lines.slice(2)) {
+        const m = /^\s*(e\d+) /.exec(l), base = m ? m[1] : l.trim(), n = (count.get(base) || 0) + 1;
+        count.set(base, n); now.set(n > 1 ? base + ' #' + n : base, l);
+      }
+      const prev = s.snapPrev;
+      s.snapPrev = { doc: r.doc, key: JSON.stringify(opts), map: now };
+      if (!ctx.flags.diff) return r.text;
+      if (!prev || prev.doc !== r.doc || prev.key !== s.snapPrev.key) return r.text + `\n(shown in full: ${!prev ? 'the first snapshot of this tab' : prev.doc !== r.doc ? 'a new page since the last snapshot' : 'the last snapshot was taken with other options'})`;
+      const added = [], changed = [], gone = [];
+      for (const [k, l] of now) { if (!prev.map.has(k)) added.push(l.trim()); else if (prev.map.get(k).trim() !== l.trim()) changed.push(l.trim()); }
+      for (const [k, l] of prev.map) if (!now.has(k)) gone.push(l.trim());
+      const same = now.size - added.length - changed.length;
+      if (!added.length && !changed.length && !gone.length) return head.join('\n') + `\nnothing changed since the last snapshot of this tab (${same} lines)`;
+      // What disappeared rarely needs reading in full, and a diff must never cost more than the page itself.
+      const diff = head.join('\n') + `\nsince the last snapshot of this tab: ${added.length} new, ${changed.length} changed, ${gone.length} gone, ${same} unchanged`
+        + added.map((l) => '\n+ ' + l).join('') + changed.map((l) => '\n~ ' + l).join('') + gone.slice(0, 8).map((l) => '\n- ' + l).join('') + (gone.length > 8 ? `\n- … and ${gone.length - 8} more gone` : '');
+      return diff.length < r.text.length ? diff : r.text + `\n(shown in full: most of the page changed since the last snapshot; ${gone.length} lines are gone)`;
     }, ACT);
   },
   async click(ctx) {
     const t = need(ctx.args[0], 'click REF');
     return withSession(ctx, async (s) => {
-      const before = await s.call('info'), p = await s.call('point', t, hintFor(s, t));
+      const before = await s.call('info'), p = await pointOf(ctx, s, before, t);
       await simMark(s);
       await clickAt(s, p.x, p.y, { count: ctx.flags.double ? 2 : 1 });
+      remember(ctx, before, 'click', p);
       return `clicked ${p.desc}${p.obscuredBy ? `  (warning: covered by ${p.obscuredBy})` : ''}` + (await afterAction(s, before));
     }, ACT);
   },
@@ -376,9 +408,10 @@ export const commands = {
   async type(ctx) {
     const t = need(ctx.args[0], 'type REF TEXT [--enter] [--clear]'), text = String(need(ctx.args[1], 'type REF TEXT'));
     return withSession(ctx, async (s) => {
-      const before = await s.call('info'), p = await s.call('point', t, hintFor(s, t));
+      const before = await s.call('info'), p = await pointOf(ctx, s, before, t);
       await simMark(s);
       await clickAt(s, p.x, p.y);
+      remember(ctx, before, 'type', p);
       const f = await s.call('focus', t, hintFor(s, t), !!ctx.flags.clear);
       if (ctx.flags.clear && f.hasText) await pressKey(s, 'Backspace');
       if (ctx.flags.slow) for (const ch of text) { await s.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, text: ch }); await s.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch }); await sleep(25); }

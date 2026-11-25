@@ -4,6 +4,7 @@ import http from 'node:http';
 import { Bridge, isInternalUrl } from './bridge.mjs';
 import { ensureConfig, buildId, readBody, safeJson, parseArgs, sleep } from './util.mjs';
 import { handleOf } from './tabs.mjs';
+import { logged } from './context.mjs';
 
 const cfg = ensureConfig();
 const bridge = new Bridge(cfg);
@@ -15,7 +16,7 @@ const STICKY_IDLE_MS = 10 * 60000;
 const BOOLS = ['reload', 'full', 'bg', 'main', 'json', 'clear', 'enter', 'all', 'hires', 'replay', 'live', 'probe-maps',
   'with-storage', 'force', 'viewport', 'bodies', 'active', 'quiet', 'deep', 'guard', 'keep', 'slow', 'mirror-only', 'lite', 'here', 'source-stack', 'find', 'isolated', 'double', 'values', 'stop', 'responsive', 'states', 'static', 'dry-run',
   'echo', 'fail', 'trace', 'once', 'hold', 'send-to-server', 'current', 'writes', 'strict',
-  'mine', 'window', 'keep-target', 'always'];
+  'mine', 'window', 'keep-target', 'always', 'delete', 'diff', 'reuse', 'projects'];
 const MULTI = ['set', 'del', 'from'];
 
 const NO_BROWSER = `No browser is connected to Browser Pilot.
@@ -23,7 +24,7 @@ const NO_BROWSER = `No browser is connected to Browser Pilot.
   - Already installed? Click the Browser Pilot toolbar icon and switch on "Allow Claude to connect".`;
 
 const commands = {};
-for (const mod of ['control', 'clone', 'verify', 'flow', 'target', 'scaffold', 'site', 'simcmd']) {
+for (const mod of ['control', 'clone', 'verify', 'flow', 'target', 'scaffold', 'site', 'simcmd', 'context']) {
   try { Object.assign(commands, (await import(`./${mod}.mjs`)).commands); }
   catch (e) { console.error(`[daemon] module ${mod} failed to load:`, e.stack || e); }
 }
@@ -156,8 +157,10 @@ const server = http.createServer(async (req, res) => {
         targetFor: (f, opts) => track(resolveTarget(f, { ...opts, cmd: name })),
       };
       state.busy++; state.lastRpc = Date.now();
-      try { emit({ ok: true, out: await fn(ctx) }); }
-      catch (e) { emit({ ok: false, error: String((e && e.message) || e), stack: process.env.BROWSER_PILOT_DEBUG ? e.stack : undefined }); console.error(`[${name}]`, e.stack || e); }
+      // what was captured or checked is noted in the project's saved context, so the next session sees where this one stopped
+      const note = (out, err) => { try { logged(ctx.cwd, name, name === 'sim' ? rest.slice(0, 2) : rest, typeof out === 'string' ? out : '', err); } catch {} };
+      try { const out = await fn(ctx); note(out, null); emit({ ok: true, out }); }
+      catch (e) { note('', String((e && e.message) || e).split('\n')[0]); emit({ ok: false, error: String((e && e.message) || e), stack: process.env.BROWSER_PILOT_DEBUG ? e.stack : undefined }); console.error(`[${name}]`, e.stack || e); }
       finally { state.busy--; state.lastRpc = Date.now(); for (const s of acting) { s.acting--; s.lastAct = Date.now(); } }
       return res.end();
     }

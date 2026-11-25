@@ -5,7 +5,7 @@
 #   test/tabs.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; PILOT="$ROOT/bin/pilot"; TMP="$(mktemp -d)"; SP=8949; U="http://127.0.0.1:$SP"
-export BROWSER_PILOT_HOME="$TMP/home" BROWSER_PILOT_PORT="${BROWSER_PILOT_PORT:-17589}" BROWSER_PILOT_DEBUG=1
+export BROWSER_PILOT_HOME="$TMP/home" BROWSER_PILOT_PORT="${BROWSER_PILOT_PORT:-17589}" BROWSER_PILOT_NO_CONTEXT=1 BROWSER_PILOT_DEBUG=1
 unset PILOT_TAB PILOT_BROWSER
 BROWSER="${BROWSER_BIN:-/Applications/Brave Browser.app/Contents/MacOS/Brave Browser}"
 [ -x "$BROWSER" ] || { echo "Set BROWSER_BIN to a Chromium-based browser that accepts --load-extension"; exit 2; }
@@ -91,6 +91,9 @@ out=$(p open "$U/docs.html" "$U/pricing.html" --window --bg --keep-target); chec
 out=$(p close --all);                                                    check "close --all closes every tab pilot opened"   "$out" 'closed 9 tabs that pilot had opened'
 out=$(p tabs --mine);                                                    check "… none are left"                             "$out" 'no tabs of its own'
 out=$(p tabs);                                                           check "… and the user's tabs were not touched"      "$out" 'docs.html\?user.*index.html\?theirs|index.html\?theirs.*docs.html\?user'
+
+# --- this suite runs with BROWSER_PILOT_NO_CONTEXT set, so that it leaves nothing in the folder it is started from
+out=$(p context where; p context page "$U/tabs.html");                   check "with BROWSER_PILOT_NO_CONTEXT nothing was saved by all the clicks above" "$out" 'saving OFF.*nothing is saved about this page yet'
 
 # --- a capture's own working tab: nobody is in it to answer a dialog, so pilot does
 out=$(p site "$U/greets.html" --max 1 --no-responsive --out "$TMP/site"); check "a page that raises dialogs while loading does not stall a capture" "$out" 'routes +1 captured'

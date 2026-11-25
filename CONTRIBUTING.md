@@ -61,13 +61,16 @@ Each script starts its own daemon, fixture server and throwaway browser profile,
 | `test/scaffold.sh` | The same | 17583 | 8943 |
 | `test/sim.sh` | Brave or `BROWSER_BIN` | 17587 | 8947 |
 | `test/tabs.sh` | Brave or `BROWSER_BIN`, `python3` | 17589 | 8949 |
+| `test/context.sh` | Brave or `BROWSER_BIN`, `python3` | 17593 | 8953 |
 
 ```bash
-test/smoke.sh && test/scaffold.sh && test/sim.sh && test/tabs.sh
+test/smoke.sh && test/scaffold.sh && test/sim.sh && test/tabs.sh && test/context.sh
 BROWSER_BIN=/path/to/chromium test/smoke.sh
 ```
 
 Each prints one line per check and ends with `ALL PASSED` or `SOME CHECKS FAILED` and a non-zero exit code.
+Every suite except `test/context.sh` sets `BROWSER_PILOT_NO_CONTEXT`, so that driving the fixture pages leaves no
+saved context in the folder the suite is started from; `test/context.sh` works in a project folder of its own.
 
 `test/sim.sh` is the test of the simulation's safety claim. Its fixture server (`test/server.mjs`) records every
 non-`GET` request and every WebSocket frame it receives, and the script asserts that list is empty. A change to
@@ -78,6 +81,11 @@ this script passes, and a new way for data to leave a page needs a new check in 
 and one created beside pilot's tabs without any page having opened it, stand for the user's tabs; the script asserts
 both survive `pilot close --all`. A change to `src/tabs.mjs`, the tab commands in `src/control.mjs`, target
 resolution in `src/daemon.mjs`, or the tab handling in `extension/background.js` is not done until it passes.
+
+`test/context.sh` is the test of what saved context contains. It types a password and opens an address with a
+query string, then reads the store file and asserts neither is in it; it also asserts that `--delete` leaves a
+capture alone. A change to `src/context.mjs`, or to what `click` and `type` pass to it, is not done until it
+passes, and a new kind of saved data needs a check there that says what must not be in it.
 
 There are no unit tests in the repository. `src/simlib.mjs` and `src/emit.mjs` are pure and are the natural place
 to start if you add some.
@@ -106,7 +114,7 @@ it touches are in [CLAUDE.md](CLAUDE.md#documentation-rule), which applies to pe
 Version numbers follow `extension/manifest.json`, the only versioned artefact. Releases are commits on the default
 branch.
 
-1. Run `test/smoke.sh`, `test/scaffold.sh`, `test/sim.sh` and `test/tabs.sh`. Run `test/hidden.sh` when focus
+1. Run `test/smoke.sh`, `test/scaffold.sh`, `test/sim.sh`, `test/tabs.sh` and `test/context.sh`. Run `test/hidden.sh` when focus
    handling, tab revival or screenshots changed.
 2. If anything under `extension/` changed, raise `version` in `extension/manifest.json`. Users must reload the
    extension for such a release; say so in the changelog entry.

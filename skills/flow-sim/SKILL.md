@@ -36,6 +36,8 @@ case, with the data shaped from evidence, never the real data. Say so when it ma
 
 ## The loop
 
+0. `pilot context` lists earlier simulation sessions of this project and the notes left about them. A flow that was
+   worked out before is replayed with `pilot sim on --rules DIR/rules.json` instead of being found again.
 1. Open the page where the blocked step is. `pilot sim on` (add `--from SITE_OR_KIT` to load recorded API
    answers; captures of the same site inside the project's `.pilot/` are found by themselves). If it says it
    knows nothing yet, `pilot reload` once: it learns from the requests the page makes while loading.

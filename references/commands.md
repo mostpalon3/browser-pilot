@@ -21,11 +21,34 @@ agents can each work in a tab of their own without sharing one pinned target.
 | `pilot stop` | Stop the daemon, release tabs, stop kit servers. |
 | `pilot connect PORT` | Also drive a browser started with `--remote-debugging-port=PORT` (no extension needed). |
 
+## Saved context
+
+What pilot knows about a project is kept on disk, so a later session does not have to find it out again. Captures and
+their check results are read from the capture folders themselves; notes, the controls pilot has acted on and a short
+log of what was done are saved in `<project>/.pilot/context/context.json` (outside a project: in pilot's home folder).
+
+| Command | Does |
+|---|---|
+| `pilot context` | The briefing: site captures (routes, scaffolded or not, last check per route), kits (age, fidelity, last check), flows, simulation sessions, pages with known controls, notes, and what was done last. Needs no browser. `--all` lifts the limits on each list; `--json` gives the data. |
+| `pilot context page [URL]` | One page (default: the target tab's): its kits, the controls pilot has acted on there with a locator each, and the notes about it. |
+| `pilot context note "TEXT" [--about /path\|URL]` | Save a note for later sessions. |
+| `pilot context forget N\|all` | Remove a note. |
+| `pilot context --delete` | Delete the saved context of this project. `--all`: of every project. Captures are files of their own and are not touched. |
+| `pilot context off` / `on` | Stop / resume saving for this project. `BROWSER_PILOT_NO_CONTEXT=1` in the daemon's environment switches it off everywhere. |
+| `pilot context where` | The file, and whether saving is on. |
+| `pilot context --projects` | Every project pilot has saved context for. |
+
+Saved for a control: the page (origin and path, no query string), what was done (`click`, `type`), its role and label,
+and a locator: its id, a test id, its `name`, its label or its text, whichever is steady and matches it alone. A
+control that nothing tells apart is not saved. What is typed is never saved. A saved locator that no longer matches is
+forgotten the first time it fails.
+
 ## Clone
 
 | Command | Does |
 |---|---|
-| `pilot clone` | Capture the target tab into a kit. Prints the kit folder. |
+| `pilot clone` | Capture the target tab into a kit. Prints the kit folder. Notes it when a kit of the same address is already there. |
+| `  --reuse` | Hand back the newest kit of this address instead of capturing again; capture if there is none. |
 | `  --reload` | Reload first and record all network traffic (API bodies, replay archive). |
 | `  --ref e12` / `--selector CSS` | Clone a single element as a component kit. |
 | `  --viewports 390,768` | Extra widths: `screens/wN.png`, `design/outline-wN.txt`, `layout-wN.json`. |
@@ -130,6 +153,7 @@ the extension is reloaded, and the tabs then count as the user's.
 |---|---|
 | `pilot goto URL`, `back`, `forward`, `reload` | Navigation in the target tab. |
 | `pilot snap [--viewport] [--max N] [--all]` | Roles, names, values and text with refs. |
+| `pilot snap --diff` | Only what is new (`+`), changed (`~`) or gone (`-`) since the last snapshot of this tab. The whole page is shown instead when it is a new page, or when the diff would be longer than the page. |
 | `pilot click REF [--double]`, `hover REF` | Real mouse input at the element. Reports if it is covered and where the page ended up. |
 | `pilot type REF TEXT [--clear] [--enter] [--slow]` | Focus, optionally clear, type. |
 | `pilot press KEY` | `Enter`, `Escape`, `Tab`, `ArrowDown`, `a`, `Meta+k`, `Shift+Tab` … |

@@ -58,6 +58,15 @@ pilot click "text=Export" --tab t1
 pilot close --all                                                                   # closes what it opened, never your tabs
 ```
 
+### It picks up where the last session stopped
+
+```bash
+pilot context            # what is already captured, checked and noted here: one short answer, no browser needed
+```
+
+Captures, their check results, notes and the controls it has acted on are kept on disk, so a new session does not
+spend tokens finding them out again. `pilot context --delete` removes what was saved.
+
 ### Simulated answers come from evidence and say so
 
 ```

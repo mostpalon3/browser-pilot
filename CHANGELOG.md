@@ -9,6 +9,36 @@ the browser's extensions page in every profile.
 
 ## [Unreleased]
 
+### Added
+
+- **Saved context.** What pilot knows about a project is kept on disk and given to a new session in one short
+  answer, so it is not found out again.
+  - `pilot context`: site captures with their routes and last check, kits with age, fidelity and last check,
+    flows, simulation sessions, pages with known controls, notes, and what was done last. Captures are read from
+    their own folders, so the briefing also covers captures made before this version.
+  - `pilot context page [URL]`: the kits of one page, and the controls pilot has acted on there with a locator
+    each. `click` and `type` remember a control when an id, a test id, a `name`, a label or its text identifies it
+    alone; a later session uses the locator without a snapshot. A locator that stops matching is forgotten.
+  - `pilot context note "TEXT" [--about /path]` and `pilot context forget N|all`.
+  - `pilot context --delete` removes the saved context of the project, `--delete --all` of every project. Captures
+    are not touched. `pilot context off|on`, `pilot context where`, `pilot context --projects`, and the environment
+    variable `BROWSER_PILOT_NO_CONTEXT`.
+  - Text typed into a page and the query string of an address are never saved.
+- `pilot clone --reuse` hands back the newest kit of the address in the tab instead of capturing it again.
+- `pilot snap --diff` prints only what is new, changed or gone since the last snapshot of the tab.
+- `test/context.sh` and `test/fixture/context.html`.
+
+### Changed
+
+- `pilot clone` notes it when a kit of the same address already exists.
+- `pilot open` and `pilot goto` add a line when the page is known from saved context.
+- The skills tell Claude to start a session with `pilot context`.
+
+### Fixed
+
+- `pilot open` on a slow connection could report the new tab as `about:blank`. It now waits for the address to
+  leave `about:blank` before it reports.
+
 ## [0.3.0] - 2026-11-26
 
 **Reload the extension.** It gains the `tabGroups` permission.

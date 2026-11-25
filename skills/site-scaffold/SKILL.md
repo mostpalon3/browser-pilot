@@ -23,7 +23,10 @@ to "improve" it before it verifies; change it in the directions the ledger and t
 
 ## 1. Capture
 
-Open the site's start page in the browser (signed in if the app needs it), then run from the codebase root:
+Run `pilot context` first. If the site is already captured, do not capture it again: the briefing says whether it
+is scaffolded and which routes still fail, so continue from there (step 4 or 5).
+
+Otherwise open the site's start page in the browser (signed in if the app needs it), then run from the codebase root:
 
 ```bash
 pilot site --states

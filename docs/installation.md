@@ -128,6 +128,8 @@ Browser Pilot works without configuration. These are the files and settings that
 | `~/.browser-pilot/config.json` | `port` (default `17373`) and `token` (the pairing key). File mode 600. |
 | `~/.browser-pilot/daemon.log` | Output of the daemon. Emptied when the daemon starts and the file is larger than 5 MB. |
 | `<repository>/extension/pilot.config.json` | The copy of port and key that the extension reads. Ignored by git. Rewritten by any `pilot` command when it differs from the config. |
+| `<project>/.pilot/context/context.json` | What pilot saved about that project for later sessions: notes, known controls, a log. See [Saved context](user-guide.md#saved-context-picking-up-where-the-last-session-stopped). |
+| `~/.browser-pilot/contexts.json`, `~/.browser-pilot/context/` | The list of projects that have saved context; the store used outside a project. |
 
 | Environment variable | Effect |
 |---|---|
@@ -135,6 +137,8 @@ Browser Pilot works without configuration. These are the files and settings that
 | `BROWSER_PILOT_HOME` | A different home folder. This creates an isolated instance with its own key, port, daemon and its own copy of the extension in `$BROWSER_PILOT_HOME/extension`. Used by the tests. |
 | `BROWSER_PILOT_IDLE_MIN` | Minutes without a command before the daemon exits. Default `120`. |
 | `BROWSER_PILOT_DEBUG` | When set, errors include stack traces. |
+| `BROWSER_PILOT_NO_CONTEXT` | When set in the environment the daemon starts in, nothing is saved to the context store. |
+| `PILOT_TAB`, `PILOT_BROWSER` | Read by each `pilot` command: the default target tab and browser for that shell. |
 | `BROWSER_PILOT_CDP` | A port or endpoint of a browser started with `--remote-debugging-port`, connected when the daemon starts. |
 
 To change the port, in this order: run `pilot stop`, set `"port"` in `~/.browser-pilot/config.json`, run
@@ -166,6 +170,7 @@ cd ~/browser-pilot && git pull
 ## Uninstall
 
 ```bash
+pilot context --delete --all      # the context saved in your projects (captures are separate, see below)
 pilot stop
 rm ~/.claude/skills/browser-pilot ~/.claude/skills/site-scaffold ~/.claude/skills/flow-sim
 rm ~/.local/bin/pilot

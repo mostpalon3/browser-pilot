@@ -53,6 +53,17 @@ SIMULATE (screens that cannot be reached for real: after a payment or submit, be
   pilot sim variants SITE|KIT      each route's loading / empty / error state  ·  pilot explore KIT --writes
   pilot sim off [--keep]           back to the live app (storage restored, tab reloaded)
 
+SAVED CONTEXT (what pilot already knows about this project, kept on disk for every later session)
+  pilot context                    the briefing: captures and their check results, notes, pages acted on, what was done
+                                   last. Run it first in a new session instead of exploring .pilot/ by hand.
+  pilot context page [URL]         one page: its kits, and the controls pilot has acted on there with a locator each,
+                                   so they can be used without a snapshot
+  pilot context note "TEXT" [--about /path]   remember something for later sessions  ·  forget N
+  pilot context --delete [--all]   delete the saved context of this project (--all: of every project). Captures stay.
+  pilot context off | on | where   stop / resume saving, show the file   ·   --projects  every project with context
+  pilot clone --reuse              hand back the kit of this page instead of capturing it again
+  pilot snap --diff                only what changed since the last snapshot of this tab
+
 TABS OF ITS OWN (open, drive and close as many as the work needs; the user's own tabs are left alone)
   pilot open URL [URL...]          open each in a tab of pilot's own and attach to it; the first becomes the target.
       --bg                         in the background, without taking the user's focus (works there as if visible)

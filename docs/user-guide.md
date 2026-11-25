@@ -9,6 +9,7 @@ How Browser Pilot is meant to be used, and the ideas behind its commands. For ex
 - [Workflow B: scaffold a whole site](#workflow-b-scaffold-a-whole-site)
 - [Workflow C: screens that cannot be reached for real](#workflow-c-screens-that-cannot-be-reached-for-real)
 - [Driving the browser: tabs of its own](#driving-the-browser-tabs-of-its-own)
+- [Saved context: picking up where the last session stopped](#saved-context-picking-up-where-the-last-session-stopped)
 - [Flows, hidden states and several pages](#flows-hidden-states-and-several-pages)
 - [Handling captured data](#handling-captured-data)
 - [Working through Claude Code](#working-through-claude-code)
@@ -249,6 +250,62 @@ that tab reports it instead of hanging, and `pilot dialog accept` or `pilot dial
 
 **Several agents at once.** Each command names its tab with `--tab`, or a shell sets `PILOT_TAB=t3` once. Commands
 on different tabs run at the same time without interfering.
+
+## Saved context: picking up where the last session stopped
+
+A new Claude session knows nothing of the last one. Without help it finds out where things stand by listing
+`.pilot/`, opening capture documents and taking snapshots again, and all of that is paid for in tokens. Pilot keeps
+that knowledge on disk and hands it back in one short answer.
+
+```bash
+pilot context                    # the briefing, at the start of a session
+pilot context page               # what is known about the page in the tab
+pilot context note "Checkout only enables Pay after the terms box is ticked" --about /checkout
+pilot context --delete           # remove what was saved for this project
+```
+
+```
+context  /work/shop-clone
+site     .pilot/sites/app-example-com-261126-1410   https://app.example.com   captured 3 h ago · 12 routes, 2 more found but not captured
+           scaffolded (SCAFFOLD.md) · checked 40 min ago: 9/12 routes pass (COVERAGE.md)
+           failing: /orders/:id 91.2% · /settings 88.0% · /invoices 96.1%
+kits     2 page or component kits, newest first
+  .pilot/clones/app-example-com-checkout-261126-1502   /checkout "Checkout"   2 h ago · mirror 100% · 3 API endpoints
+pages    2 pages with controls pilot has acted on before: act on them by their locator, without a snapshot
+notes
+   1  [/checkout] Checkout only enables Pay after the terms box is ticked   (2 h ago)
+recent   what was done last, newest first
+  40 min ago  site verify .pilot/sites/app-example-com-261126-1410  →  coverage 9/12 routes pass against http://localhost:3000
+```
+
+**Two kinds of content.**
+
+| | Where it comes from | Can it be out of date? |
+|---|---|---|
+| Captures and their check results | Read from the capture folders each time the briefing is asked for | No. Delete a kit and it is gone from the briefing. Every line carries its age, so an old capture is visible as old. |
+| Notes, known controls, the log of what was done | Saved in `<project>/.pilot/context/context.json` | A control's locator can stop matching when the page changes. It is then forgotten the first time it fails. |
+
+**What saves tokens, and by how much.** These are measurements, on a fixture project and on one public demo
+application. Your pages will differ.
+
+| Instead of | Pilot offers | Measured |
+|---|---|---|
+| Opening `SITE.md`, `COVERAGE.md`, `SCAFFOLD.md` and a kit's `BRIEF.md` to see where a project stands | `pilot context` | 0.8 KB against 10.3 KB |
+| Capturing a page that was captured already | `pilot clone --reuse` | No capture, six lines of output |
+| A full snapshot after every action | `pilot snap --diff` | 207 bytes against 584 after typing into one field of a sign-in form |
+| A snapshot to find a control that was used before | The locator from `pilot context page` | No snapshot: 0 bytes against 584 to 2,390 |
+
+None of these replaces information that is needed: a kit is still read when a page is built, and a snapshot is
+still taken when a page is new. `pilot snap --diff` shows the whole page whenever the page is new or the diff would
+be the longer of the two.
+
+**What is saved about a page.** Only controls pilot acted on, and only when something steady identifies them: an
+id, a test id, a `name`, a label, or text that matches that control alone. The page is recorded by origin and path
+without its query string. Text typed into a page is never saved.
+
+**Switching it off and deleting it.** `pilot context off` stops saving for a project. `pilot context --delete`
+removes what was saved; `--delete --all` does so for every project. Captures are separate files and are not
+touched by either.
 
 ## Flows, hidden states and several pages
 

@@ -9,6 +9,7 @@ code for each part lives. Intended for engineers who review, operate or change i
 - [Pairing and authentication](#pairing-and-authentication)
 - [Tabs, sessions and lifetimes](#tabs-sessions-and-lifetimes)
 - [Tabs of its own](#tabs-of-its-own)
+- [Saved context](#saved-context)
 - [Code that runs inside a page](#code-that-runs-inside-a-page)
 - [Capture and code generation](#capture-and-code-generation)
 - [Request interception: guard and simulation](#request-interception-guard-and-simulation)
@@ -164,6 +165,32 @@ dismissed unless `pilot dialog` chose otherwise). The same goes for a capture's 
 nobody else is in it. Any other dialog is left open as the user's, and commands on that tab fail fast with a
 message until it is answered.
 
+## Saved context
+
+A new session starts with no knowledge of earlier ones. `pilot context` gives it back in one short answer
+(`src/context.mjs`), built from two sources that are kept apart on purpose:
+
+| Source | Content | Why it is handled this way |
+|---|---|---|
+| The capture folders, read when the briefing is asked for | Kits, site captures, per-route coverage, verify reports, flows, simulation sessions | Read from `kit.json`, `site.json`, `coverage.json` and `verify/report.json`, never copied. The briefing cannot disagree with what is on disk, and captures made before this feature existed are listed too. |
+| `<project>/.pilot/context/context.json` | Notes, controls pilot has acted on per page, the last 60 commands that produced or checked something | This is knowledge that exists nowhere else. |
+
+**Known controls.** When `click` or `type` succeeds, the page is asked for a locator of the element that does not
+depend on a snapshot: its id, a test id, its `name`, its label, or its text. It is kept only when it is steady (not
+a generated value) and matches that element alone, checked in the page at that moment. A later session passes the
+locator straight to `click` or `type`. When a saved locator no longer matches, the command fails as it would for
+any missing element and the locator is removed from the store.
+
+**What a snapshot diff compares.** A ref (`e12`) belongs to one element for as long as its document lives. The
+daemon keeps the last snapshot of each tab keyed by ref and by line content, and `pilot snap --diff` prints the
+lines that are new, changed or gone. A new document, different snapshot options, or a diff longer than the page
+gives the full snapshot instead.
+
+**Where the store is.** Inside a project it is in `.pilot/`, which ignores itself in git. Outside a project it is
+`~/.browser-pilot/context/`. `~/.browser-pilot/contexts.json` lists the stores that exist, so they can be listed
+and deleted from anywhere. Writes are synchronous read-change-write of one small file, so commands running at the
+same time cannot interleave inside one.
+
 ## Code that runs inside a page
 
 A page has two JavaScript worlds, and Browser Pilot uses both deliberately.
@@ -239,6 +266,8 @@ browser too, and a minted value found in a request header is removed before a re
 | `<project>/.pilot/clones/` | Clone kits |
 | `<project>/.pilot/sites/` | Site captures |
 | `<project>/.pilot/sim/` | Rules and logs of simulation sessions |
+| `<project>/.pilot/context/context.json` | Saved context of the project: notes, known controls, log. Mode 600 |
+| `~/.browser-pilot/context/`, `~/.browser-pilot/contexts.json` | Saved context for work outside a project; the list of projects that have saved context |
 | `<project>/.pilot/.gitignore` | Ignores everything in `.pilot/` |
 | The extension's session storage | Ids of pilot's own tabs with their handles and names, and the pinned tab. Gone when the browser quits. |
 
@@ -250,6 +279,7 @@ browser too, and a minted value found in a request header is removed before a re
 | `src/daemon.mjs` | HTTP server, command dispatch, target-tab resolution, housekeeping |
 | `src/bridge.mjs` | Browser transports, extension endpoints, per-tab sessions, child sessions for frames and workers |
 | `src/tabs.mjs` | Which tabs are pilot's own: handles, names, tabs that a driven page opens, the pinned target |
+| `src/context.mjs` | Saved context: the briefing, notes, known controls per page, the log of what was done, deleting it |
 | `src/control.mjs` | Drive commands: own tabs, navigation, snapshot refs, input, dialogs, uploads, screenshots, console, network, guard |
 | `src/clone.mjs` | The clone pipeline; `pick`, `serve` |
 | `src/assets.mjs` | Fetching every asset a page references through the browser's own session |

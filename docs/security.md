@@ -175,7 +175,16 @@ when the loaded build is older; reload the extension once.
 | Clone kits and site captures | `<project>/.pilot/` | **Confidential.** Page text, screenshots, API response bodies, the site's scripts. |
 | Simulation logs | `<project>/.pilot/sim/`, a kit's `sim/` | Request and answer bodies. Card numbers, security codes and password fields are kept out. |
 | Pilot's own tabs | The extension's session storage, in the browser profile | Tab ids, handle numbers and the names given with `--name`. No addresses or page content. Cleared when the browser quits. |
+| Saved context | `<project>/.pilot/context/context.json`; outside a project `~/.browser-pilot/context/` | **Private.** Notes; for pages pilot acted on, the address without its query string and the label and locator of each control; the last 60 capture and check commands with their one-line outcome. Mode 600. |
+| List of projects with saved context | `~/.browser-pilot/contexts.json` | Folder paths on this machine. |
 | Session storage and cookies | A kit's `replay/storage.json`, only with `pilot clone --with-storage` | **As sensitive as a login.** |
+
+What saved context never contains: text typed into a page (passwords included), the query string of an address,
+response bodies, cookies or tokens. What it can contain: the labels of controls and the wording of notes, which can
+name people or accounts. `pilot context off` stops saving for a project, `BROWSER_PILOT_NO_CONTEXT=1` in the
+daemon's environment stops it everywhere, and `pilot context --delete` (`--all` for every project) removes what was
+saved. `test/context.sh` checks that typed text, a password and a query string are not in the store file, that
+`off` stops saving, and that `--delete` removes the store and leaves a capture alone.
 
 What is redacted when a kit is written: cookie and authorisation headers, API-key and CSRF headers, and body
 fields whose names look like a password, secret, token, API key, credential, social-security number, card number,
@@ -189,7 +198,8 @@ Handling rules:
 - Run `pilot scrub KIT --find`, fill in the replacement map and run `pilot scrub KIT --map FILE` before any text
   from a capture becomes source code. Photographs of real people are not replaced by this.
 - Captured names, identifiers, addresses and tokens do not go into code, seeds, fixtures, tests or documentation.
-- Delete captures when the work that needed them is done.
+- Delete captures when the work that needed them is done, and the saved context with them
+  (`pilot context --delete`).
 
 ## Acceptable use
 
@@ -208,4 +218,4 @@ such data apply to every kit.
       shared drives.
 - [ ] A scrub step is part of every workflow that turns a capture into code.
 - [ ] `--with-storage` and `--send-to-server` are used only with a stated reason.
-- [ ] Captures are deleted when a project ends.
+- [ ] Captures and saved context are deleted when a project ends.

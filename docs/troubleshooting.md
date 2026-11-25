@@ -129,6 +129,33 @@ The unnamed target is a single pin shared by everyone using the daemon. Pass `--
 Some pages only create their file input when the upload control is clicked. Click it first, then run
 `pilot upload "input[type=file]" FILE`. Pages that use the system file picker directly are not supported.
 
+## Saved context
+
+### `pilot context` says nothing is saved, in a project that has captures
+
+It reads the `.pilot/` folder of the project around the current directory. Run it from inside that project.
+`pilot context where` shows which file it uses.
+
+### A locator from `pilot context page` fails with `No element matches`
+
+The page has changed since the control was remembered. The locator has been dropped from the saved context; run
+`pilot snap` and act on the control by its ref.
+
+### The briefing lists a capture that no longer reflects the site
+
+It shows the age of every capture but does not look at the live page. Capture again (`pilot clone`,
+`pilot site`), and delete the old folder if it is no longer wanted.
+
+### Nothing new is being saved
+
+`pilot context where` says whether saving is on. `pilot context on` switches it back on for the project. If
+`BROWSER_PILOT_NO_CONTEXT` is set in the environment the daemon was started in, unset it and run `pilot stop`.
+
+### `pilot snap --diff` prints the whole page
+
+It does so for the first snapshot of a tab, after a navigation, when the snapshot options differ from the last
+one, and when listing the changes would take more room than the page.
+
 ## Cloning and verifying
 
 ### Mirror fidelity is below about 97%
