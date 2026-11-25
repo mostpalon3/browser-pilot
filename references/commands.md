@@ -10,7 +10,7 @@ user focused most recently. Global options: `--tab ID|text` (id from `pilot tabs
 
 | Command | Does |
 |---|---|
-| `pilot setup` | Creates the pairing key, links the skill and the `pilot` command, prints the extension install steps. |
+| `pilot setup` | Creates the pairing key, links the three skills and the `pilot` command, prints the extension install steps. |
 | `pilot status` | Daemon, connected browsers, each one's active tab, attached tabs. |
 | `pilot tabs [--all]` | Tabs of every connected browser. |
 | `pilot use TAB` / `pilot use active` | Pin a tab as the target / follow the active tab again. |

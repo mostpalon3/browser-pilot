@@ -1,49 +1,48 @@
 # Browser Pilot
 
-A Claude Code skill (plus a tiny browser extension) that lets Claude work in **the browser you are already signed
-into**, and clone what it sees there with measured, checkable fidelity.
+Browser Pilot lets Claude Code work in **the browser you are already signed into**, and turn what it sees there
+into code with measured, checkable fidelity. It consists of three Claude Code skills, a command-line tool
+(`pilot`), a local daemon and a small browser extension.
 
-```bash
-pilot clone --reload     # the tab you are looking at → a clone kit
-```
+| | |
+|---|---|
+| **Version** | 0.2.0 ([changelog](CHANGELOG.md)) |
+| **Status** | Pre-1.0. Used in development work; interfaces may still change. |
+| **Tested on** | macOS with Brave. Other Chromium browsers are expected to work ([support matrix](docs/limitations.md#support-matrix)). |
+| **Requires** | Node.js 20+, a Chromium-based browser (120+), Claude Code for the skills. No other dependencies. |
+| **Documentation** | [docs/](docs/README.md) |
 
-## Why it exists
+## Contents
 
-| | Claude in Chrome | Playwright / DevTools MCP | Console-paste script | **Browser Pilot** |
-|---|---|---|---|---|
-| Uses your real, signed-in profile | yes | no (new browser, login often impossible) | yes | **yes** |
-| Needs the same Claude account in the browser | yes | no | no | **no** |
-| Brave, Chrome, Edge, Arc, several profiles at once | Chrome | separate browser | one tab | **all of them** |
-| Survives reloads and navigation | yes | yes | no | **yes** |
-| Works on strict-CSP sites | yes | yes | no | **yes** |
-| How a page gets cloned | the model looks at screenshots and retypes | same | n/a | **the browser's own data is extracted** |
-| Knows if the clone is right | by eye | by eye | n/a | **pixel + per-element + accessibility diff** |
+- [What it does](#what-it-does)
+- [Why it exists](#why-it-exists)
+- [Quick start](#quick-start)
+- [Documentation](#documentation)
+- [How it works](#how-it-works)
+- [Security and privacy](#security-and-privacy)
+- [Limitations](#limitations)
+- [Repository layout](#repository-layout)
+- [Contributing](#contributing)
+- [Licence](#licence)
 
-The last two rows are the point. A browser already knows every computed style, every CSS rule, every response body
-and, when a site publishes source maps, its original source. Browser Pilot takes that out in one pass and leaves the
-model only the work that needs judgement.
+## What it does
 
-## What one `pilot clone` produces
+| Capability | Skill | Commands | Result |
+|---|---|---|---|
+| **Clone a page or a component** | `browser-pilot` | `pilot clone`, `pilot verify`, `pilot contract` | A *clone kit*: an exact static copy, sections with measured styles, design tokens, the accessibility tree, recorded API calls, and a plan for building the page in your codebase's own stack. A rebuild is then checked against it in numbers. |
+| **Scaffold a whole site** | `site-scaffold` | `pilot site`, `pilot scaffold`, `pilot site verify` | Every route captured, then generated as route files and components from the styles the browser computed, with a coverage report per route. |
+| **See screens that cannot be reached for real** | `flow-sim` | `pilot sim on`, `pilot sim rule`, `pilot sim off` | What comes after a payment or a submit, UI behind a plan or role, loading, empty and error states, with nothing that changes data leaving the tab. |
 
-- **`mirror/`**: the page as rendered, as static files. On the sites it was tested against the mirror is
-  98–100% pixel-identical to the live page (example.com, Hacker News, react.dev, vuejs.org, GitHub: 100%;
-  tailwindcss.com 99.3%; stripe.com 98.0%). The kit measures and reports this for every capture.
-- **`sections/`**: the page split into sections, each with its screenshot, markup, the CSS rules that apply to
-  it, the same styles as Tailwind classes, and a measured outline.
-- **`design/`**: colours, type scale, spacing, radii, shadows, breakpoints, CSS variables, icons, animations.
-- **`structure/`**: the accessibility tree, repeated patterns extracted as data, every interactive element with
-  its handlers and state styles, the framework's component tree, routes, state.
-- **`api/`** and **`replay/`** (with `--reload`): every API call with request/response shapes, and an archive that
-  runs the *original app* offline: `pilot serve KIT --replay`.
-- **`code/`**: the shipped scripts and, where source maps are published, the **original source files**.
-- **`PORT.md`**: how all of that maps onto the codebase you ran the command in.
+It is also a general driver for the signed-in tab: `snap`, `click`, `type`, `press`, `shot`, `eval`, `console`,
+`net`.
 
-Then:
+### Clones are written in your stack
 
-```bash
-pilot verify KIT http://localhost:3000/page    # what is still different, in numbers
-pilot contract KIT                             # recorded API responses vs your backend's
-```
+A clone is planned for the codebase around the directory you run the command in: its framework, styling system,
+component layout, icon system, data layer and rule files. The source site's own stack is used only when asked for
+with `--source-stack`.
+
+### Differences are reported as numbers
 
 ```
 DIFFERENT (rebuild value → value it should have)
@@ -53,147 +52,136 @@ ACCESSIBILITY: MISSING FROM THE REBUILD (often a <div>/<span> standing in for a 
   button "Sign in"
 ```
 
-## A whole site, as code, in one pass
+### Simulated answers come from evidence and say so
 
-```bash
-pilot site --states        # every route of the site in the active tab: one kit per route, read-only, background tab
-pilot scaffold SITE        # real code for all of them, in the stack of the codebase you are in
-pilot site verify SITE     # render each route of the rebuild, compare with its capture, write COVERAGE.md
+```
+sim #3  POST /api/payments
+          not sent, answered here → 200 · sibling: shaped like GET /api/payments/:id, 2 fields taken from the request, new id
+          the page read: status, id
+          looked for, not in the answer: receipt
 ```
 
-`scaffold` does not ask a model to retype anything. For every element the browser is asked what its computed
-style is (with percentages, `auto`, `fr` and `calc()` intact), that is diffed against a clean element of the same
-tag, and only what differs is written: as Tailwind classes in a Tailwind codebase, generated CSS classes otherwise,
-plain HTML + CSS when there is no React codebase. Sections become components in the codebase's own component
-layout, sections shared by several routes are written once, repeated cards/rows become one template mapped over a
-data array, the site's breakpoints become `min-[…]:` variants, its `:hover`/`:focus` rules become `hover:`/`focus:`
-variants, links point at the generated routes, images and fonts are copied.
+## Why it exists
 
-Each capture reports how close that representation gets before any code exists (`scaffold 99.9% pixel-identical`),
-so you know the ceiling per route. Claude Code's part, described in the `site-scaffold` skill, is what a generator
-cannot do: data behind the API, behaviour, and making the code read like the rest of the codebase.
+| | Claude in Chrome | Playwright / DevTools MCP | Console-paste script | **Browser Pilot** |
+|---|---|---|---|---|
+| Uses your real, signed-in profile | yes | no (new browser, login often impossible) | yes | **yes** |
+| Needs the same Claude account in the browser | yes | no | no | **no** |
+| Brave, Chrome, Edge, Arc, several profiles at once | Chrome | separate browser | one tab | **any Chromium browser, several profiles** |
+| Survives reloads and navigation | yes | yes | no | **yes** |
+| Works on strict-CSP sites | yes | yes | no | **yes** |
+| How a page gets cloned | the model looks at screenshots and retypes | same | n/a | **the browser's own data is extracted** |
+| Knows if the clone is right | by eye | by eye | n/a | **pixel, per-element and accessibility diff** |
 
-## The screens you cannot reach
+The last two rows are the point. A browser already knows every computed style, every CSS rule, every response
+body and, when a site publishes source maps, its original source. Browser Pilot takes that out in one pass and
+leaves the model only the work that needs judgement.
 
-Some screens only exist after something you must not really do: pay, submit, delete, upgrade. Others need a plan
-or a role the account does not have, or only show while a request is slow, empty or failing.
-
-```bash
-pilot sim on                                       # nothing that changes data leaves this tab any more
-pilot click "#pay"                                 # the request is answered inside the browser; the app moves on
-pilot site add SITE --current --as /checkout/done  # the screen it reached becomes a route like any other
-pilot sim off                                      # storage restored, tab reloaded onto the live app
-```
-
-- **Answers come from evidence, and say so.** The server's own earlier answer to the same call, a recorded sibling
-  resource with the request's fields copied in, exactly the fields a GraphQL mutation asks for, and only then a
-  placeholder. Each answer is labelled with its source; a kit captured this way lists them in `sim/SIM.md`.
-- **The page tells you what it expects.** Every simulated answer is traced: which fields the page read, which it
-  looked for and did not find, what broke. `pilot sim values status` lists the values the site's own code compares
-  a field with.
-- **Gated UI**: `pilot sim flags` finds plan, role and feature fields in real answers;
-  `pilot sim rule 'GET /api/me' --set plan=pro` changes the answer on its way to the page.
-- **States nobody clones**: `pilot sim variants SITE` captures each route's loading, empty and error state;
-  `pilot explore KIT --writes` clicks every submit, save and delete control and captures what follows.
-- **Fail-closed.** Covers the page, frames from other sites inside it (payment providers), workers, beacons and
-  WebSocket frames. If the simulation is cut off (daemon killed, debugging cancelled), the page refuses to send
-  writes until it is reloaded. What it cannot do is produce what only the server has: a page the server renders
-  after a form post, or data the server refuses to this account.
-
-The `flow-sim` skill carries the working method. `test/sim.sh` proves the central claim against a server that
-records every write it receives.
-
-## It writes in your stack, not the source's
-
-By default a clone is planned for **the codebase around the current directory**: its framework, styling system,
-component layout, icon system, data layer, API prefix and rule files (`pilot target` shows what it found).
-The source site's own stack is used only when you ask for it with `--source-stack`.
-
-## Install
-
-Needs Node 20+ and a Chromium browser. Developed and tested on macOS with Brave.
+## Quick start
 
 ```bash
 git clone https://github.com/mostpalon3/browser-pilot.git ~/browser-pilot
 cd ~/browser-pilot
-./install.sh        # or: node bin/pilot setup
+./install.sh
 ```
 
-Keep the folder: the skills and the `pilot` command are links into it. To update, `git pull` there, and reload the
-extension on the extensions page when `extension/` changed.
-
-The install pairs the machine, links three skills into `~/.claude/skills/` (`browser-pilot` for pages, components
-and driving the browser; `site-scaffold` for whole sites; `flow-sim` for screens that cannot be reached for real)
-and `pilot` into `~/.local/bin` if that folder exists.
-Then, once per browser profile:
-
-1. open `brave://extensions` (or `chrome://extensions`)
-2. switch on **Developer mode**
-3. **Load unpacked** → choose the `extension/` folder of this repo
-
-`pilot status` shows the browser a few seconds later. In Claude Code, ask for what you want ("clone this page into
-the app", "record this flow", "what's different from the original?") or call `pilot` yourself.
-
-## More than one page
+Then, once per browser profile: open `brave://extensions` (or `chrome://extensions`), switch on **Developer
+mode**, choose **Load unpacked** and select the `extension/` folder.
 
 ```bash
-pilot pick                      # click a component in the browser → pilot clone --ref e12
-pilot record start … stop       # a flow: steps, screens, what appeared, API calls per step
-pilot explore KIT               # menus, tabs, dialogs, found safely behind a write guard
-pilot explore KIT --writes      # under `pilot sim on`: what every submit / save / delete control leads to
-pilot crawl --max 8             # several pages, linked to each other offline
-pilot clone --viewports 390,768 # responsive captures
-pilot scrub KIT --find          # personal data that came along from the signed-in session
+pilot status             # shows the daemon and the connected browser
+pilot clone --reload     # the tab you are looking at → a clone kit
 ```
 
-It is also a general browser driver: `snap`, `click`, `type`, `press`, `shot`, `eval`, `console`, `net`, `guard`.
-See `references/commands.md`.
+In Claude Code, ask for what you want: *"clone this page into the app"*, *"scaffold the whole site that is open in
+my browser"*, *"show me what happens after payment without paying"*.
+
+Full instructions, configuration, updating and uninstalling: [docs/installation.md](docs/installation.md).
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [Installation](docs/installation.md) | Install, configure, update, uninstall |
+| [Getting started](docs/getting-started.md) | Each capability once, in fifteen minutes |
+| [User guide](docs/user-guide.md) | Concepts and the three workflows |
+| [Command reference](references/commands.md) | Every command and flag |
+| [Clone kit anatomy](references/cloning.md) | Every file in a kit |
+| [Security and privacy](docs/security.md) | What the tool can touch, how it is contained, handling captured data |
+| [Support matrix and known limitations](docs/limitations.md) | Where it is tested, what it cannot do |
+| [Troubleshooting](docs/troubleshooting.md) | Symptoms and fixes |
+| [Architecture](docs/architecture.md) | Processes, protocol, source map |
+| [Contributing](CONTRIBUTING.md) | Development instance, tests, releases |
+| [Changelog](CHANGELOG.md) | What changed between versions |
 
 ## How it works
 
 ```
  Claude Code ──► pilot (CLI) ──► daemon on 127.0.0.1 ◄── long-poll ── extension (in your browser profile)
-                                   clone / verify / record logic          chrome.debugger → DevTools protocol
+                                   clone / verify / generate / simulate     chrome.debugger → DevTools protocol
 ```
 
-- The extension only connects *out* to `127.0.0.1`, and only relays commands for tabs the daemon asks for.
-- Pairing is a key generated on your machine (`~/.browser-pilot/config.json`, mode 600). Both sides prove they hold
-  it with an HMAC challenge; the key is never transmitted. Web pages cannot reach the daemon.
-- The page does not have to be visible. For the duration of a command pilot asks the browser to treat the tab as the
-  focused, visible page, so animations, lazy loading and input all work in a background tab or a minimised window.
-- While a tab is attached the browser shows its "started debugging this browser" bar. Tabs are released as soon as
-  a command finishes; the toolbar popup has an off switch and a "Release tabs" button.
-- No dependencies: the CLI, daemon, PNG codec, diffing and the kit server are plain Node.
+- The extension only connects *out* to `127.0.0.1` and relays DevTools protocol commands for tabs the daemon asks
+  for. All logic lives in the daemon.
+- The two sides are paired by a key generated on your machine. Each proves it holds the key with an HMAC
+  challenge; the key is never transmitted.
+- The page does not have to be visible. Background tabs, minimised windows and unloaded tabs are captured and
+  driven as if they were on screen.
+- There are no third-party dependencies and no build step.
 
-## Safety
+Details: [docs/architecture.md](docs/architecture.md).
 
-- Clicks and keystrokes are real input in your real session. Claude is told to ask before anything that submits,
-  buys, sends or deletes, and to use the **write guard** (`pilot guard on`) when only looking around: reads go
-  through, writes get a local fake answer and are logged, so their request shapes can still be studied.
-- `pilot sim on` goes further for one tab: writes are answered from recorded data so the app carries on, across
-  frames, workers and sockets, and a page left in a simulated state refuses to send writes until it is reloaded.
-  Links are still real navigations, and a request is only let through with an explicit `--send-to-server` rule.
-- A kit contains what you could see when signed in. Inside a project, kits are written to `.pilot/`, which carries its
-  own ignore-everything `.gitignore`. Request cookies, auth headers and password/token fields are redacted from `api/`;
-  page content and API responses are not. Treat a kit as private.
+## Security and privacy
 
-## Limits
+Browser Pilot attaches the browser's debugger to tabs in a signed-in profile. In short:
 
-Closed shadow roots and cross-origin iframes cannot be read; embeds stay live. Canvases are frozen as images.
-WebSocket traffic is not replayed. The tab does not need to be on screen: background tabs, minimised or covered
-windows and memory-saver-unloaded tabs are captured and driven as if visible. Minified production builds give component trees without
-useful names unless source maps are published.
+- Everything runs locally. The daemon listens on `127.0.0.1` only; there is no telemetry and no remote service.
+- Web pages, other extensions, other users and other machines cannot send it commands. A process running as the
+  same operating-system user can: that is the trust boundary.
+- Clicks and keystrokes are real input in your real session. `pilot guard on` and `pilot sim on` stop requests that
+  change data from leaving a tab, and fail closed if the tool stops unexpectedly.
+- A capture contains what the signed-in page showed. Captures are written to `.pilot/`, which ignores itself in
+  git. Treat them as confidential and remove personal data (`pilot scrub`) before any of it becomes code.
+- Use it only on applications you own or are authorised to reproduce.
 
-## Repository
+Read [docs/security.md](docs/security.md) before using it on an account that matters. To report a vulnerability
+see [SECURITY.md](SECURITY.md).
+
+## Limitations
+
+- Tested on macOS with Brave only. Windows is not supported.
+- The extension is loaded unpacked by each user; it is not in an extension store.
+- Code generation targets Next.js and React; other codebases get exact static HTML and CSS to port from.
+- Closed shadow roots and cross-origin iframes cannot be read; canvases are frozen as images.
+- The simulation cannot produce what only the server has: a page the server renders after a form post, or data the
+  server refuses to the account.
+
+The full list, including what has been built but not yet exercised:
+[docs/limitations.md](docs/limitations.md).
+
+## Repository layout
 
 ```
-SKILL.md                what Claude reads (browser-pilot skill)
+README.md  CHANGELOG.md  CONTRIBUTING.md  SECURITY.md  CLAUDE.md
+docs/                   documentation for people
+SKILL.md                the browser-pilot skill (instructions Claude Code loads)
 skills/site-scaffold/   the whole-site skill
-skills/flow-sim/        the simulation skill (screens that cannot be reached for real)
-references/             kit anatomy, command reference, notes for reference-clone RL environment repos
-bin/pilot               CLI entry
-extension/              MV3 extension (service worker + popup)
-src/                    daemon, bridge, clone pipeline, verify, flows, target profiler, kit server
-src/page/               code injected into pages (serializer, analysis, framework introspection)
-test/                   fixture site; smoke.sh, scaffold.sh, sim.sh (with a server that records every write)
+skills/flow-sim/        the simulation skill
+references/             command reference, kit anatomy, notes for reference-clone environment repositories
+bin/pilot               CLI entry point
+install.sh              runs `pilot setup`
+extension/              Manifest V3 extension (service worker and popup)
+src/                    daemon, browser bridge, clone pipeline, verification, code generation, simulation
+src/page/               code injected into pages
+test/                   fixture site and the test scripts
 ```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Two rules matter most: never develop against your own signed-in browser
+(use an isolated instance), and document every change in the same change.
+
+## Licence
+
+No licence has been published for this repository. Until one is added, all rights are reserved by the owner, and
+access to the repository does not by itself grant permission to copy, modify or redistribute it.

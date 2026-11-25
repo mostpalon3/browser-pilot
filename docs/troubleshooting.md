@@ -1,0 +1,158 @@
+# Troubleshooting
+
+Symptoms, their causes and what to do. Start with these three commands; most problems show up in one of them.
+
+```bash
+pilot status                          # daemon, connected browsers, target tab, attached tabs
+tail -n 50 ~/.browser-pilot/daemon.log
+BROWSER_PILOT_DEBUG=1 pilot <command>  # errors with stack traces (set it before the daemon starts: pilot stop first)
+```
+
+The extension's toolbar popup shows the browser's side: **Connected to Claude**, **Waiting for Claude** or
+**Off**, with the last error underneath.
+
+## Installation and connection
+
+### No browser is connected
+
+`pilot status` prints `browsers none connected`.
+
+| Check | Fix |
+|---|---|
+| The extension is not loaded in this browser profile | Load it: [Installation, step 3](installation.md#3-load-the-extension). Each profile needs it once. |
+| The popup says **Off** | Switch on **Allow Claude to connect**. |
+| The popup says `not paired: run pilot setup` | The extension folder has no pairing file. Run `pilot setup`, then reload the extension. |
+| The popup says `daemon failed pairing check` | The extension was loaded from a different folder than the one the daemon runs from, so the keys differ. Remove the extension, run `pilot setup`, and load the `extension/` folder that command prints. |
+| The popup says `daemon not running` | Run any `pilot` command; the daemon starts by itself and the extension reconnects within a few seconds. |
+| The extension shows an error badge on the extensions page | Open the error, note it, reload the extension. If it persists, report it with the text of the error. |
+
+### `pilot: command not found`
+
+`~/.local/bin` did not exist when the installer ran, or is not on `PATH`. See
+[Installation](installation.md#the-pilot-command-is-not-found), or call
+`~/.claude/skills/browser-pilot/bin/pilot`.
+
+### `Browser Pilot needs Node 20 or newer`
+
+Install a current Node.js release and run the command again.
+
+### `Port 17373 is used by something else`
+
+Another program listens on the daemon's port. Choose another port:
+[Installation, Configuration](installation.md#configuration).
+
+### `The Browser Pilot daemon did not start`
+
+Read `~/.browser-pilot/daemon.log`. The usual causes are a port conflict and a syntax error in a locally edited
+source file.
+
+### The skills are not listed in Claude Code
+
+- Start a new Claude Code session.
+- Run `pilot setup` and read its `skill` lines. `NOT linked: … already points elsewhere` means a link of that name
+  exists and points to another folder. Remove that link and run `pilot setup` again.
+- If the repository folder was moved, the old links are broken. Remove them
+  ([Uninstall](installation.md#uninstall)) and install again.
+
+### Changes from `git pull` have no effect
+
+The daemon does not restart while a recording, a write guard or a simulation holds a tab. Finish that, or run
+`pilot stop`. If files under `extension/` changed, reload the extension as well.
+
+## Tabs and pages
+
+### `… is an internal browser page and cannot be driven`
+
+The target tab shows a browser page (`brave://`, `chrome://`, the extensions page, a new tab page). Switch to a
+normal web page, or name one with `--tab`.
+
+### `No tab matches "…"`
+
+Run `pilot tabs` and pass a tab id, or a distinctive part of the title or URL.
+
+### The wrong tab or browser is used
+
+Commands follow the browser you focused last. Use `--browser NAME` or `--tab`, or pin a tab with `pilot use TAB`.
+`pilot use active` removes the pin.
+
+### `The tab … was unloaded by the browser to save memory and did not come back within 20s`
+
+Click the tab once so the browser loads it, then run the command again.
+
+### The "started debugging this browser" bar does not go away
+
+A tab stays attached for ten minutes after interactive commands, and for as long as a recording, a guard or a
+simulation is active. `pilot detach` or the popup's **Release tabs** releases everything now. Pressing **Cancel**
+on the bar is also safe; a tab under simulation is reloaded when you do.
+
+### A page behaves differently while attached
+
+A few sites detect an attached debugger. Release the tab (`pilot detach`) and reload it.
+
+## Cloning and verifying
+
+### Mirror fidelity is below about 97%
+
+Open the kit's `screens/mirror-diff.png` to see where, and read "Caveats" in `BRIEF.md`. Animated content,
+canvases and cross-site embeds differ between any two renders. If the difference is a section that had not
+finished loading, run the capture again.
+
+### The kit has no `api/` folder
+
+API calls are recorded only with `pilot clone --reload` or during `pilot record`. Capture again with `--reload`.
+
+### `pilot verify` reports a vertical shift on every element
+
+One element near the top is the cause, and the report names it first. Fix that one and run the check again before
+reading the rest.
+
+### `pilot scaffold` lists conflicts
+
+Files that already existed and were not written by an earlier scaffold are never overwritten. Use `--force` to
+replace a starter placeholder; merge by hand into anything real.
+
+## Simulation
+
+### `pilot sim on` says it knows nothing about the API yet
+
+It was switched on after the page had loaded. Run `pilot reload` once, or start with `pilot sim on --reload`.
+
+### The page shows a banner that it refuses to send
+
+The simulation ended without `pilot sim off` (the daemon stopped, or an hour passed without a command). This is
+the fail-closed behaviour. Reload the tab to return to the live application.
+
+### The page does not move on after a simulated request
+
+The answer did not contain what the client expects. Read the `looked for, not in the answer:` line of the report,
+use `pilot sim values FIELD` to see what the site's code compares the field with, and shape the answer with
+`pilot sim rule`. See [User guide](user-guide.md#when-the-page-does-not-move-on).
+
+### `pilot reload` prints `NOT reloaded`
+
+The current address carries an identifier that a simulated answer invented, so a real reload would send it to the
+server. Navigate to a real address, or switch the simulation off.
+
+### A request that only reads is being held
+
+Some applications send reads as `POST` (search endpoints, GraphQL operations sent without their text). They are
+held like writes. Once you are sure the request only reads, allow it:
+`pilot sim rule 'POST /api/search' --send-to-server`.
+
+### `pilot sim on` reports an older extension build
+
+Reload the extension on the extensions page. Until then one case is not covered: a request being held at the
+exact moment the daemon is killed.
+
+## Tests
+
+### `Set BROWSER_BIN to a Chromium-based browser that accepts --load-extension`
+
+The test scripts look for Brave at its default macOS location. Point `BROWSER_BIN` at Brave, Chromium or Chrome
+for Testing. Branded Google Chrome may ignore `--load-extension`.
+
+## Reporting a problem
+
+Include the output of `pilot status`, the command you ran with its full output, the last lines of
+`~/.browser-pilot/daemon.log`, the browser and its version, and the operating system. Remove anything from a
+signed-in session before you paste it: page addresses, titles and response bodies can contain personal data.

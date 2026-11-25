@@ -1,0 +1,116 @@
+# Contributing
+
+How to work on Browser Pilot: setting up a development instance that cannot touch your own browser, running the
+tests, the conventions the code follows, and how a change is documented and released.
+
+Read [docs/architecture.md](docs/architecture.md) first. It explains the processes and where each responsibility
+lives.
+
+## Ground rules
+
+1. **No third-party dependencies.** The CLI, daemon, PNG codec, diffing and kit server are plain Node (20 or
+   newer, ES modules). There is no `package.json` and no build step. A change that needs a package needs a very
+   good reason.
+2. **Never develop against your own signed-in browser.** Use an isolated instance (below). The tests do.
+3. **No captured data in the repository.** Fixtures under `test/fixture/` are invented. Nothing from a real
+   session goes into code, tests, fixtures or documentation, including in examples.
+4. **Measure, do not estimate.** A feature that reports fidelity, coverage or a guarantee must compute it, and its
+   test must check the number or the property, not that the command ran.
+5. **Fail closed.** Code that holds a request on the user's behalf must refuse it, not release it, when something
+   goes wrong.
+6. **Every change is documented in the same change.** See [Documentation](#documentation).
+
+## A development instance
+
+Setting `BROWSER_PILOT_HOME` gives a `pilot` invocation its own home folder, pairing key, port, daemon and its own
+copy of the extension. A throwaway browser profile completes the isolation.
+
+```bash
+export BROWSER_PILOT_HOME=/tmp/bp-dev BROWSER_PILOT_PORT=17590
+
+bin/pilot status                      # creates the isolated config and the extension copy
+
+(cd test/fixture && python3 -m http.server 8941 --bind 127.0.0.1) &      # the fixture site
+
+"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser" --headless=new \
+  --user-data-dir=/tmp/bp-dev/profile --no-first-run \
+  --disable-features=DisableLoadExtensionCommandLineSwitch \
+  --load-extension="$BROWSER_PILOT_HOME/extension" --window-size=1440,900 \
+  "http://127.0.0.1:8941/" &
+
+bin/pilot status                      # the headless browser appears as b1
+bin/pilot clone --reload --out /tmp/bp-dev/kit
+```
+
+- Run `bin/pilot` from the working tree, not the `pilot` on your `PATH`, which points at your installed copy.
+- The daemon notices changed files under `src/` and restarts on the next command, unless a tab is held by a
+  recording, a guard or a simulation. `bin/pilot stop` forces it.
+- A change under `extension/` reaches the isolated copy on the next `bin/pilot` command, and the browser must be
+  restarted to load it.
+- `BROWSER_PILOT_DEBUG=1` adds stack traces to errors. Set it before the daemon starts.
+- Clean up with `bin/pilot stop`, then stop the browser and the fixture server.
+
+## Tests
+
+Each script starts its own daemon, fixture server and throwaway browser profile, and removes them afterwards.
+
+| Script | Needs | Daemon port | Fixture port |
+|---|---|---|---|
+| `test/smoke.sh` | Brave or `BROWSER_BIN`, `python3` | 17581 | 8941 |
+| `test/hidden.sh` | The same. **Opens a visible window** and minimises it. | 17582 | 8942 |
+| `test/scaffold.sh` | The same | 17583 | 8943 |
+| `test/sim.sh` | Brave or `BROWSER_BIN` | 17587 | 8947 |
+
+```bash
+test/smoke.sh && test/scaffold.sh && test/sim.sh
+BROWSER_BIN=/path/to/chromium test/smoke.sh
+```
+
+Each prints one line per check and ends with `ALL PASSED` or `SOME CHECKS FAILED` and a non-zero exit code.
+
+`test/sim.sh` is the test of the simulation's safety claim. Its fixture server (`test/server.mjs`) records every
+non-`GET` request and every WebSocket frame it receives, and the script asserts that list is empty. A change to
+`src/sim.mjs`, `src/page/shim.js`, `src/net.mjs`, `src/bridge.mjs` or `extension/background.js` is not done until
+this script passes, and a new way for data to leave a page needs a new check in it.
+
+There are no unit tests in the repository. `src/simlib.mjs` and `src/emit.mjs` are pure and are the natural place
+to start if you add some.
+
+## Code conventions
+
+- One responsibility per module; each file starts with a comment saying what it is for. Keep that comment true.
+- Page code is split by JavaScript world: `src/page/main.js` and `shim.js` run in the page's own world, everything
+  else in `src/page/` in an isolated world. Put code in the page's own world only when it must see the page's
+  globals.
+- Commands are functions on a module's exported `commands` object and receive a context (`args`, `flags`, `cwd`,
+  `log`, `target()`). A new boolean flag must be added to `BOOLS` in `src/daemon.mjs`, or it will consume the next
+  argument.
+- Output is written for a reader who acts on it: say what happened, in the user's terms, and what to do next.
+  Error messages name the fix.
+- Anything that could write a secret to disk goes through the redaction helpers in `src/net.mjs`.
+- Control labels that must never be clicked by an automatic pass are in `HARD` in `src/page/flow.js`.
+
+## Documentation
+
+Documentation is part of the change, not a follow-up. The rule and the mapping from a kind of change to the files
+it touches are in [CLAUDE.md](CLAUDE.md#documentation-rule), which applies to people as well as to Claude.
+
+## Making a release
+
+Version numbers follow `extension/manifest.json`, the only versioned artefact. Releases are commits on the default
+branch.
+
+1. Run `test/smoke.sh`, `test/scaffold.sh` and `test/sim.sh`. Run `test/hidden.sh` when focus handling, tab
+   revival or screenshots changed.
+2. If anything under `extension/` changed, raise `version` in `extension/manifest.json`. Users must reload the
+   extension for such a release; say so in the changelog entry.
+3. Move the entries under `Unreleased` in [CHANGELOG.md](CHANGELOG.md) to a new version heading with the date.
+4. Check that `README.md`, `docs/` and `references/commands.md` describe the released behaviour, and that
+   [docs/limitations.md](docs/limitations.md) lists what is still untested.
+5. Commit, tag the commit with the version (`v0.3.0`), and push the branch and the tag.
+
+## Reporting defects
+
+Open an issue with the output of `pilot status`, the command and its output, the last lines of
+`~/.browser-pilot/daemon.log`, and the browser and operating system. Remove data from signed-in sessions first.
+Security problems go through [SECURITY.md](SECURITY.md) instead.

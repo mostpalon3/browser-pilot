@@ -1,0 +1,104 @@
+# Support matrix and known limitations
+
+What Browser Pilot has been run on, what it has not, and what it cannot do by design. This page is kept honest on
+purpose: a limitation listed here is cheaper than one discovered in the middle of a project.
+
+## Support matrix
+
+| Environment | Status | Notes |
+|---|---|---|
+| macOS, Brave | **Tested** | The development platform. All automated tests run here. |
+| macOS, Chrome / Edge / Arc | Expected to work, not tested | The extension uses only standard Chromium extension APIs. |
+| Linux | Not tested | Nothing in the code is specific to macOS except copying the extension path to the clipboard during setup. The test scripts assume a macOS browser path unless `BROWSER_BIN` is set. |
+| Windows | Not supported | `install.sh` is a shell script and the installer creates symbolic links. `node bin/pilot setup` has not been tried there. |
+| Firefox, Safari | Not supported | The tool depends on the Chromium DevTools protocol. |
+| Node.js 20 and newer | Required | Development used Node 24. |
+| Chromium 120 and newer | Required | Set in the extension manifest. |
+
+"Expected to work, not tested" means exactly that. Treat the first use on such a platform as a trial.
+
+## What is verified automatically
+
+| Suite | Checks | What it proves |
+|---|---|---|
+| `test/smoke.sh` | 7 | Snapshot refs, a clone whose mirror is at least 99.5% pixel-identical, API recording, `verify` passing on the mirror, accessibility comparison, a component clone, the codebase profiler. |
+| `test/scaffold.sh` | 14 | A three-route site is captured, generated as static files and as Next.js + Tailwind + TypeScript, existing files are not overwritten, shared sections are written once, repeated cards become one template, breakpoints and theme tokens are used. |
+| `test/sim.sh` | 33 | Under simulation no write reaches a server that records everything it receives, including from a cross-site frame, over a WebSocket and after the daemon is killed; answers carry their source; gated UI, held states, variants and storage restore work. |
+| `test/hidden.sh` | 9 | Capturing and driving a background tab and a minimised window. Opens a visible browser window. |
+
+All four run against a fixture site in a throwaway browser profile. They do not prove behaviour on any particular
+real application.
+
+## Not yet exercised
+
+These paths exist in the code and have not been run against the situation they are for:
+
+- a real payment provider's embedded frame (the test uses a fixture frame on another origin);
+- an application controlled by a service worker, under simulation;
+- persisted GraphQL queries on a real Apollo application (the probe that asks the client to resend the query text);
+- frames and workers when the browser is connected with `pilot connect` instead of the extension;
+- simulation options used on their own: `--no-shim`, `--ws pass`, `--rules`, and the rule flags `--from-call`,
+  `--once`, `--fail`, `--trace`, `--echo`;
+- the simulation's idle time limit ending a session by itself;
+- `pilot sim variants` on a real site;
+- generating simulated and variant states through the Next.js scaffold.
+
+## Capture
+
+- **Closed shadow roots and cross-origin iframes cannot be read.** Embeds (maps, video, widgets) stay live iframes
+  in a mirror.
+- **Canvas and WebGL content is frozen as an image.**
+- **Minified production builds** give component trees without useful names unless the site publishes source maps.
+- **Fonts that are declared but not used on the page** are not downloaded.
+- **Replay** (`pilot serve KIT --replay`) does not cover WebSockets or server-sent state, and an application that
+  checks its hostname may misbehave on `localhost`.
+- **Internal browser pages** (`chrome://`, `brave://`, the extensions page) cannot be attached to.
+- **A site capture finds only what is reachable** by links from the start page, the site's router table and
+  `sitemap.xml`. Pages behind forms, search or infinite scroll have to be added with `pilot site add`.
+- **One or two samples per data-driven route.** Other records are a matter for the API work, not for more
+  captures.
+
+## Generated code
+
+- **React targets only.** Route files and components are generated for Next.js (App or Pages Router) and React
+  codebases. Any other codebase, or none, gets exact static HTML and CSS to port from.
+- **Generated code is a starting point.** It reproduces the rendered page. It is not wired to data, not interactive
+  beyond links, and does not follow the codebase's naming or file-size conventions until someone makes it.
+- **Styles are exact at the captured width** and at one sampled width per breakpoint interval. In between they
+  follow the site's own percentages and flex and grid rules; sizes in viewport units are frozen at the sampled
+  value.
+- **Not reproduced:** scroll-driven and script-driven animation, custom scrollbars, modal backdrops.
+- **Hover and focus styles** come from the site's stylesheet rules. Selectors that depend on `:has()`, `:not()` or
+  sibling chains are skipped and counted in `SCAFFOLD.md`.
+
+## Simulation
+
+By design:
+
+- **It cannot produce what only the server has.** A next page that the server renders after a form post, and data
+  the server refuses to this account, do not exist in the browser. For such a case the simulation shows the
+  client's UI with data shaped from evidence, never the real data.
+- **Links and other `GET` requests are real.** A "Log out" link logs out.
+- **CORS preflight requests still go out** (`OPTIONS`, no body, no cookies).
+- **Server state does not change.** After a simulated "add to cart", a real read of the cart returns the old cart
+  unless a rule changes that read.
+- **Reads sent as `POST` are held like writes** until allowed with a `--send-to-server` rule.
+- **A sign-in token that expires during a long session cannot be refreshed,** because the refresh is a write.
+
+Technical:
+
+- IndexedDB is not restored by `pilot sim off`. Local storage, session storage and deleted cookies are.
+- A WebSocket inside a same-site frame that already existed when the simulation was switched on is only covered
+  after `pilot sim on --reload`.
+- Read tracing covers JSON answers read through `fetch` or `XMLHttpRequest`.
+- A state that is only a text change inside an existing element is saved as a screenshot without a component.
+- Sites that verify their own built-in functions may detect the in-page part. `--no-shim` keeps only the network
+  part, which gives up WebSocket holding, read tracing and the protection that applies when the simulation is cut
+  off.
+
+## Distribution
+
+- The extension is loaded unpacked, in developer mode, by each user. It is not published in a browser extension
+  store.
+- There is no packaged release. The installation is a clone of the repository, updated with `git pull`.
+- The pairing file lives inside the repository's `extension/` folder, so one clone serves one user account.

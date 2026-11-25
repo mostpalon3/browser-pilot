@@ -1,0 +1,190 @@
+# Security and privacy
+
+Browser Pilot attaches the browser's debugger to tabs in a signed-in profile. That is a powerful capability, and
+this page states plainly what it can do, how it is contained, what data it writes to disk, and what the
+simulation does and does not guarantee. Read it before using the tool on an account that matters, and before
+rolling it out to a team.
+
+To report a vulnerability, see [SECURITY.md](../SECURITY.md).
+
+- [Summary](#summary)
+- [What the tool can do](#what-the-tool-can-do)
+- [Threat model](#threat-model)
+- [Extension permissions](#extension-permissions)
+- [Controls available to the user](#controls-available-to-the-user)
+- [Simulation guarantees](#simulation-guarantees)
+- [Data at rest](#data-at-rest)
+- [Acceptable use](#acceptable-use)
+- [Checklist for a team roll-out](#checklist-for-a-team-roll-out)
+
+## Summary
+
+- Everything runs on the user's machine. The daemon listens on `127.0.0.1` only. There is no telemetry, no account
+  and no remote service; the tool's own code contacts no outside host.
+- The extension and the daemon authenticate each other with a key generated on the machine. The key is never
+  transmitted. Web pages cannot reach the daemon.
+- Whoever can run commands as the operating-system user can drive the browser profile through this tool. The
+  trust boundary is the user account.
+- Captures contain what the signed-in page showed. They are written to a folder that ignores itself in git, and
+  must be treated as confidential.
+
+## What the tool can do
+
+While a tab is attached, the daemon can do in that tab what a person with the browser's developer tools open can
+do: read the page and its network traffic, read cookies, run script, take screenshots, and send real mouse and
+keyboard input in the signed-in session.
+
+It is driven by commands, and in normal use the commands come from Claude Code following the installed skills.
+The skills tell the model to ask before anything that submits, buys, sends or deletes. **That rule is guidance to
+a model, not a technical control.** The technical controls are listed under
+[Controls available to the user](#controls-available-to-the-user).
+
+## Threat model
+
+| Actor | Can it control the browser through Browser Pilot? | Why |
+|---|---|---|
+| A web page, including a malicious one | No | The daemon rejects requests whose `Host` is not loopback, rejects any request with an `Origin` header on the command endpoints, and requires the key. The extension endpoints require a `chrome-extension://` origin, which a page cannot send, and then an HMAC proof of the key. |
+| Another machine on the network | No | The daemon binds to `127.0.0.1` only. |
+| Another browser extension | No | It can reach the pairing endpoint but cannot compute the proof without the key. |
+| Another user account on the same machine | No | The key files are mode 600. |
+| A process running as the same user | **Yes** | It can read `~/.browser-pilot/config.json` and call the daemon. This is the trust boundary, the same as for any local developer tool that holds credentials. |
+| Anyone with write access to the repository folder | **Yes** | The browser loads the extension from that folder and the daemon runs the code in it. Install only from a source you trust, and review changes before `git pull`. |
+
+Consequences worth stating:
+
+- Do not run Browser Pilot on a shared login account.
+- A process that can already run as you can already read your browser profile by other means. Browser Pilot does
+  not widen that boundary, but it makes driving the profile easy, so keep the extension switched off when you are
+  not using it.
+- The pairing key exists in two places: `~/.browser-pilot/config.json` and `extension/pilot.config.json` inside
+  the repository folder (ignored by git). Do not copy the repository folder to another person with that file in
+  it. To rotate the key, in this order: run `pilot stop`, delete both files, run `pilot setup`, and reload the
+  extension in every profile.
+
+### Pairing protocol
+
+1. The extension sends a random nonce. The daemon returns `HMAC-SHA256(key, "srv:" + nonce)` and a random
+   challenge.
+2. The extension verifies that value, which proves the daemon holds the key, and from then on sends
+   `HMAC-SHA256(key, "ext:" + challenge)` with every request.
+3. The daemon compares that value in constant time. A new challenge is issued on every reconnect.
+
+The CLI authenticates to the daemon by sending the key in a header over the loopback interface.
+
+## Extension permissions
+
+| Permission | Used for |
+|---|---|
+| `debugger` | Attaching the DevTools protocol to a tab. Everything the tool reads or does in a page goes through this. |
+| `tabs` | Listing tabs, finding the active one, opening, reloading and closing tabs. |
+| Host access to all sites | Downloading a page's assets (images, fonts, stylesheets) with the profile's own session, so that a mirror is complete. |
+| `storage` | Remembering the on/off switch, the profile's name, a random browser id and when the browser was last focused. |
+| `alarms` | Waking the service worker every 30 seconds so that it reconnects after the browser stops it. |
+
+The extension accepts four kinds of command from the daemon and nothing else: a DevTools protocol call for a tab,
+one of a fixed list of `tabs.*` and `windows.*` calls, a download of a URL, and detach. It has no content scripts.
+All code that runs in a page is sent by the daemon, with one exception: when the daemon disappears during a
+simulation, the extension itself tells the page that the simulation has ended.
+
+## Controls available to the user
+
+| Control | Effect |
+|---|---|
+| The browser's debugging bar | Shown by the browser whenever a tab is attached. Its **Cancel** button detaches at once. |
+| Popup → **Allow Claude to connect** | Off: the extension disconnects and releases every tab. Nothing can reach that profile until it is switched on again. |
+| Popup → **Release tabs**, or `pilot detach` | Releases every attached tab. |
+| `pilot stop` | Stops the daemon. It also exits by itself after two idle hours. |
+| `pilot guard on` | For one tab: reads pass, anything that would change data gets a local `200 {}` and is logged. |
+| `pilot sim on` | For one tab: the stronger form of the guard. See the next section. |
+| A dedicated browser profile | Load the extension only in a profile used for capture work, signed into only the applications being captured. |
+
+Automatic passes (`pilot site`, `pilot crawl`, `pilot explore`) switch the write guard on by themselves, only
+click controls that reveal UI, and never click controls labelled delete, pay, send or log out. Under a simulation,
+`pilot explore --writes` does click submit, save, pay and delete controls, because their requests are held; it
+still never clicks log out, switch account, delete account, deactivate, revoke, disconnect or clear data.
+
+## Simulation guarantees
+
+`pilot sim on` exists so that a flow can be followed past a step that must not really happen. Its central claim is
+that nothing which changes data leaves the tab. The exact scope of that claim:
+
+**Held and answered in the browser**
+
+- `POST`, `PUT`, `PATCH` and `DELETE` requests, GraphQL mutations, form posts and beacons;
+- from the page, from frames of other sites inside it (for example a payment provider's frame) and from workers;
+- WebSocket and data-channel frames, except keep-alives and subscriptions;
+- any later request that carries an identifier invented by an earlier simulated answer.
+
+**Not held**
+
+- Links and other `GET` requests. A "Log out" link is a real navigation.
+- CORS preflight requests (`OPTIONS`, with no body and no cookies).
+- Anything in other tabs.
+- A request you explicitly allow with a `--send-to-server` rule.
+
+**If the simulation is cut off** by anything other than `pilot sim off`:
+
+| Cause | What happens |
+|---|---|
+| The daemon is stopped, crashes or is killed | The extension fails every write it was holding and tells each simulated page the simulation ended. The page refuses writes until it is reloaded. |
+| Debugging is cancelled from the browser's bar | The extension reloads the tab, so the page cannot act on answers that never came from the server. |
+| No command for 60 minutes (`--ttl`) | The simulation ends and the page refuses writes until it is reloaded. |
+
+**At the end**, `pilot sim off` puts back the local storage, session storage and deleted cookies the page changed
+while it believed the simulated answers, and reloads the tab onto the live application.
+
+**How this is tested.** `test/sim.sh` walks a checkout against a fixture server that records every non-`GET`
+request and every WebSocket frame it receives, and asserts the server received none: for a JSON write, a GraphQL
+mutation, a form post, a beacon, a write from a cross-site frame, a WebSocket frame, and writes fired after the
+daemon was killed with `kill -9`. A control case without the simulation confirms the same click does reach the
+server.
+
+**What that test does not cover** is listed under
+[known limitations](limitations.md#simulation). In particular the simulation has not been exercised against a
+real payment provider's frame. Use test values, never real card details.
+
+**The simulation needs extension build 0.2.0 or newer** for the extension-side fallback. `pilot sim on` says so
+when the loaded build is older; reload the extension once.
+
+## Data at rest
+
+| Data | Where | Sensitivity |
+|---|---|---|
+| Pairing key | `~/.browser-pilot/config.json`, `extension/pilot.config.json` | Grants control of the paired browser profiles to a local process. Mode 600. |
+| Daemon log | `~/.browser-pilot/daemon.log` | Command names, errors and stack traces. Error text can include page addresses and titles. |
+| Clone kits and site captures | `<project>/.pilot/` | **Confidential.** Page text, screenshots, API response bodies, the site's scripts. |
+| Simulation logs | `<project>/.pilot/sim/`, a kit's `sim/` | Request and answer bodies. Card numbers, security codes and password fields are kept out. |
+| Session storage and cookies | A kit's `replay/storage.json`, only with `pilot clone --with-storage` | **As sensitive as a login.** |
+
+What is redacted when a kit is written: cookie and authorisation headers, API-key and CSRF headers, and body
+fields whose names look like a password, secret, token, API key, credential, social-security number, card number,
+security code or one-time code. What is **not** redacted: the content of the page and the bodies of API
+responses. A capture of an account page contains that account's data.
+
+Handling rules:
+
+- `.pilot/` contains a `.gitignore` that ignores everything in it. Do not remove it, and do not move captures into
+  a tracked folder.
+- Run `pilot scrub KIT --find`, fill in the replacement map and run `pilot scrub KIT --map FILE` before any text
+  from a capture becomes source code. Photographs of real people are not replaced by this.
+- Captured names, identifiers, addresses and tokens do not go into code, seeds, fixtures, tests or documentation.
+- Delete captures when the work that needed them is done.
+
+## Acceptable use
+
+Browser Pilot copies what an application looks like and how it behaves. Use it only on applications you own or
+are authorised to reproduce, with accounts you are authorised to use, and within the terms those applications are
+offered under. Capturing a signed-in session captures personal data; the organisation's own rules for handling
+such data apply to every kit.
+
+## Checklist for a team roll-out
+
+- [ ] The repository source has been reviewed, and updates are reviewed before they are pulled.
+- [ ] Use of a debugger-attached extension on work accounts is permitted by the organisation's security policy.
+- [ ] Each person uses a dedicated browser profile for capture work.
+- [ ] The extension's switch is off when the tool is not in use.
+- [ ] Projects that receive captures keep `.pilot/` out of version control, backups that leave the machine, and
+      shared drives.
+- [ ] A scrub step is part of every workflow that turns a capture into code.
+- [ ] `--with-storage` and `--send-to-server` are used only with a stated reason.
+- [ ] Captures are deleted when a project ends.
