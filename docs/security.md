@@ -34,6 +34,9 @@ While a tab is attached, the daemon can do in that tab what a person with the br
 do: read the page and its network traffic, read cookies, run script, take screenshots, and send real mouse and
 keyboard input in the signed-in session.
 
+It can also open tabs and windows of its own in that profile, and close tabs. A tab it opens has the same signed-in
+session as yours. It closes only tabs it opened; closing one of yours takes an explicit `--force`.
+
 It is driven by commands, and in normal use the commands come from Claude Code following the installed skills.
 The skills tell the model to ask before anything that submits, buys, sends or deletes. **That rule is guidance to
 a model, not a technical control.** The technical controls are listed under
@@ -77,12 +80,18 @@ The CLI authenticates to the daemon by sending the key in a header over the loop
 |---|---|
 | `debugger` | Attaching the DevTools protocol to a tab. Everything the tool reads or does in a page goes through this. |
 | `tabs` | Listing tabs, finding the active one, opening, reloading and closing tabs. |
+| `tabGroups` | Showing the tabs pilot opened as one tab group named "Pilot", so they can be told from yours at a glance. |
 | Host access to all sites | Downloading a page's assets (images, fonts, stylesheets) with the profile's own session, so that a mirror is complete. |
-| `storage` | Remembering the on/off switch, the profile's name, a random browser id and when the browser was last focused. |
+| `storage` | Remembering the on/off switch, the profile's name, a random browser id and when the browser was last focused. For the browser session only: the ids of the tabs pilot opened, with their handles and names, and the pinned tab. |
 | `alarms` | Waking the service worker every 30 seconds so that it reconnects after the browser stops it. |
 
-The extension accepts four kinds of command from the daemon and nothing else: a DevTools protocol call for a tab,
-one of a fixed list of `tabs.*` and `windows.*` calls, a download of a URL, and detach. It has no content scripts.
+The extension accepts six kinds of command from the daemon and nothing else: a DevTools protocol call for a tab,
+one of a fixed list of `tabs.*` and `windows.*` calls, a download of a URL, detach, keeping the list of pilot's own
+tabs, and putting tabs into the "Pilot" tab group. It has no content scripts.
+
+While pilot is attached to at least one tab, the extension tells the daemon when a tab is created: its id, its
+window and the tab the browser considers its opener, not its address. The daemon uses this to find tabs that a page
+it is driving opened, and discards the rest. Nothing is reported while pilot is attached to nothing.
 All code that runs in a page is sent by the daemon, with one exception: when the daemon disappears during a
 simulation, the extension itself tells the page that the simulation has ended.
 
@@ -94,9 +103,20 @@ simulation, the extension itself tells the page that the simulation has ended.
 | Popup → **Allow Claude to connect** | Off: the extension disconnects and releases every tab. Nothing can reach that profile until it is switched on again. |
 | Popup → **Release tabs**, or `pilot detach` | Releases every attached tab. |
 | `pilot stop` | Stops the daemon. It also exits by itself after two idle hours. |
+| `pilot close --all` | Closes every tab pilot opened, and none of yours. `pilot tabs --mine` lists them first. |
 | `pilot guard on` | For one tab: reads pass, anything that would change data gets a local `200 {}` and is logged. |
 | `pilot sim on` | For one tab: the stronger form of the guard. See the next section. |
 | A dedicated browser profile | Load the extension only in a profile used for capture work, signed into only the applications being captured. |
+
+**Which tabs count as pilot's own.** A tab `pilot open` made, a capture's working tab, and a tab opened by a page
+at a moment when a pilot command was acting on that page (or by a page in a tab that is already pilot's own). A tab
+you open yourself is not taken over, including one you open while a tab of pilot's is in front. This is checked by
+`test/tabs.sh`. The list is forgotten when the browser quits or the extension is reloaded; tabs still open then
+count as yours.
+
+**Dialogs.** A `confirm` or `prompt` raised by a pilot command is answered with Cancel, the answer that changes
+nothing, unless `pilot dialog accept` was given for it. A dialog that comes up while no command is running is left
+on screen for you.
 
 Automatic passes (`pilot site`, `pilot crawl`, `pilot explore`) switch the write guard on by themselves, only
 click controls that reveal UI, and never click controls labelled delete, pay, send or log out. Under a simulation,
@@ -154,6 +174,7 @@ when the loaded build is older; reload the extension once.
 | Daemon log | `~/.browser-pilot/daemon.log` | Command names, errors and stack traces. Error text can include page addresses and titles. |
 | Clone kits and site captures | `<project>/.pilot/` | **Confidential.** Page text, screenshots, API response bodies, the site's scripts. |
 | Simulation logs | `<project>/.pilot/sim/`, a kit's `sim/` | Request and answer bodies. Card numbers, security codes and password fields are kept out. |
+| Pilot's own tabs | The extension's session storage, in the browser profile | Tab ids, handle numbers and the names given with `--name`. No addresses or page content. Cleared when the browser quits. |
 | Session storage and cookies | A kit's `replay/storage.json`, only with `pilot clone --with-storage` | **As sensitive as a login.** |
 
 What is redacted when a kit is written: cookie and authorisation headers, API-key and CSRF headers, and body

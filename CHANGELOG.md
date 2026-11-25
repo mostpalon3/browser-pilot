@@ -9,8 +9,33 @@ the browser's extensions page in every profile.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-26
+
+**Reload the extension.** It gains the `tabGroups` permission.
+
 ### Added
 
+- **Tabs of its own.** Pilot opens as many tabs as the work needs, drives them and closes them again, without the
+  user opening anything.
+  - `pilot open URL [URL…]` opens one tab per address, attaches to each and prints a handle per tab (`t1`, `t2` …).
+    `--bg` opens in the background, `--name` gives a tab a name, `--window` uses a new window, `--keep-target`
+    leaves the current target alone, `--no-group` skips the tab group.
+  - `--tab` accepts a handle or a name. `PILOT_TAB` and `PILOT_BROWSER` in the environment set the default target
+    for a shell, so several agents can each work in their own tab.
+  - A tab that a driven page opens (a link with `target=_blank`, `window.open`, a sign-in popup) becomes pilot's
+    own and is reported in the output of the command that caused it.
+  - `pilot tabs` marks pilot's own tabs; `--mine` lists only those. `pilot status` counts them.
+  - `pilot close --all` closes every tab pilot opened. `pilot focus [TAB]` brings a tab to the front.
+  - Pilot's tabs are shown as one tab group named "Pilot" where the browser has tab groups.
+  - The list of pilot's tabs and the pinned target are kept by the extension for the browser session, so they
+    survive a restart of the daemon.
+- **JavaScript dialogs no longer freeze a command.** A dialog a command causes is answered at once and reported: an
+  alert is closed, a `confirm` or `prompt` is answered Cancel. `pilot dialog accept [TEXT]` and `pilot dialog
+  dismiss` answer the open dialog or choose the answer for the next one.
+  A capture's own working tab answers dialogs the same way, so a page that raises an alert while loading no longer
+  stalls `pilot site` (the other commands that work in a tab of their own share that code).
+- `pilot upload [REF] FILE…` puts files into a file input.
+- `test/tabs.sh`, with the fixtures `test/fixture/tabs.html` and `greets.html`.
 - A documentation set under `docs/`: installation, getting started, user guide, architecture, security and
   privacy, support matrix and known limitations, troubleshooting.
 - `SECURITY.md`, `CONTRIBUTING.md`, this changelog, and `CLAUDE.md` with the rule that every change is documented
@@ -18,7 +43,19 @@ the browser's extensions page in every profile.
 
 ### Changed
 
+- **`pilot close` refuses a tab pilot did not open.** It used to close whatever tab was the target. Closing one of
+  the user's own tabs now takes `--force`.
+- `pilot open` records the tab as pilot's own and accepts several addresses.
+- Every command that targets a tab enables the page domain on it, and a command on a tab with an unanswered dialog
+  fails with a message instead of waiting for a timeout.
 - `README.md` is now an overview that links into `docs/`. The installation steps name all three skills.
+
+### Fixed
+
+- `pilot open localhost:3000` and `pilot goto 127.0.0.1:8080/x` are opened as `http://` addresses. They used to be
+  passed on as written, which the browser does not treat as a web address.
+- The pinned target was lost when the daemon restarted, and the next command then acted on whatever tab was in
+  front. It is now restored.
 
 ## [0.2.0] - 2026-11-24
 

@@ -39,5 +39,6 @@ useful reading for people too, but they address the model.
 ## Conventions used in these documents
 
 - `KIT` is the path of a clone kit, `SITE` the path of a site capture, `REF` an element reference.
+- `TAB` is a tab: the handle (`t3`) or name of one of pilot's own tabs, a tab id, or part of a title or URL.
 - `<project>` is the root of the codebase a command is run in.
 - Commands are shown as `pilot …`. If `pilot` is not on `PATH`, use `~/.claude/skills/browser-pilot/bin/pilot`.

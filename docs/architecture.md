@@ -8,6 +8,7 @@ code for each part lives. Intended for engineers who review, operate or change i
 - [One command, end to end](#one-command-end-to-end)
 - [Pairing and authentication](#pairing-and-authentication)
 - [Tabs, sessions and lifetimes](#tabs-sessions-and-lifetimes)
+- [Tabs of its own](#tabs-of-its-own)
 - [Code that runs inside a page](#code-that-runs-inside-a-page)
 - [Capture and code generation](#capture-and-code-generation)
 - [Request interception: guard and simulation](#request-interception-guard-and-simulation)
@@ -72,9 +73,10 @@ sequenceDiagram
 - **Daemon to extension.** The extension keeps one request open against `/ext/poll`; the daemon answers it with
   queued commands, or empty after 20 seconds. Results come back on `/ext/result`. Protocol events from the browser
   are batched every 20 ms and posted to `/ext/events`.
-- **Extension to tab.** Four command types exist: `cdp` (a DevTools protocol method for one tab), `chrome` (one of
+- **Extension to tab.** Six command types exist: `cdp` (a DevTools protocol method for one tab), `chrome` (one of
   a fixed list of `tabs.*` and `windows.*` calls), `fetch` (download a URL with the profile's session, used for
-  page assets) and `detach`.
+  page assets), `detach`, `own` (keep the list of pilot's own tabs and the pinned target) and `group` (put tabs
+  into the "Pilot" tab group).
 
 ### Two transports
 
@@ -134,6 +136,33 @@ that tab, which is when the browser shows its debugging bar.
 **Tabs that are not visible.** For the length of a command the daemon asks the browser to treat the tab as the
 focused, visible page (focus emulation), so animations, lazy loading and input work in a background tab or a
 minimised window. A tab the browser unloaded to save memory is reloaded in place first.
+
+## Tabs of its own
+
+Pilot opens tabs for itself and must know afterwards which tabs those are, because that decides what it may close
+without asking (`src/tabs.mjs`).
+
+**Where the list lives.** In the extension's `chrome.storage.session`: tab id, handle number, name, and how the tab
+came about (`open`, `tab` for one a driven page opened, `work` for a capture's working tab). That storage lasts
+exactly as long as tab ids mean anything, the browser session, so the list survives a restart of the daemon and of
+the service worker and cannot outlive the tabs. The pinned target is kept the same way. With an extension older
+than 0.3.0, or a direct DevTools connection, the list is kept in the daemon's memory instead.
+
+**Who opened a new tab.** The browser's own `openerTabId` names the tab that was in front, not the page that opened
+the new one, so it is wrong whenever pilot works in a background tab. Two events are matched instead:
+
+1. the page pilot is attached to reports `Page.windowOpen` with the address it is opening, on that tab's session;
+2. the extension reports that a tab was created (only while pilot is attached to some tab).
+
+A created tab is paired with a report from the same browser, within about a second, whose address it carries. It
+becomes pilot's own if the opening tab is pilot's own or a pilot command was acting on it at that moment; a tab
+that no page reported opening is left alone. A direct DevTools connection gets the real opener from the browser.
+
+**Dialogs.** Every session answers `Page.javascriptDialogOpening`. A dialog that opens while a command is acting on
+the tab, or within three seconds after, is answered at once (alert and "leave page" accepted; confirm and prompt
+dismissed unless `pilot dialog` chose otherwise). The same goes for a capture's own working tab at any time, since
+nobody else is in it. Any other dialog is left open as the user's, and commands on that tab fail fast with a
+message until it is answered.
 
 ## Code that runs inside a page
 
@@ -211,6 +240,7 @@ browser too, and a minted value found in a request header is removed before a re
 | `<project>/.pilot/sites/` | Site captures |
 | `<project>/.pilot/sim/` | Rules and logs of simulation sessions |
 | `<project>/.pilot/.gitignore` | Ignores everything in `.pilot/` |
+| The extension's session storage | Ids of pilot's own tabs with their handles and names, and the pinned tab. Gone when the browser quits. |
 
 ## Source map
 
@@ -219,7 +249,8 @@ browser too, and a minted value found in a request header is removed before a re
 | `src/cli.mjs` | CLI client, `setup`, daemon start and restart |
 | `src/daemon.mjs` | HTTP server, command dispatch, target-tab resolution, housekeeping |
 | `src/bridge.mjs` | Browser transports, extension endpoints, per-tab sessions, child sessions for frames and workers |
-| `src/control.mjs` | Drive commands: tabs, navigation, snapshot refs, input, screenshots, console, network, guard |
+| `src/tabs.mjs` | Which tabs are pilot's own: handles, names, tabs that a driven page opens, the pinned target |
+| `src/control.mjs` | Drive commands: own tabs, navigation, snapshot refs, input, dialogs, uploads, screenshots, console, network, guard |
 | `src/clone.mjs` | The clone pipeline; `pick`, `serve` |
 | `src/assets.mjs` | Fetching every asset a page references through the browser's own session |
 | `src/kitdocs.mjs` | Writers for a kit's API map, replay archive, design tokens and `BRIEF.md` |

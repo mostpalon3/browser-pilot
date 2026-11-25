@@ -27,6 +27,8 @@ Do not include data captured from a real account in a report.
   to the daemon or the extension.
 - Anything that lets a request which changes data leave a tab while `pilot guard` or `pilot sim` is on, outside
   the exceptions documented in [docs/security.md](docs/security.md#simulation-guarantees).
+- Anything that makes pilot treat a tab the user opened as its own, or close a tab it did not open without
+  `--force`.
 - Secrets written to a kit, a log or a simulation record that the documentation says are redacted.
 - Captures written outside the folder that ignores itself in version control.
 

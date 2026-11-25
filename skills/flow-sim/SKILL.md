@@ -144,6 +144,9 @@ Both write into the kit's `states/` (see `STATES.md`), and `pilot scaffold` turn
 - **Label what is simulated.** `sim/SIM.md` and `STATES.md` say which answers were placeholders. When you build
   the backend, implement `recorded` and `sibling`/`selection` shapes; for a placeholder, find the shape in the
   client code (`pilot sim values`, the kit's `code/`) or ask the user, and say which it was.
+- **A confirmation dialog is part of the flow.** If a click reports `the page asked (confirm): … → Cancel, the
+  default`, the app asked before sending and got "no". Under `pilot sim on` the request it guards is held anyway:
+  `pilot dialog accept`, then click again.
 - **Finish with `pilot sim off`.** It puts back the storage and cookies the page changed while it believed the
   answers, and reloads the tab onto real data. `--keep` leaves the simulated screen up instead; the page then
   refuses writes until it is reloaded.

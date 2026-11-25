@@ -25,6 +25,7 @@ purpose: a limitation listed here is cheaper than one discovered in the middle o
 | `test/scaffold.sh` | 14 | A three-route site is captured, generated as static files and as Next.js + Tailwind + TypeScript, existing files are not overwritten, shared sections are written once, repeated cards become one template, breakpoints and theme tokens are used. |
 | `test/sim.sh` | 33 | Under simulation no write reaches a server that records everything it receives, including from a cross-site frame, over a WebSocket and after the daemon is killed; answers carry their source; gated UI, held states, variants and storage restore work. |
 | `test/hidden.sh` | 9 | Capturing and driving a background tab and a minimised window. Opens a visible browser window. |
+| `test/tabs.sh` | 48 | Pilot opens tabs of its own (one, several, named, in a new window), drives four at once, picks up tabs opened by a link and by `window.open` from a background tab, does not take over a tab it did not cause, answers alert, confirm and prompt, fills file inputs, refuses to close a tab it did not open, still knows its tabs and its target after the daemon restarts, and captures a page that raises dialogs while loading. |
 
 All four run against a fixture site in a throwaway browser profile. They do not prove behaviour on any particular
 real application.
@@ -41,7 +42,13 @@ These paths exist in the code and have not been run against the situation they a
   `--once`, `--fail`, `--trace`, `--echo`;
 - the simulation's idle time limit ending a session by itself;
 - `pilot sim variants` on a real site;
-- generating simulated and variant states through the Next.js scaffold.
+- generating simulated and variant states through the Next.js scaffold;
+- own tabs over a direct DevTools connection (`pilot connect`), where the list is kept in memory;
+- own tabs with an extension build older than 0.3.0: tried once by hand against build 0.2.0 (open, close, dialogs
+  and the "older build" notes behaved as documented), not covered by a test script;
+- a popup that opens as a separate small window, and the tab group in Chrome, Edge and Arc;
+- `pilot open --window` without `--bg`, and `pilot focus`, in a browser with visible windows;
+- `pilot upload` with several files at once, and a "leave this page?" dialog.
 
 ## Capture
 
@@ -70,6 +77,21 @@ These paths exist in the code and have not been run against the situation they a
 - **Not reproduced:** scroll-driven and script-driven animation, custom scrollbars, modal backdrops.
 - **Hover and focus styles** come from the site's stylesheet rules. Selectors that depend on `:has()`, `:not()` or
   sibling chains are skipped and counted in `SCAFFOLD.md`.
+
+## Driving the browser
+
+- **Which tabs are pilot's own is forgotten** when the browser quits or the extension is reloaded. Tabs still open
+  then count as yours and are not closed by `pilot close --all`.
+- **A tab opened by a page pilot was not attached to** is not noticed. Tabs are picked up when a page that pilot is
+  driving opens them.
+- **A dialog that was already open before pilot attached to the tab** is not seen. Commands on that tab wait until
+  it is answered in the browser.
+- **Only JavaScript dialogs are answered.** Browser prompts are not: permission requests (camera, location,
+  notifications), HTTP sign-in boxes, the print dialog, the system file picker opened by a click, and downloads.
+- **No drag and drop.** Input is clicks, hovering, typing, keys, scrolling, selecting an option and setting files.
+- **`pilot upload` needs a file input on the page.** A control that only creates its input after a click has to be
+  clicked first; pages that use the file-system picker API instead of an input are not covered.
+- **Content inside a frame from another site** is not listed by `pilot snap` and cannot be addressed by a ref.
 
 ## Simulation
 

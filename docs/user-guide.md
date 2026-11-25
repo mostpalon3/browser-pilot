@@ -8,15 +8,20 @@ How Browser Pilot is meant to be used, and the ideas behind its commands. For ex
 - [Workflow A: clone a page or a component](#workflow-a-clone-a-page-or-a-component)
 - [Workflow B: scaffold a whole site](#workflow-b-scaffold-a-whole-site)
 - [Workflow C: screens that cannot be reached for real](#workflow-c-screens-that-cannot-be-reached-for-real)
+- [Driving the browser: tabs of its own](#driving-the-browser-tabs-of-its-own)
 - [Flows, hidden states and several pages](#flows-hidden-states-and-several-pages)
 - [Handling captured data](#handling-captured-data)
 - [Working through Claude Code](#working-through-claude-code)
 
 ## Concepts
 
-**Target tab.** Commands act on one tab: the tab pinned with `pilot use`, otherwise the active tab of the browser
-you focused most recently. `--tab` and `--browser` override this for one command. The tab does not have to be on
-screen; background tabs, minimised windows and tabs the browser unloaded to save memory all work.
+**Target tab.** Commands act on one tab: the pinned tab (the one `pilot open` made last, or the one chosen with
+`pilot use`), otherwise the active tab of the browser you focused most recently. `--tab` and `--browser` override
+this for one command, and the environment variables `PILOT_TAB` and `PILOT_BROWSER` for a whole shell. The tab does
+not have to be on screen; background tabs, minimised windows and tabs the browser unloaded to save memory all work.
+
+**Pilot's own tabs.** Tabs that pilot opened itself, as opposed to yours. Each has a handle (`t1`, `t2` …) and
+optionally a name. Pilot closes its own tabs freely and never closes one of yours unless told to with `--force`.
 
 **Ref.** `pilot snap` lists what is on the page and gives each element a ref such as `e12`. Commands that take an
 element accept a ref, a CSS selector (`#save`) or visible text (`text=Sign in`). Refs belong to the latest
@@ -192,6 +197,58 @@ does not exist for this account. The simulation shows the client's UI for that c
 | What every submit, save and delete control leads to | `pilot explore KIT --writes` (with `pilot sim on`) |
 
 A kit captured under simulation carries `sim/SIM.md`, listing every simulated answer behind it and its source.
+
+## Driving the browser: tabs of its own
+
+Browser Pilot does not need you to open pages for it. It opens the tabs the work needs in your signed-in browser,
+drives them, and closes them when it is done.
+
+```bash
+pilot open https://app.example.com/orders --bg --name orders    # a tab of its own, in the background
+pilot open URL1 URL2 URL3 --bg                                  # several at once: t2, t3, t4
+pilot snap --tab orders                                         # address a tab by name or handle
+pilot click "text=Export" --tab orders
+pilot tabs --mine                                               # what it has open
+pilot close --all                                               # close everything it opened
+```
+
+**Which tabs are its own.** A tab is pilot's own when `pilot open` made it, when a capture made it to work in, or
+when a page pilot was driving opened it. Everything else is yours. `pilot tabs` shows the difference, and where the
+browser has tab groups, pilot's tabs sit together in a group named "Pilot".
+
+**Closing.** `pilot close` and `pilot close --all` only close pilot's own tabs. Asked to close one of yours, it
+refuses and says so; `--force` overrides that, and is meant for when you asked for that tab to be closed.
+
+**Background work.** With `--bg` a tab opens without taking your focus, and is driven there as if it were visible.
+`pilot focus TAB` brings a tab to the front when you need to look at it or do something in it yourself, such as
+solving a CAPTCHA.
+
+**Tabs that a click opens.** When an action opens a new tab or window (a link with `target=_blank`, `window.open`,
+a sign-in popup), the action's output says so and gives the new tab's handle. The new tab is pilot's own.
+
+```
+clicked e7 link "Open invoice"
+opened a new tab t4: "Invoice 1042" https://app.example.com/invoices/1042
+  it is pilot's own: carry on there with --tab t4, close it with `pilot close t4`
+```
+
+**Dialogs.** An `alert`, `confirm` or `prompt` stops a page until it is answered, so pilot answers the ones its own
+commands cause, and reports them:
+
+| Dialog | Default answer | To answer differently |
+|---|---|---|
+| `alert` | Closed | |
+| "Leave this page?" | Leave | |
+| `confirm` | Cancel | `pilot dialog accept`, then repeat the action |
+| `prompt` | Cancel | `pilot dialog accept "text"`, then repeat the action |
+
+A dialog that comes up while no command is running is treated as yours and stays on screen. The next command on
+that tab reports it instead of hanging, and `pilot dialog accept` or `pilot dialog dismiss` answers it.
+
+**Files.** `pilot upload REF FILE…` puts files into a file input, as if they had been picked in the file dialog.
+
+**Several agents at once.** Each command names its tab with `--tab`, or a shell sets `PILOT_TAB=t3` once. Commands
+on different tabs run at the same time without interfering.
 
 ## Flows, hidden states and several pages
 

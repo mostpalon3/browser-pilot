@@ -6,7 +6,7 @@ into code with measured, checkable fidelity. It consists of three Claude Code sk
 
 | | |
 |---|---|
-| **Version** | 0.2.0 ([changelog](CHANGELOG.md)) |
+| **Version** | 0.3.0 ([changelog](CHANGELOG.md)) |
 | **Status** | Pre-1.0. Used in development work; interfaces may still change. |
 | **Tested on** | macOS with Brave. Other Chromium browsers are expected to work ([support matrix](docs/limitations.md#support-matrix)). |
 | **Requires** | Node.js 20+, a Chromium-based browser (120+), Claude Code for the skills. No other dependencies. |
@@ -32,9 +32,7 @@ into code with measured, checkable fidelity. It consists of three Claude Code sk
 | **Clone a page or a component** | `browser-pilot` | `pilot clone`, `pilot verify`, `pilot contract` | A *clone kit*: an exact static copy, sections with measured styles, design tokens, the accessibility tree, recorded API calls, and a plan for building the page in your codebase's own stack. A rebuild is then checked against it in numbers. |
 | **Scaffold a whole site** | `site-scaffold` | `pilot site`, `pilot scaffold`, `pilot site verify` | Every route captured, then generated as route files and components from the styles the browser computed, with a coverage report per route. |
 | **See screens that cannot be reached for real** | `flow-sim` | `pilot sim on`, `pilot sim rule`, `pilot sim off` | What comes after a payment or a submit, UI behind a plan or role, loading, empty and error states, with nothing that changes data leaving the tab. |
-
-It is also a general driver for the signed-in tab: `snap`, `click`, `type`, `press`, `shot`, `eval`, `console`,
-`net`.
+| **Drive the browser by itself** | `browser-pilot` | `pilot open`, `pilot click`, `pilot close --all` | Tabs of its own in your signed-in browser, as many as the work needs: opened in the background, driven, and closed again. Tabs that a click opens are followed, JavaScript dialogs are answered, files are uploaded. Your own tabs are never closed unless you say so. |
 
 ### Clones are written in your stack
 
@@ -50,6 +48,14 @@ DIFFERENT (rebuild value → value it should have)
   section.cards [0,307 1440×336]: padding 70 32 40 32 → 40 32
 ACCESSIBILITY: MISSING FROM THE REBUILD (often a <div>/<span> standing in for a real button, link or heading)
   button "Sign in"
+```
+
+### It works in tabs of its own
+
+```bash
+pilot open https://app.example.com/orders https://app.example.com/invoices --bg    # two tabs of its own: t1, t2
+pilot click "text=Export" --tab t1
+pilot close --all                                                                   # closes what it opened, never your tabs
 ```
 
 ### Simulated answers come from evidence and say so
@@ -153,6 +159,8 @@ see [SECURITY.md](SECURITY.md).
 - The extension is loaded unpacked by each user; it is not in an extension store.
 - Code generation targets Next.js and React; other codebases get exact static HTML and CSS to port from.
 - Closed shadow roots and cross-origin iframes cannot be read; canvases are frozen as images.
+- Driving covers clicks, typing, keys, scrolling, file inputs and JavaScript dialogs. Drag and drop, browser
+  permission prompts, downloads and the system file picker are not handled.
 - The simulation cannot produce what only the server has: a page the server renders after a form post, or data the
   server refuses to the account.
 

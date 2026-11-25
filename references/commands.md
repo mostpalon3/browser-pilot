@@ -1,8 +1,11 @@
 # pilot command reference
 
-Every command acts on the **target tab**: the pinned tab (`pilot use`), else the active tab of the browser the
-user focused most recently. Global options: `--tab ID|text` (id from `pilot tabs`, or part of a title/URL),
-`--browser NAME|b1`.
+Every command acts on the **target tab**: the pinned tab (the one `pilot open` made last, or `pilot use`), else the
+active tab of the browser the user focused most recently. Global options: `--tab t3|NAME|ID|text` (the handle or name
+of one of pilot's own tabs, an id from `pilot tabs`, or part of a title/URL), `--browser NAME|b1`.
+
+`PILOT_TAB` and `PILOT_BROWSER` in the environment give the same defaults to every command of a shell, so several
+agents can each work in a tab of their own without sharing one pinned target.
 
 `REF` is a snapshot ref (`e12`), a CSS selector (`#save`, `.card:nth-of-type(2)`), or `text=Visible label`.
 
@@ -12,8 +15,8 @@ user focused most recently. Global options: `--tab ID|text` (id from `pilot tabs
 |---|---|
 | `pilot setup` | Creates the pairing key, links the three skills and the `pilot` command, prints the extension install steps. |
 | `pilot status` | Daemon, connected browsers, each one's active tab, attached tabs. |
-| `pilot tabs [--all]` | Tabs of every connected browser. |
-| `pilot use TAB` / `pilot use active` | Pin a tab as the target / follow the active tab again. |
+| `pilot tabs [--mine] [--all]` | Tabs of every connected browser. Pilot's own carry a handle (`t3`), their name and how they came about; `--mine` lists only those. `--all` includes internal browser pages. |
+| `pilot use TAB` / `pilot use active` | Pin a tab as the target / follow the active tab again. The pin outlives a restart of the daemon. |
 | `pilot detach` | Release every tab (the browser's debugging bar goes away). |
 | `pilot stop` | Stop the daemon, release tabs, stop kit servers. |
 | `pilot connect PORT` | Also drive a browser started with `--remote-debugging-port=PORT` (no extension needed). |
@@ -98,17 +101,42 @@ user focused most recently. Global options: `--tab ID|text` (id from `pilot tabs
 | `pilot crawl [--max 8] [--depth 2] [--samples 2] [--deep]` | Clone linked same-origin pages in a background tab, read-only. Writes `SITE.md`, `sitemap.json`, one kit per page, and rewrites links so the copies link to each other. |
 | `pilot guard on [--allow REGEX]` / `off` / `status` | Write guard for the target tab: GET/HEAD/OPTIONS and GraphQL queries pass; everything else gets a local `200 {}` and is logged with its body. |
 
+## Tabs of its own
+
+Pilot opens as many tabs as the work needs, drives them, and closes them again. A tab is **pilot's own** when
+`pilot open` made it, when a capture made it to work in, or when a page pilot was driving opened it (a link with
+`target=_blank`, `window.open`, a sign-in popup). Every other tab is the user's and is never closed without
+`--force`.
+
+| Command | Does |
+|---|---|
+| `pilot open URL [URL…]` | Open each address in a tab of pilot's own, attach to it and wait for it to load. The first becomes the target. Prints one handle per tab (`t1`, `t2` …). An address without a scheme gets `https://`; `localhost` and loopback addresses get `http://`. |
+| `  --bg` | Open in the background: the user's focus stays where it is, and the tab is driven there as if it were visible. |
+| `  --name NAME` | A name to address the tab by, for one address. |
+| `  --window` | Put the tabs into a new window. |
+| `  --keep-target` `--no-group` | Leave the current target as it is / do not put the tabs into the "Pilot" tab group. |
+| `pilot close [TAB…]` | Close tabs pilot opened: the target, or the ones named by handle, name or id. A tab pilot did not open is refused. |
+| `  --all` | Every tab pilot opened, in every connected browser (`--browser` narrows it). A tab that a running capture, recording or simulation is using is left open (`--force` closes it too). |
+| `  --force` | Also close a tab pilot did not open: one of the user's own. Only on their word. |
+| `pilot focus [TAB]` | Bring a tab and its window to the front, for when the user has to look at it or do something in it. |
+
+Pilot's own tabs are shown as one tab group named "Pilot" where the browser has tab groups. The list is kept by the
+extension for the browser session, so it survives a restart of the daemon; it is forgotten when the browser quits or
+the extension is reloaded, and the tabs then count as the user's.
+
 ## Drive
 
 | Command | Does |
 |---|---|
-| `pilot open URL [--bg]` | New tab (becomes the target). |
-| `pilot goto URL`, `back`, `forward`, `reload`, `close [TAB]` | Navigation. |
+| `pilot goto URL`, `back`, `forward`, `reload` | Navigation in the target tab. |
 | `pilot snap [--viewport] [--max N] [--all]` | Roles, names, values and text with refs. |
 | `pilot click REF [--double]`, `hover REF` | Real mouse input at the element. Reports if it is covered and where the page ended up. |
 | `pilot type REF TEXT [--clear] [--enter] [--slow]` | Focus, optionally clear, type. |
 | `pilot press KEY` | `Enter`, `Escape`, `Tab`, `ArrowDown`, `a`, `Meta+k`, `Shift+Tab` … |
 | `pilot select REF VALUE` | Choose an option of a `<select>` by value or label. |
+| `pilot upload [REF] FILE…` | Put files into a file input, as if they had been chosen in the file picker. REF is the input, or the button, label or drop zone it belongs to; without REF, the page's only file input. |
+| `pilot dialog` | The JavaScript dialogs this tab raised since pilot attached, and how the next one will be answered. |
+| `pilot dialog accept [TEXT]` / `dismiss` | Answer the dialog that is open, or else the next one this tab raises (`TEXT` is the input for a prompt). `--always`: every dialog from now on; `pilot dialog default` goes back. |
 | `pilot scroll down\|up\|top\|bottom\|PX\|REF` | Scroll the page (or its main scrolling element). |
 | `pilot wait MS\|idle\|SELECTOR\|text=…  [--timeout MS]` | Wait for time, quiet, or something to appear. |
 | `pilot shot [--full] [--ref R] [--hires] [-o FILE]` | Screenshot (CSS-pixel resolution unless `--hires`). |
@@ -118,9 +146,19 @@ user focused most recently. Global options: `--tab ID|text` (id from `pilot tabs
 
 While `pilot sim` is on for the tab, `click`, `type --enter`, `press`, `goto`, `reload`, `back` and `forward` end with one block per request that was held or changed.
 
+Every drive command also reports what the page set off besides changing itself:
+
+- **A new tab or window.** `opened a new tab t4: …` The tab is pilot's own; carry on there with `--tab t4`.
+- **A JavaScript dialog.** A dialog stops the page until it is answered, so one that a command caused is answered at
+  once and reported: an alert is closed, leaving a page with unsaved changes is allowed, and a question (`confirm`,
+  `prompt`) is answered with Cancel unless `pilot dialog accept` chose otherwise. A dialog that comes up while no
+  command is running is the user's: it stays on screen, and the next command on that tab says so instead of hanging.
+
 ## Files and safety
 
 - `~/.browser-pilot/config.json`: port and pairing key (mode 600). `daemon.log` next to it.
+- Which tabs are pilot's own, and which tab is pinned, is kept in the extension's session storage: tab ids only, gone
+  when the browser quits.
 - The daemon listens on 127.0.0.1 only. The extension proves it knows the key with an HMAC handshake and verifies
   the daemon the same way; the key itself is never sent. Web pages cannot call the daemon (no CORS, token required,
   host checked).

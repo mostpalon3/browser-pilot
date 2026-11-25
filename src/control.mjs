@@ -1,8 +1,10 @@
-// Drive commands: tabs, navigation, snapshot refs, trusted input, screenshots, console/network, write guard.
+// Drive commands: tabs of pilot's own, navigation, snapshot refs, trusted input, dialogs, uploads, screenshots,
+// console/network, write guard.
 import fs from 'node:fs';
 import path from 'node:path';
-import { sleep, ensureDir, fmtBytes } from './util.mjs';
+import { sleep, ensureDir, fmtBytes, pool } from './util.mjs';
 import { isInternalUrl } from './bridge.mjs';
+import { handleOf, keepsTabs, GROUP } from './tabs.mjs';
 import { Recorder, Guard, isApi } from './net.mjs';
 import * as png from './png.mjs';
 import { pilotDir } from './target.mjs';
@@ -140,6 +142,42 @@ export async function afterAction(s, before) {
   return (now && before && now.url !== before.url ? `\nnow at ${now.url}` : '') + sim;
 }
 
+const quote = (t, n = 160) => JSON.stringify(String(t).length > n ? String(t).slice(0, n) + '…' : String(t));
+function dialogLine(d) {
+  if (d.open) return `a ${d.type} dialog is open in this tab: ${quote(d.message)}. It came up while nobody was driving, so it was left on screen. Answer it: \`pilot dialog accept\` or \`pilot dialog dismiss\``;
+  if (d.by === 'someone at the browser') return `a ${d.type} dialog ${quote(d.message)} was answered in the browser`;
+  if (d.type === 'alert') return `the page said (alert): ${quote(d.message)}  [closed]`;
+  if (d.type === 'beforeunload') return `the page asked whether to leave it (unsaved changes?): ${d.accept ? 'left' : 'stayed'}`;
+  const chosen = d.by === 'your choice';
+  if (d.type === 'prompt') return `the page asked for input (prompt): ${quote(d.message)} → ${d.accept ? 'answered ' + quote(d.text ?? '') : 'cancelled'}` + (chosen ? '' : ', the default. To answer it: `pilot dialog accept "TEXT"`, then repeat the action');
+  return `the page asked (confirm): ${quote(d.message)} → ${d.accept ? 'OK' : 'Cancel'}` + (chosen ? '' : ', the default. To say OK: `pilot dialog accept`, then repeat the action');
+}
+/** What a command set off besides the page changing: dialogs the page raised, tabs it opened. Each is reported once. */
+export async function sideEffects(s) {
+  const out = [];
+  for (const d of s.dialogs) if (!d.told) { d.told = true; out.push(dialogLine(d)); }
+  const fresh = await s.bridge.work.take(s.browser, s.tabId);
+  if (fresh.length) {
+    const tabs = await s.browser.tabs().catch(() => []);
+    for (const e of fresh) {
+      if (e.lost) { out.push(e.lost === 'old' ? `the page opened a new tab or window (${e.url.slice(0, 120) || 'no address yet'}), which this older build of the extension cannot hand to pilot. Find it with \`pilot tabs\`, or reload the extension once.` : `the page tried to open a new tab or window (${e.url.slice(0, 120) || 'no address'}), but none appeared: the browser may have blocked it.`); continue; }
+      const t = tabs.find((x) => x.id === e.tabId);
+      if (!t) continue;                                   // it closed itself again (a popup that only passes something on)
+      const h = handleOf(e);
+      out.push(`opened a new tab ${h}: ${t.title ? quote(t.title, 60) + ' ' : ''}${t.url.slice(0, 120) || '(still loading)'}\n  it is pilot's own: carry on there with --tab ${h}, close it with \`pilot close ${h}\``);
+    }
+  }
+  return out.length ? '\n' + out.join('\n') : '';
+}
+/** localhost:3000 and 127.0.0.1:8080 are http; a bare host is https; anything with a scheme is taken as written. */
+const fixUrl = (u) => (/^[a-z][a-z0-9+.-]*:\/\//i.test(u) || /^(about|data|blob|file|view-source):/i.test(u) ? u
+  : (/^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\]|[^/:]+\.local)([:/]|$)/i.test(u) ? 'http://' : 'https://') + u);
+const pickBrowser = (ctx) => {
+  const list = ctx.bridge.list().sort((a, b) => b.lastFocus - a.lastFocus), q = ctx.flags.browser && ctx.flags.browser !== true ? String(ctx.flags.browser).toLowerCase() : null;
+  return q ? list.filter((x) => x.short === q || x.id.startsWith(q) || x.name.toLowerCase().includes(q)) : list;
+};
+const tagOf = (e) => handleOf(e) + (e.name ? ' ' + e.name : e.by === 'work' ? ' (capture)' : e.by === 'tab' ? ' (from a click)' : '');
+
 const hintFor = (s, t) => s.refHints[t];
 const simBrief = (s) => (s.state.sim ? s.state.sim.brief().catch(() => '') : '');
 const simMark = (s) => (s.state.sim ? s.call('ensureMark').catch(() => {}) : null);
@@ -148,9 +186,10 @@ const need = (v, usage) => { if (v === undefined || v === true || v === '') thro
 async function withSession(ctx, fn, { sticky = true, awake = false } = {}) {
   const t = await ctx.target();
   if (sticky) t.session.sticky = true;
-  if (!awake) return fn(t.session, t);
+  const run = async () => { const out = await fn(t.session, t); return typeof out === 'string' ? out + (await sideEffects(t.session)) : out; };
+  if (!awake) return run();
   const stop = await keepAwake(t.session, { screencast: false });
-  try { return await fn(t.session, t); } finally { await stop().catch(() => {}); }
+  try { return await run(); } finally { await stop().catch(() => {}); }
 }
 const ACT = { awake: true };
 
@@ -163,37 +202,72 @@ export const commands = {
   async tabs(ctx) {
     if (!(await ctx.bridge.waitForBrowser(7000))) throw new Error('No browser is connected. Run: pilot setup');
     const lines = [];
-    for (const b of ctx.bridge.list()) {
+    let mine = 0;
+    for (const b of pickBrowser(ctx)) {
+      const own = new Map((await ctx.bridge.work.list(b).catch(() => [])).map((e) => [e.tabId, e]));
       lines.push(`${b.short}  ${b.name} ${b.info.version || ''}`);
       for (const t of await b.tabs()) {
-        if (isInternalUrl(t.url) && !ctx.flags.all) continue;
-        lines.push(`  ${t.focused ? '▶' : t.active ? '•' : ' '} ${String(t.id).slice(0, 10).padEnd(10)}  ${t.title.slice(0, 48).padEnd(48)}  ${t.url.slice(0, 100)}`);
+        const e = own.get(t.id);
+        if ((ctx.flags.mine && !e) || (isInternalUrl(t.url) && !ctx.flags.all && !e)) continue;
+        if (e) mine++;
+        lines.push(`  ${t.focused ? '▶' : t.active ? '•' : ' '} ${String(t.id).slice(0, 10).padEnd(10)}  ${(e ? tagOf(e) : '').padEnd(18)}  ${t.title.slice(0, 44).padEnd(44)}  ${t.url.slice(0, 100)}`);
       }
     }
-    return lines.join('\n') + '\n(▶ focused, • active in its window; target one with --tab ID or --tab "part of title/url")';
+    if (ctx.flags.mine && !mine) return 'pilot has no tabs of its own open (open one with: pilot open URL)';
+    return lines.join('\n') + '\n(▶ focused, • active in its window. t1, t2 … are tabs pilot opened itself; the rest are the user\'s own.\n Target one with --tab followed by its handle, its name, its id, or part of its title or URL.)';
   },
   async use(ctx) {
-    if (!ctx.args[0] || ctx.args[0] === 'active') { ctx.state.pinned = null; return 'following the active tab'; }
-    const t = await ctx.targetFor({ ...ctx.flags, tab: ctx.args[0] });
+    if (!ctx.args[0] || ctx.args[0] === 'active') { ctx.state.pinned = null; for (const b of ctx.bridge.list()) await ctx.bridge.work.pin(b, null); return 'following the active tab'; }
+    const t = await ctx.targetFor({ ...ctx.flags, tab: ctx.args[0] }, { passive: true });
     ctx.state.pinned = { browserId: t.browser.id, tabId: t.tab.id };
+    await ctx.bridge.work.pin(t.browser, t.tab.id);
     return `pinned tab ${t.tab.id}: ${t.tab.title.slice(0, 60)} (${t.tab.url.slice(0, 80)})`;
   },
+  /** Open one or more pages in tabs of pilot's own, attach to each, and make the first one the target. */
   async open(ctx) {
-    const url = need(ctx.args[0], 'open URL [--bg]');
+    const f = ctx.flags, usage = 'open URL [URL…] [--bg] [--name NAME] [--window] [--keep-target] [--no-group]';
+    need(ctx.args[0], usage);
+    const urls = ctx.args.map((u) => fixUrl(String(u)));
+    const name = f.name && f.name !== true ? String(f.name) : null;
+    if (f.name === true) throw new Error('Usage: pilot ' + usage);
+    if (name && urls.length > 1) throw new Error('--name names one tab. Open the others with their own `pilot open`, or leave it out and use the handles (t1, t2, …).');
+    if (name && (/^[a-z]\d+$/i.test(name) || /^\d+$/.test(name) || name === 'active' || name.length > 30 || /[\s:]/.test(name))) throw new Error(`"${name}" cannot be a tab name: use a short word that is not a number or a handle like t3 (for example --name checkout).`);
     if (!(await ctx.bridge.waitForBrowser(8000))) throw new Error('No browser is connected. Run: pilot setup');
-    const list = ctx.bridge.list().sort((a, b) => b.lastFocus - a.lastFocus);
-    const b = ctx.flags.browser ? list.find((x) => x.short === ctx.flags.browser || x.name.toLowerCase().includes(String(ctx.flags.browser).toLowerCase())) || list[0] : list[0];
-    const tab = await b.createTab(/^[a-z]+:/i.test(url) ? url : 'https://' + url, { active: !ctx.flags.bg });
-    const s = ctx.bridge.session(b, tab.id); s.sticky = true;
-    ctx.state.pinned = { browserId: b.id, tabId: tab.id };
-    const stop = await keepAwake(s, { screencast: false });
-    try { await sleep(300); await settle(s, { max: 15000 }); } finally { await stop().catch(() => {}); }
-    const i = await s.call('info');
-    return `opened tab ${tab.id} (now the target): ${i.title} ${i.url}`;
+    const b = pickBrowser(ctx)[0];
+    if (!b) throw new Error(`No connected browser matches "${f.browser}". Run: pilot status`);
+    const work = ctx.bridge.work;
+    if (name && (await work.find(b, name))) throw new Error(`A tab named "${name}" is already open. Use it (--tab ${name}), close it (pilot close ${name}), or pick another name.`);
+    let tabs;
+    if (f.window && b.createWindow) tabs = await b.createWindow(urls, { focused: !f.bg, name });
+    else { tabs = []; for (const [i, u] of urls.entries()) tabs.push(await b.createTab(u, { active: !f.bg && i === 0, own: 'open', name: i === 0 ? name : null })); }
+    if (!f.window && !f['no-group']) await work.group(b, tabs.map((t) => t.id));
+    if (!f['keep-target']) { ctx.state.pinned = { browserId: b.id, tabId: tabs[0].id }; await work.pin(b, tabs[0].id); }
+    const infos = await pool(tabs, 6, async (tab) => {
+      const s = ctx.bridge.session(b, tab.id); s.sticky = true;
+      await s.enable('Page').catch(() => {});
+      const stop = await keepAwake(s, { screencast: false });
+      try { await sleep(300); await settle(s, { max: 15000 }); } finally { await stop().catch(() => {}); }
+      return s.call('info');
+    });
+    const own = await work.list(b);
+    const label = (tab) => { const e = own.find((x) => x.tabId === tab.id); return e ? handleOf(e) + (e.name ? ` "${e.name}"` : '') : String(tab.id); };
+    const row = (tab, i) => (infos[i] && !infos[i].error ? `${infos[i].title} ${infos[i].url}` : `${tab.url}  (did not finish loading: ${(infos[i] && infos[i].error) || 'no answer'})`);
+    const target = f['keep-target'] ? '' : ' (now the target)';
+    const old = b.kind === 'extension' && !keepsTabs(b) ? `\nnote: the Browser Pilot extension in this browser is an older build (${b.info.ext || '?'}). Reload it once (extensions page → Browser Pilot → reload). Until then pilot forgets which tabs are its own when its daemon restarts, does not notice tabs that a click opens, and cannot group its tabs.` : '';
+    if (tabs.length === 1) return `opened ${label(tabs[0])}${target}: ${row(tabs[0], 0)}` + old;
+    return `opened ${tabs.length} tabs${f.window ? ' in a new window' : ''}\n` + tabs.map((t, i) => `  ${label(t).padEnd(6)} ${row(t, i)}${i === 0 && target ? '   ← the target' : ''}`).join('\n')
+      + `\nWork in one with --tab ${label(tabs[Math.min(1, tabs.length - 1)]).split(' ')[0]} (any command), or \`pilot use\` it. They are pilot's own: \`pilot close --all\` closes them.` + old;
+  },
+  /** Bring a tab to the front, for when the user has to look at it or do something in it themselves. */
+  async focus(ctx) {
+    const t = ctx.args[0] ? await ctx.targetFor({ ...ctx.flags, tab: ctx.args[0] }, { passive: true }) : await ctx.target({ passive: true });
+    await t.browser.activateTab(t.tab.id);
+    if (t.browser.kind === 'extension' && t.tab.windowId != null) await t.browser.chrome('windows.update', t.tab.windowId, { focused: true }).catch(() => {});
+    return `brought to the front: ${t.tab.title || t.tab.url}`;
   },
   async goto(ctx) {
     const url = need(ctx.args[0], 'goto URL');
-    return withSession(ctx, async (s) => { await navigate(s, /^[a-z]+:/i.test(url) ? url : 'https://' + url); const i = await s.call('info'); return `${i.title}\n${i.url}` + (await simBrief(s)); }, ACT);
+    return withSession(ctx, async (s) => { await navigate(s, fixUrl(String(url))); const i = await s.call('info'); return `${i.title}\n${i.url}` + (await simBrief(s)); }, ACT);
   },
   async reload(ctx) {
     return withSession(ctx, async (s) => {
@@ -205,12 +279,78 @@ export const commands = {
   },
   async back(ctx) { return history(ctx, -1); },
   async forward(ctx) { return history(ctx, 1); },
+  /** Close tabs pilot opened. A tab it did not open is the user's: that takes --force, which is for when they asked. */
   async close(ctx) {
-    const t = ctx.args[0] ? await ctx.targetFor({ ...ctx.flags, tab: ctx.args[0] }) : await ctx.target();
-    await ctx.bridge.release(t.session).catch(() => {});
-    await t.browser.closeTab(t.tab.id);
-    if (ctx.state.pinned && ctx.state.pinned.tabId === t.tab.id) ctx.state.pinned = null;
-    return `closed ${t.tab.title || t.tab.url}`;
+    const f = ctx.flags, work = ctx.bridge.work;
+    const shut = async (b, tabId) => {
+      const s = ctx.bridge.sessions.get(b.id + ':' + tabId);
+      if (s) await ctx.bridge.release(s).catch(() => {});
+      await b.closeTab(tabId);
+      if (ctx.state.pinned && ctx.state.pinned.tabId === tabId) { ctx.state.pinned = null; await work.pin(b, null); }
+    };
+    if (f.all) {
+      if (ctx.args.length) throw new Error('`pilot close --all` closes every tab pilot opened; name tabs or use --all, not both.');
+      if (!(await ctx.bridge.waitForBrowser(7000))) throw new Error('No browser is connected. Run: pilot setup');
+      let n = 0; const busy = [];
+      for (const b of pickBrowser(ctx)) for (const e of await work.list(b)) {
+        const s = ctx.bridge.sessions.get(b.id + ':' + e.tabId);
+        if (s && s.holds > 0 && !f.force) { busy.push(handleOf(e)); continue; }
+        await shut(b, e.tabId).then(() => n++, () => {});
+      }
+      return (n || busy.length ? `closed ${n} tab${n === 1 ? '' : 's'} that pilot had opened` : 'pilot had no tabs of its own open')
+        + (busy.length ? `; left ${busy.join(', ')} open because a capture, a recording or a simulation is still using ${busy.length === 1 ? 'it' : 'them'} (--force closes anyway)` : '')
+        + '. The user\'s own tabs were not touched.';
+    }
+    const found = [];
+    for (const a of ctx.args.length ? ctx.args : [null]) {
+      const t = a ? await ctx.targetFor({ ...f, tab: a }, { passive: true }) : await ctx.target({ passive: true });
+      if (!found.some((x) => x.t.browser === t.browser && x.t.tab.id === t.tab.id)) found.push({ t, own: await work.get(t.browser, t.tab.id) });
+    }
+    const theirs = found.filter((x) => !x.own), one = theirs.length === 1;
+    if (theirs.length && !f.force) throw new Error(`${theirs.map((x) => quote(x.t.tab.title || x.t.tab.url, 60)).join(', ')} ${one ? 'was' : 'were'} not opened by pilot: ${one ? 'it is one' : 'they are some'} of the user's own tabs. Close ${one ? 'it' : 'them'} only if they asked for that, with: pilot close ${theirs.map((x) => x.t.tab.id).join(' ')} --force`);
+    for (const x of found) await shut(x.t.browser, x.t.tab.id);
+    return found.map((x) => `closed ${x.own ? handleOf(x.own) + ' ' : ''}${x.t.tab.title || x.t.tab.url}`).join('\n');
+  },
+  /** Answer the question a page asks with confirm() / prompt(), or say how the next one is to be answered. */
+  async dialog(ctx) {
+    const a = String(ctx.args[0] || 'status').toLowerCase(), yes = a === 'accept' || a === 'ok', no = a === 'dismiss' || a === 'cancel';
+    return withSession(ctx, async (s) => {
+      if (yes || no) {
+        const choice = { accept: yes, text: yes && ctx.args.length > 1 ? ctx.args.slice(1).join(' ') : null, always: !!ctx.flags.always };
+        if (choice.always) s.dialogNext = choice;
+        if (s.dialogOpen) {
+          const d = s.dialogOpen;
+          await s.answerDialog(d, choice); d.told = true;
+          await sleep(200);
+          return `${yes ? 'accepted' : 'dismissed'} the ${d.type} dialog ${quote(d.message, 120)}` + (await afterAction(s, null));
+        }
+        s.dialogNext = choice;
+        return `the next dialog this tab raises will be ${yes ? 'accepted' + (choice.text != null ? ' with ' + quote(choice.text, 80) : '') : 'dismissed'}${choice.always ? ', and every one after it (until `pilot dialog default`)' : ''}. Now repeat the action that raises it.`;
+      }
+      if (a === 'default') { s.dialogNext = null; return 'back to the default: an alert is closed, a question (confirm, prompt) is answered with Cancel.'; }
+      if (a !== 'status') throw new Error('Usage: pilot dialog [accept [TEXT] | dismiss | default] [--always]');
+      const rows = s.dialogs.slice(-12).map((d) => { d.told = true; return `  ${new Date(d.t).toISOString().slice(11, 19)}  ${dialogLine(d).split('. To ')[0].split(', the default')[0]}`; });
+      const next = s.dialogNext ? `the next dialog will be ${s.dialogNext.accept ? 'accepted' : 'dismissed'}${s.dialogNext.always ? ' (always)' : ''}` : 'default answers: an alert is closed, a question is answered with Cancel';
+      return (rows.length ? 'dialogs in this tab since pilot attached:\n' + rows.join('\n') : 'no dialogs in this tab since pilot attached') + '\n' + next;
+    });
+  },
+  /** Put files into a file input, as if they had been chosen in the file picker. */
+  async upload(ctx) {
+    const usage = 'upload [REF] FILE [FILE…]   (REF: the file input, or the button / label / drop zone it belongs to)';
+    need(ctx.args[0], usage);
+    const isFile = (a) => { try { return fs.statSync(path.resolve(ctx.cwd, a)).isFile(); } catch { return false; } };
+    const ref = isFile(ctx.args[0]) ? null : ctx.args[0], names = ctx.args.slice(ref ? 1 : 0);
+    if (!names.length) throw new Error('Usage: pilot ' + usage);
+    const files = names.map((a) => { if (!isFile(a)) throw new Error(`No such file: ${path.resolve(ctx.cwd, a)}`); return path.resolve(ctx.cwd, a); });
+    return withSession(ctx, async (s) => {
+      const before = await s.call('info'), inp = await s.call('fileInput', ref, ref ? hintFor(s, ref) : null);
+      if (files.length > 1 && !inp.multiple) throw new Error(`${inp.desc} takes one file; ${files.length} were given.`);
+      const r = await s.send('Runtime.evaluate', { expression: '__bp._file', contextId: await s.world() });
+      if (!r.result || !r.result.objectId) throw new Error('The file input disappeared before the files could be set. Run `pilot snap` and try again.');
+      await simMark(s);
+      await s.send('DOM.setFileInputFiles', { files, objectId: r.result.objectId });
+      return `chose ${files.map((x) => path.basename(x)).join(', ')} in ${inp.desc}` + (await afterAction(s, before));
+    }, ACT);
   },
 
   async snap(ctx) {
@@ -291,6 +431,7 @@ export const commands = {
     const js = need(ctx.args.join(' ') || undefined, 'eval JS [--isolated]');
     return withSession(ctx, async (s) => {
       const v = await s.eval(js, { main: !ctx.flags.isolated });
+      if (/\bopen\s*\(|\.click\s*\(|alert|confirm|prompt/.test(js)) await sleep(250);      // let a tab or dialog it set off be noticed
       const out = typeof v === 'string' ? v : v === undefined ? 'undefined' : JSON.stringify(v, null, 2);
       return out.length > 120000 ? out.slice(0, 120000) + `\n… (${out.length} chars, truncated)` : out;
     }, { sticky: false });

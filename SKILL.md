@@ -1,6 +1,6 @@
 ---
 name: browser-pilot
-description: Clone and drive pages in the browser the user is already signed into (Brave, Chrome, Edge, Arc) through a local extension bridge, with no account sign-in and no separate browser window. Use when asked to clone, copy, replicate, port or rebuild a web page, component, flow or whole app (UI, API, behaviour, accessibility) into the current codebase; to capture a reference app's network traffic or API shapes; to check how closely a rebuild matches the original; or to click, type, read or screenshot in the user's real tab, especially when Claude in Chrome is not connected or Playwright cannot log in.
+description: Clone and drive pages in the browser the user is already signed into (Brave, Chrome, Edge, Arc) through a local extension bridge, with no account sign-in and no separate browser window. Use when asked to clone, copy, replicate, port or rebuild a web page, component, flow or whole app (UI, API, behaviour, accessibility) into the current codebase; to capture a reference app's network traffic or API shapes; to check how closely a rebuild matches the original; or to drive that browser by itself: open any number of tabs of its own (in the background, in the signed-in session), click, type, upload, read and screenshot in them, follow tabs that a click opens, and close them again, especially when Claude in Chrome is not connected or Playwright cannot log in.
 ---
 
 # Browser Pilot
@@ -116,6 +116,38 @@ and prepares a replacement map. Do not commit a kit, and do not mention kit file
 
 ## Driving the browser
 
+### Tabs of your own
+
+You are not limited to the tab the user is looking at. Open what the work needs, drive it, close it:
+
+```bash
+pilot open https://app.example.com/orders --bg --name orders   # a tab of your own, in the background; prints its handle (t3)
+pilot open URL1 URL2 URL3 --bg                                 # several at once, one handle each
+pilot snap --tab orders                                        # every command takes --tab HANDLE or NAME
+pilot tabs --mine                                              # what you have open
+pilot close orders                                             # or, when the work is done: pilot close --all
+```
+
+- **Work in tabs of your own.** Use the user's tab only when the task is about the page they are looking at (clone
+  it, read it, act in it because they asked). For anything you look up, compare or try out, `pilot open --bg`: the
+  tab has the same signed-in session, and the user's focus and their page stay where they are.
+- **Say which tab.** With more than one tab open, pass `--tab` on every command, or `export PILOT_TAB=t3` in a shell
+  that works on one tab (give each subagent its own). The unnamed target is a single shared pin: do not rely on it
+  across parallel work.
+- **A click that opens a new tab says so** (`opened a new tab t4: …`). The new tab is yours; carry on there with
+  `--tab t4`. The command you ran stays with the old tab.
+- **Close what you opened** when the task is done. `pilot close --all` closes your tabs and never the user's.
+  `pilot close` refuses a tab you did not open; `--force` is only for when the user asked for that tab to be closed.
+- **Dialogs.** An alert is closed for you and its text reported. A question (`confirm`, `prompt`) is answered Cancel
+  and reported. Whether to say yes is a decision like any other submit; when yes is in order, `pilot dialog accept`
+  (or `pilot dialog accept "text"`), then repeat the action.
+- **Files.** `pilot upload REF FILE…` puts files into a file input. Never try to click through the system file
+  picker.
+- **When the user has to act themselves** (a CAPTCHA, a second factor, a password): `pilot focus TAB` brings the tab
+  to the front. Say what you need, and wait.
+
+### Acting in a page
+
 ```bash
 pilot snap                      # what is on the page, with refs: e12 button "Sign in"
 pilot click e12                 # or: pilot click "text=Sign in"  /  pilot click "#submit"
@@ -138,6 +170,11 @@ own session, so treat it like using their keyboard:
 ## When something is off
 
 - "No browser is connected": extension not loaded in that profile, or its toggle is off. `pilot setup`.
+- "… was not opened by pilot": the tab is one of the user's own. Leave it open unless they asked for it to be closed.
+- "A confirm dialog is open in this tab": it came up while nobody was driving, so it was left for the user. Answer it
+  with `pilot dialog accept` or `pilot dialog dismiss`; every other command on that tab waits for that.
+- `pilot open` notes an "older build" of the extension: tabs still open and close, but tabs that a click opens are
+  not handed over, and the list of your tabs is lost when the daemon restarts. Ask the user to reload the extension.
 - The tab does not have to be on screen. Background tabs, minimised or covered windows and tabs the browser unloaded
   to save memory are all handled: pilot makes the page run as if visible while it works, without showing it. Only if
   the output notes that the browser "refused to treat this tab as visible" ask the user to click the tab once.

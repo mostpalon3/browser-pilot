@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Browser Pilot",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Lets Claude Code drive and clone pages in this browser through a local, keyed bridge (127.0.0.1 only). No account sign-in.",
   "minimum_chrome_version": "120",
-  "permissions": ["debugger", "tabs", "storage", "alarms"],
+  "permissions": ["debugger", "tabs", "tabGroups", "storage", "alarms"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },
   "action": { "default_popup": "popup.html", "default_title": "Browser Pilot" },

@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { hmac, readBody, sleep, timeout, safeJson, ROOT } from './util.mjs';
+import { Workspace, keepsTabs } from './tabs.mjs';
 
 const POLL_MS = 20000;
 const INTERNAL = /^(chrome|brave|edge|about|devtools|chrome-extension|chrome-untrusted|view-source):/i;
@@ -70,8 +71,25 @@ class ExtBrowser {
     }
     return t ? { id: t.id, url: t.url || '', title: t.title || '', active: true, windowId: t.windowId } : null;
   }
-  async createTab(url, { active = false } = {}) { const t = await this.chrome('tabs.create', { url, active }); return { id: t.id, url, title: '', windowId: t.windowId }; }
-  closeTab(id) { return this.chrome('tabs.remove', id); }
+  /** own: how the tab is recorded as pilot's ('open' = asked for with `pilot open`, 'work' = a capture's working tab). */
+  async createTab(url, { active = false, own = 'work', name = null } = {}) {
+    const t = await this.chrome('tabs.create', { url, active });
+    if (own) await this.bridge.work.add(this, t.id, { by: own, name }).catch(() => {});
+    return { id: t.id, url, title: '', windowId: t.windowId };
+  }
+  /** A new window holding these pages, all of them pilot's own. */
+  async createWindow(urls, { focused = true, own = 'open', name = null } = {}) {
+    const w = await this.chrome('windows.create', { url: urls, focused });
+    const tabs = (w.tabs || []).map((t, i) => ({ id: t.id, url: urls[i] || t.pendingUrl || t.url || '', title: '', windowId: w.id }));
+    for (const [i, t] of tabs.entries()) await this.bridge.work.add(this, t.id, { by: own, name: i === 0 ? name : null }).catch(() => {});
+    return tabs;
+  }
+  async closeTab(id) {
+    const r = await this.chrome('tabs.remove', id);
+    if (keepsTabs(this)) this.bridge.work.works.delete(this.id + ':' + id);   // a newer extension forgets a closed tab by itself
+    else await this.bridge.work.remove(this, id);
+    return r;
+  }
   async activateTab(id) { const t = await this.chrome('tabs.update', id, { active: true }); return t; }
   async fetch(url, opts = {}) {
     const r = await this.request({ type: 'fetch', url, max: opts.max, cache: opts.cache }, 45000);
@@ -113,6 +131,9 @@ class CdpBrowser {
         bridge.emit('event', b, tabId, msg.method, msg.params, child ? msg.sessionId : undefined);
       }
       else if (msg.method === 'Target.targetDestroyed') { const s = b.sessions.get(msg.params.targetId); if (s) { b.sessions.delete(msg.params.targetId); b.bySession.delete(s); } }
+      else if (msg.method === 'Target.targetCreated' && msg.params.targetInfo.type === 'page' && msg.params.targetInfo.openerId) {
+        bridge.emit('event', b, msg.params.targetInfo.openerId, 'Pilot.tabOpened', { tabId: msg.params.targetInfo.targetId, url: msg.params.targetInfo.url || '' });
+      }
     };
     await b.send('Target.setDiscoverTargets', { discover: true }).catch(() => {});
     return b;
@@ -140,12 +161,13 @@ class CdpBrowser {
     return pages.map((t) => ({ id: t.targetId, url: t.url, title: t.title, active: t.targetId === act, windowId: 0, focused: t.targetId === act }));
   }
   async activeTab() { return (await this.tabs()).find((t) => t.active) || null; }
-  async createTab(url, { active = false } = {}) {
+  async createTab(url, { active = false, own = 'work', name = null } = {}) {
     const { targetId } = await this.send('Target.createTarget', { url, background: !active });
     if (active) this.active = targetId;
+    if (own) await this.bridge.work.add(this, targetId, { by: own, name }).catch(() => {});
     return { id: targetId, url, title: '' };
   }
-  closeTab(id) { return this.send('Target.closeTarget', { targetId: id }); }
+  async closeTab(id) { const r = await this.send('Target.closeTarget', { targetId: id }); await this.bridge.work.remove(this, id); return r; }
   async activateTab(id) { this.active = id; await this.send('Target.activateTarget', { targetId: id }).catch(() => {}); }
   async fetch() { return null; }
   async detach(tabId) {
@@ -160,6 +182,7 @@ export class Bridge extends EventEmitter {
   constructor(cfg) {
     super(); this.cfg = cfg; this.seq = 0; this.n = 0; this.browsers = new Map(); this.sessions = new Map();
     this.setMaxListeners(0);
+    this.work = new Workspace(this);   // the tabs pilot opened itself
     this.on('event', (browser, tabId, method, params, child) => {
       const s = this.sessions.get(browser.id + ':' + tabId);
       if (s) s._dispatch(method, params, child);
@@ -229,6 +252,33 @@ export class Session {
     this.bridge = bridge; this.browser = browser; this.tabId = tabId; this.key = browser.id + ':' + tabId;
     this.handlers = new Map(); this.enabled = new Set(); this.ctx = null; this.lastUsed = Date.now(); this.holds = 0;
     this.sticky = false; this.closed = false; this.closeReason = ''; this.console = []; this.refHints = {}; this.state = {};
+    this.acting = 0; this.lastAct = 0;                       // a pilot command is working on this tab / when the last one finished
+    this.dialogs = []; this.dialogOpen = null; this.dialogNext = null;
+    this.on('Page.javascriptDialogOpening', (p) => this._dialog(p));
+    this.on('Page.windowOpen', (p) => this.bridge.work.expect(this, p));   // this page is opening a tab or a window
+    this.on('Page.javascriptDialogClosed', () => { if (this.dialogOpen) { this.dialogOpen.open = false; this.dialogOpen.by = 'someone at the browser'; this.dialogOpen = null; } });
+  }
+  /**
+   * alert / confirm / prompt / "leave this page?" stop a page dead until they are answered, and every command on the
+   * tab with it. One that a pilot command caused, or that comes up in a capture's own working tab, is answered at
+   * once: an alert is closed, leaving is allowed, and a question (confirm, prompt) gets the answer chosen with
+   * `pilot dialog`, else "cancel", the answer that changes nothing. One that came up while nobody was driving is the
+   * user's own and is left on screen for them.
+   */
+  _dialog(p) {
+    const d = { t: Date.now(), type: p.type, message: String(p.message || '').slice(0, 600), def: p.defaultPrompt || '', open: true };
+    this.dialogs.push(d); if (this.dialogs.length > 40) this.dialogs.shift();
+    const mine = this.acting > 0 || Date.now() - this.lastAct < 3000 || this.bridge.work.works.has(this.key);   // a capture's own working tab has no user in it
+    if (!mine && !this.dialogNext) { this.dialogOpen = d; return; }
+    this.answerDialog(d, this.dialogNext);
+  }
+  answerDialog(d, choice) {
+    if (choice && !choice.always) this.dialogNext = null;
+    d.accept = choice ? !!choice.accept : (d.type === 'alert' || d.type === 'beforeunload');
+    d.by = choice ? 'your choice' : 'default'; d.open = false;
+    if (d.accept && d.type === 'prompt') d.text = choice && choice.text != null ? String(choice.text) : d.def;
+    if (this.dialogOpen === d) this.dialogOpen = null;
+    return this.browser.cdp(this.tabId, 'Page.handleJavaScriptDialog', { accept: d.accept, ...(d.text != null ? { promptText: d.text } : {}) }).catch(() => {});
   }
   send(method, params = {}, opts = {}) {
     if (this.closed) return Promise.reject(new Error('tab session closed: ' + this.closeReason));

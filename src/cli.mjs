@@ -53,15 +53,27 @@ SIMULATE (screens that cannot be reached for real: after a payment or submit, be
   pilot sim variants SITE|KIT      each route's loading / empty / error state  ·  pilot explore KIT --writes
   pilot sim off [--keep]           back to the live app (storage restored, tab reloaded)
 
+TABS OF ITS OWN (open, drive and close as many as the work needs; the user's own tabs are left alone)
+  pilot open URL [URL...]          open each in a tab of pilot's own and attach to it; the first becomes the target.
+      --bg                         in the background, without taking the user's focus (works there as if visible)
+      --name checkout              a name to address it by   --window  in a new window   --keep-target   --no-group
+  pilot tabs [--mine]              every tab; pilot's own carry a handle (t1, t2, ...) and their name
+  pilot close [TAB...] | --all     close tabs pilot opened (--all: every one of them). A tab it did not open is the
+                                   user's and is only closed with --force.
+  pilot use TAB | focus [TAB]      make a tab the target / bring it to the front for the user
+  A tab opened by a click (target=_blank, window.open, a sign-in popup) becomes pilot's own and is reported.
+
 DRIVE
-  pilot tabs | use TAB | open URL [--bg] | goto URL | back | forward | reload | close [TAB]
+  pilot goto URL | back | forward | reload
   pilot snap [--viewport]          interactive elements + text with refs (e1, e2, ...)
   pilot click REF | hover REF | type REF TEXT [--enter] [--clear] | press KEY | select REF VALUE
+  pilot upload [REF] FILE...       put files into a file input   ·   pilot dialog [accept [TEXT] | dismiss]
   pilot scroll down|up|top|bottom|REF | wait MS|SELECTOR|text=...|idle
   pilot shot [--full] [--ref R] [-o FILE] | text | html [SELECTOR] | eval JS [--isolated]
   pilot console | net [--bodies] | cookies | guard on|off | detach | stop
 
-Target: the active tab of the browser you used last. Override with --tab ID|text and --browser NAME.
+Target: the tab pilot opened or pinned last, else the active tab of the browser you used last.
+Override with --tab t3|NAME|ID|text and --browser NAME, or set PILOT_TAB / PILOT_BROWSER for a whole shell.
 REF can be a snapshot ref (e12), a CSS selector, or text=Visible label.`;
 
 const argv = process.argv.slice(2);
@@ -113,7 +125,7 @@ async function ensureDaemon() {
 async function rpc(args) {
   await ensureDaemon();
   let final = null;
-  await request('/rpc', { method: 'POST', body: { argv: args, cwd: process.cwd() }, onLine: (m) => { if (m.log !== undefined) process.stderr.write(m.log + '\n'); else final = m; } });
+  await request('/rpc', { method: 'POST', body: { argv: args, cwd: process.cwd(), env: { tab: process.env.PILOT_TAB || undefined, browser: process.env.PILOT_BROWSER || undefined } }, onLine: (m) => { if (m.log !== undefined) process.stderr.write(m.log + '\n'); else final = m; } });
   if (!final) throw new Error('The daemon closed the connection before answering. See ' + LOG);
   if (!final.ok) { process.stderr.write('error: ' + final.error + '\n'); if (final.stack) process.stderr.write(final.stack + '\n'); process.exit(1); }
   if (final.out !== undefined && final.out !== null) process.stdout.write((typeof final.out === 'string' ? final.out : JSON.stringify(final.out, null, 2)) + '\n');

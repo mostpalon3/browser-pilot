@@ -89,6 +89,46 @@ on the bar is also safe; a tab under simulation is reloaded when you do.
 
 A few sites detect an attached debugger. Release the tab (`pilot detach`) and reload it.
 
+## Tabs of its own and dialogs
+
+### `… was not opened by pilot`
+
+`pilot close` only closes tabs pilot opened. The tab named is one of your own. If you do want it closed, repeat the
+command with `--force`. `pilot tabs` shows which tabs are pilot's (they carry a handle such as `t3`).
+
+### `pilot tabs --mine` is empty although its tabs are still open
+
+The list is kept for the browser session by the extension. It is forgotten when the browser quits or the extension
+is reloaded; the tabs that are still open then count as yours. Close them by hand, or by id with `--force`.
+
+### `A confirm dialog is open in this tab and holds the page still`
+
+A JavaScript dialog came up while no command was running, so it was left on screen. Answer it in the browser, or
+with `pilot dialog accept` or `pilot dialog dismiss`. Every other command on that tab waits for that.
+
+### An action reports `→ Cancel, the default`
+
+The page asked a question with `confirm` or `prompt` and pilot answered Cancel. To answer yes, run
+`pilot dialog accept` (for a prompt, `pilot dialog accept "text"`) and repeat the action. The choice holds for one
+dialog; `--always` keeps it until `pilot dialog default`.
+
+### A click opened a tab but the output did not mention it
+
+- `pilot open` printed a note about an older extension build: reload the extension. Builds before 0.3.0 cannot hand
+  a new tab to pilot.
+- Otherwise run `pilot tabs`. A tab is only picked up when the page that opened it was being driven by a pilot
+  command at that moment.
+
+### Commands go to the wrong tab when several are open
+
+The unnamed target is a single pin shared by everyone using the daemon. Pass `--tab` on each command, or set
+`PILOT_TAB` in the shell.
+
+### `pilot upload` says there is no file input
+
+Some pages only create their file input when the upload control is clicked. Click it first, then run
+`pilot upload "input[type=file]" FILE`. Pages that use the system file picker directly are not supported.
+
 ## Cloning and verifying
 
 ### Mirror fidelity is below about 97%

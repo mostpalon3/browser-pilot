@@ -3,17 +3,19 @@
 import http from 'node:http';
 import { Bridge, isInternalUrl } from './bridge.mjs';
 import { ensureConfig, buildId, readBody, safeJson, parseArgs, sleep } from './util.mjs';
+import { handleOf } from './tabs.mjs';
 
 const cfg = ensureConfig();
 const bridge = new Bridge(cfg);
 const BUILD = buildId();
-const state = { pinned: null, started: Date.now(), lastRpc: Date.now(), busy: 0, servers: new Map() };
+const state = { pinned: null, pinAsked: new Set(), started: Date.now(), lastRpc: Date.now(), busy: 0, servers: new Map() };
 const IDLE_EXIT_MS = (Number(process.env.BROWSER_PILOT_IDLE_MIN) || 120) * 60000;
 const STICKY_IDLE_MS = 10 * 60000;
 
 const BOOLS = ['reload', 'full', 'bg', 'main', 'json', 'clear', 'enter', 'all', 'hires', 'replay', 'live', 'probe-maps',
   'with-storage', 'force', 'viewport', 'bodies', 'active', 'quiet', 'deep', 'guard', 'keep', 'slow', 'mirror-only', 'lite', 'here', 'source-stack', 'find', 'isolated', 'double', 'values', 'stop', 'responsive', 'states', 'static', 'dry-run',
-  'echo', 'fail', 'trace', 'once', 'hold', 'send-to-server', 'current', 'writes', 'strict'];
+  'echo', 'fail', 'trace', 'once', 'hold', 'send-to-server', 'current', 'writes', 'strict',
+  'mine', 'window', 'keep-target', 'always'];
 const MULTI = ['set', 'del', 'from'];
 
 const NO_BROWSER = `No browser is connected to Browser Pilot.
@@ -38,7 +40,19 @@ async function reviveTab(browser, tab) {
   throw new Error(`The tab "${tab.title || tab.url}" was unloaded by the browser to save memory and did not come back within 20s. Click it once, then try again.`);
 }
 
-async function resolveTarget(flags = {}, { wait = 9000 } = {}) {
+/** A daemon that has just started asks each browser once which tab was pinned: the target must not move because the daemon restarted. */
+async function recallPin(browsers) {
+  for (const b of browsers) {
+    if (state.pinned) return;
+    if (state.pinAsked.has(b.id)) continue;
+    state.pinAsked.add(b.id);
+    const id = await bridge.work.pinned(b);
+    if (id != null) state.pinned = { browserId: b.id, tabId: id };
+  }
+}
+
+/** passive: only say which tab is meant (to close, pin or show it); do not attach to it. cmd: the command asking. */
+async function resolveTarget(flags = {}, { wait = 9000, passive = false, cmd = '' } = {}) {
   if (!(await bridge.waitForBrowser(wait))) throw new Error(NO_BROWSER);
   let browsers = bridge.list();
   if (flags.browser) {
@@ -48,10 +62,14 @@ async function resolveTarget(flags = {}, { wait = 9000 } = {}) {
   }
   browsers.sort((a, b) => b.lastFocus - a.lastFocus);
   const make = async (browser, tab) => {
+    if (passive) return { browser, tab, session: bridge.sessions.get(browser.id + ':' + tab.id) || null };
     if (isInternalUrl(tab.url)) throw new Error(`"${tab.url || 'this tab'}" is an internal browser page and cannot be driven. Switch to a normal web page (or pass --tab).`);
     if (tab.discarded && browser.kind === 'extension') tab = await reviveTab(browser, tab);
     const session = bridge.session(browser, tab.id);
     if (session.state.sim) session.state.sim.touched = Date.now();
+    await session.enable('Page').catch(() => {});     // so a JavaScript dialog is seen and answered instead of freezing the command
+    const d = session.dialogOpen;
+    if (d && cmd !== 'dialog') throw new Error(`A ${d.type} dialog is open in this tab and holds the page still: ${JSON.stringify(d.message.slice(0, 200))}\nIt came up while nobody was driving, so it was left for the user. Answer it first: pilot dialog accept${d.type === 'prompt' ? ' "TEXT"' : ''}   or   pilot dialog dismiss`);
     return { browser, tab, session };
   };
   if (flags.tab === '') throw new Error('--tab needs a value: a tab id from `pilot tabs`, or part of its title or URL.');
@@ -60,17 +78,21 @@ async function resolveTarget(flags = {}, { wait = 9000 } = {}) {
     for (const b of browsers) {
       if (bq && b.short !== bq) continue;
       const tabs = await b.tabs();
-      let t = tabs.find((x) => String(x.id).toLowerCase() === tq) || (tq.length >= 6 && tabs.find((x) => String(x.id).toLowerCase().startsWith(tq)));
+      let t = tabs.find((x) => String(x.id).toLowerCase() === tq);
+      if (!t) { const own = await bridge.work.find(b, tq).catch(() => null); if (own) t = tabs.find((x) => x.id === own.tabId); }   // t3, or the name it was opened with
+      if (!t && tq.length >= 6) t = tabs.find((x) => String(x.id).toLowerCase().startsWith(tq));
       if (!t) { const hit = tabs.filter((x) => (x.url + ' ' + x.title).toLowerCase().includes(tq)); t = hit.find((x) => x.active) || hit[0]; }
       if (t) return make(b, t);
     }
     throw new Error(`No tab matches "${want}". Run: pilot tabs`);
   }
+  await recallPin(browsers);
   if (state.pinned) {
     const b = bridge.browsers.get(state.pinned.browserId);
     const t = b && b.connected && (await b.tabs()).find((x) => x.id === state.pinned.tabId);
     if (t) return make(b, t);
     state.pinned = null;
+    if (b && b.connected) await bridge.work.pin(b, null);
   }
   for (const b of browsers) { const t = await b.activeTab(); if (t && !isInternalUrl(t.url)) return make(b, t); }
   throw new Error('No normal web page is open in the connected browser. Open the page you want and try again.');
@@ -80,12 +102,15 @@ commands.status = async (ctx) => {
   await bridge.waitForBrowser(ctx.flags.wait ? Number(ctx.flags.wait) : 3500);
   const lines = [`daemon   running on 127.0.0.1:${cfg.port} (pid ${process.pid}, up ${Math.round((Date.now() - state.started) / 1000)}s)`];
   const list = bridge.list().sort((a, b) => b.lastFocus - a.lastFocus);
+  await recallPin(list).catch(() => {});
   if (!list.length) lines.push('browsers none connected', '', NO_BROWSER);
   for (const b of list) {
     const tabs = await b.tabs().catch(() => []);
     const act = await b.activeTab().catch(() => null);
     lines.push(`browser  ${b.short}  ${b.name} ${b.info.version || ''}  (${tabs.length} tabs, via ${b.kind})`);
     if (act) lines.push(`  active ${act.id}  ${act.title.slice(0, 60)}  ${act.url.slice(0, 90)}`);
+    const own = await bridge.work.list(b).catch(() => []);
+    if (own.length) lines.push(`  own    ${own.length} tab${own.length === 1 ? '' : 's'} opened by pilot: ${own.map((e) => handleOf(e) + (e.name ? ' ' + e.name : '')).join(', ')}  (pilot tabs --mine · pilot close --all)`);
   }
   if (state.pinned) lines.push(`pinned   tab ${state.pinned.tabId} (pilot use active to unpin)`);
   const att = [...bridge.sessions.values()].map((s) => s.tabId);
@@ -116,16 +141,24 @@ const server = http.createServer(async (req, res) => {
       const emit = (o) => { try { res.write(JSON.stringify(o) + '\n'); } catch {} };
       if (!fn) { emit({ ok: false, error: `Unknown command "${name}". Run: pilot help` }); return res.end(); }
       const { _: args, flags } = parseArgs(rest, BOOLS, name === 'sim' ? MULTI : []);
+      // PILOT_TAB / PILOT_BROWSER in the caller's environment: its own default target, so several agents can each keep
+      // working in their own tab without passing --tab every time and without sharing one pinned tab.
+      const env = body.env || {};
+      if (flags.tab === undefined && env.tab) flags.tab = String(env.tab);
+      if (flags.browser === undefined && env.browser) flags.browser = String(env.browser);
+      // While a command works on a tab, what the page does (a dialog, a new tab) is the command's doing, not the user's.
+      const acting = new Set();
+      const track = async (p) => { const t = await p; if (t.session && !acting.has(t.session)) { acting.add(t.session); t.session.acting++; } return t; };
       const ctx = {
         name, args, flags, cwd: body.cwd || process.cwd(), bridge, state, cfg,
         log: (msg) => emit({ log: String(msg) }),
-        target: (opts) => resolveTarget(flags, opts),
-        targetFor: (f, opts) => resolveTarget(f, opts),
+        target: (opts) => track(resolveTarget(flags, { ...opts, cmd: name })),
+        targetFor: (f, opts) => track(resolveTarget(f, { ...opts, cmd: name })),
       };
       state.busy++; state.lastRpc = Date.now();
       try { emit({ ok: true, out: await fn(ctx) }); }
       catch (e) { emit({ ok: false, error: String((e && e.message) || e), stack: process.env.BROWSER_PILOT_DEBUG ? e.stack : undefined }); console.error(`[${name}]`, e.stack || e); }
-      finally { state.busy--; state.lastRpc = Date.now(); }
+      finally { state.busy--; state.lastRpc = Date.now(); for (const s of acting) { s.acting--; s.lastAct = Date.now(); } }
       return res.end();
     }
     end(404, { error: 'not found' });

@@ -163,6 +163,24 @@
     return { ...(pt || first), desc: describe(el), obscuredBy: pt ? null : top ? describe(top) : 'nothing', tag: el.localName, type: el.type || '' };
   };
 
+  /** The <input type=file> a target stands for: the input itself, one inside it, the one its label points at, one next to it; with no target, the page's only one. */
+  bp.fileInput = (target, hint) => {
+    const isFile = (e) => !!e && e.localName === 'input' && e.type === 'file';
+    let el = null;
+    if (target) {
+      const t = bp.resolve(target, hint), lab = t.closest ? t.closest('label') : null;
+      el = isFile(t) ? t : t.querySelector('input[type=file]') || (lab && (isFile(lab.control) ? lab.control : lab.querySelector('input[type=file]')));
+      for (let p = t.parentElement, i = 0; !el && p && i < 3; p = p.parentElement, i++) { const c = p.querySelectorAll('input[type=file]'); if (c.length === 1) el = c[0]; }
+      if (!el) throw new Error(`${describe(t)} is not a file input and none belongs to it. If the page only creates its input after a click, click the upload control first, then: pilot upload "input[type=file]" FILE`);
+    } else {
+      const all = doc.querySelectorAll('input[type=file]');
+      if (all.length !== 1) throw new Error(all.length ? `This page has ${all.length} file inputs: say which one (pilot upload REF FILE).` : 'This page has no file input. If it only creates one after a click, click the upload control first.');
+      el = all[0];
+    }
+    bp._file = el;
+    return { desc: describe(el), multiple: !!el.multiple, accept: el.accept || '' };
+  };
+
   bp.focus = (target, hint, clear) => {
     const el = bp.resolve(target, hint);
     el.focus();

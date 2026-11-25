@@ -108,6 +108,15 @@ pilot shot --full -o page.png
 pilot text                      # also: html, eval, console, net, cookies, wait, scroll, press, select
 ```
 
+It does not have to be the tab you are looking at. Pilot opens tabs of its own, works in them in the background,
+and closes them again:
+
+```bash
+pilot open https://example.com/pricing --bg --name pricing    # a tab of its own; your focus stays where it is
+pilot text --tab pricing
+pilot close --all                                             # closes what it opened, never your tabs
+```
+
 This is real input in your real session. Use `pilot guard on` when you only want to look around: reads pass, and
 anything that would change data gets a harmless local answer and is logged.
 
