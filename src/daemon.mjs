@@ -13,7 +13,9 @@ const STICKY_IDLE_MS = 10 * 60000;
 
 const BOOLS = ['reload', 'full', 'bg', 'main', 'json', 'clear', 'enter', 'all', 'hires', 'replay', 'live', 'probe-maps',
   'with-storage', 'force', 'viewport', 'bodies', 'active', 'quiet', 'deep', 'guard', 'keep', 'slow', 'mirror-only', 'lite', 'here', 'source-stack', 'find', 'isolated', 'double', 'values', 'stop', 'responsive', 'states', 'static', 'dry-run',
-  'echo', 'fail', 'trace', 'once', 'hold', 'send-to-server', 'current', 'writes', 'strict'];
+  'echo', 'fail', 'trace', 'once', 'hold', 'send-to-server', 'current', 'writes', 'strict', 'retry', 'gone', 'open-routes', 'live-timers', 'no-forms', 'no-carousels', 'right', 'always', 'mobile', 'nested'];
+// Commands that run for minutes: their start, progress and end go to the daemon log, so a run can be read afterwards.
+const LONG = new Set(['site', 'crawl', 'clone', 'scaffold', 'explore', 'verify', 'contract', 'record']);
 const MULTI = ['set', 'del', 'from'];
 
 const NO_BROWSER = `No browser is connected to Browser Pilot.
@@ -61,7 +63,8 @@ async function resolveTarget(flags = {}, { wait = 9000 } = {}) {
       if (bq && b.short !== bq) continue;
       const tabs = await b.tabs();
       let t = tabs.find((x) => String(x.id).toLowerCase() === tq) || (tq.length >= 6 && tabs.find((x) => String(x.id).toLowerCase().startsWith(tq)));
-      if (!t) { const hit = tabs.filter((x) => (x.url + ' ' + x.title).toLowerCase().includes(tq)); t = hit.find((x) => x.active) || hit[0]; }
+      // a number is a tab id, never a piece of a title or address: a mistyped id must not land on some other tab
+      if (!t && !/^\d+$/.test(tq)) { const hit = tabs.filter((x) => (x.url + ' ' + x.title).toLowerCase().includes(tq)); t = hit.find((x) => x.active) || hit[0]; }
       if (t) return make(b, t);
     }
     throw new Error(`No tab matches "${want}". Run: pilot tabs`);
@@ -116,16 +119,29 @@ const server = http.createServer(async (req, res) => {
       const emit = (o) => { try { res.write(JSON.stringify(o) + '\n'); } catch {} };
       if (!fn) { emit({ ok: false, error: `Unknown command "${name}". Run: pilot help` }); return res.end(); }
       const { _: args, flags } = parseArgs(rest, BOOLS, name === 'sim' ? MULTI : []);
+      // If the caller goes away (killed, timed out, its pipe closed) the work stops at its next safe point instead of
+      // carrying on unseen in the user's browser.
+      const ac = new AbortController(), t0 = Date.now(), long = LONG.has(name) || (name === 'sim' && args[0] === 'variants');
+      const label = [name, /^[a-z][a-z-]*$/.test(args[0] || '') ? args[0] : '', ...Object.keys(flags).map((k) => '--' + k)].filter(Boolean).join(' ');
+      let finished = false;
+      res.on('close', () => { if (!finished) { ac.abort(); console.error(`[${name}] the caller disconnected: cancelling`); } });
+      if (long) console.error(`[${name}] start: ${label}`);
       const ctx = {
-        name, args, flags, cwd: body.cwd || process.cwd(), bridge, state, cfg,
-        log: (msg) => emit({ log: String(msg) }),
+        name, args, flags, cwd: body.cwd || process.cwd(), bridge, state, cfg, signal: ac.signal,
+        cancelled: () => ac.signal.aborted,
+        log: (msg) => { emit({ log: String(msg) }); if (long) console.error(`[${name}] ${String(msg).split('\n')[0].slice(0, 300)}`); },
         target: (opts) => resolveTarget(flags, opts),
         targetFor: (f, opts) => resolveTarget(f, opts),
       };
       state.busy++; state.lastRpc = Date.now();
-      try { emit({ ok: true, out: await fn(ctx) }); }
-      catch (e) { emit({ ok: false, error: String((e && e.message) || e), stack: process.env.BROWSER_PILOT_DEBUG ? e.stack : undefined }); console.error(`[${name}]`, e.stack || e); }
-      finally { state.busy--; state.lastRpc = Date.now(); }
+      const took = () => Math.round((Date.now() - t0) / 1000) + 's';
+      try { emit({ ok: true, out: await fn(ctx) }); if (long || Date.now() - t0 > 5000) console.error(`[${name}] ${ac.signal.aborted ? 'cancelled' : 'done'} in ${took()}: ${label}`); }
+      catch (e) {
+        emit({ ok: false, error: String((e && e.message) || e), stack: process.env.BROWSER_PILOT_DEBUG ? e.stack : undefined });
+        if (ac.signal.aborted) console.error(`[${name}] cancelled after ${took()}: ${String((e && e.message) || e).split('\n')[0]}`);
+        else console.error(`[${name}] failed after ${took()}:`, e.stack || e);
+      }
+      finally { finished = true; state.busy--; state.lastRpc = Date.now(); }
       return res.end();
     }
     end(404, { error: 'not found' });

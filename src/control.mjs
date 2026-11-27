@@ -72,6 +72,7 @@ export async function navigate(s, url, { max = 30000 } = {}) {
  * full=true captures the whole document in tiles and stitches them.
  */
 export async function screenshot(s, { full = false, clip = null, hires = false, maxH = 24000, decoded = false } = {}) {
+  if (s.pointerShown) { await s.call('cursorHide').catch(() => {}); s.pointerShown = false; }   // the pointer is ours, not the page's
   const info = await s.call('info');
   const scale = hires ? 1 : 1 / (info.dpr || 1);
   const grab = async (c) => {
@@ -125,10 +126,10 @@ export async function pressKey(s, combo) {
   await s.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
 }
 
-export async function clickAt(s, x, y, { count = 1 } = {}) {
+export async function clickAt(s, x, y, { count = 1, button = 'left' } = {}) {
   await s.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-  await s.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: count });
-  await s.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: count });
+  await s.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, buttons: button === 'right' ? 2 : 1, clickCount: count });
+  await s.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: count });
 }
 
 /** After an action: let the DOM calm down, and say whether we ended up somewhere else. */
@@ -137,10 +138,82 @@ export async function afterAction(s, before) {
   await settle(s, { quiet: 350, max: 5000, dom: true });
   const now = await s.call('info').catch(() => null);
   const sim = s.state.sim ? await s.state.sim.brief().catch(() => '') : '';
-  return (now && before && now.url !== before.url ? `\nnow at ${now.url}` : '') + sim;
+  const org = (u) => { try { return new URL(u).origin; } catch { return ''; } };
+  const moved = now && before && now.url !== before.url, away = moved && org(now.url) !== org(before.url);
+  return (away ? `\nWARNING: this tab LEFT ${org(before.url)} and is now on another site: ${now.url}\n         Every later command acts there. \`pilot back\` returns.` : moved ? `\nnow at ${now.url}` : '') + s.dialogNote() + sim;
 }
 
 const hintFor = (s, t) => s.refHints[t];
+/**
+ * A point to act on, waiting for the target to exist and have a size (a menu that is still opening, a page that is
+ * still rendering). `--timeout MS` (default 5000); a ref that went stale is not waited for.
+ */
+export async function pointWait(s, target, hint, ms = 5000) {
+  const t0 = Date.now();
+  for (;;) {
+    try { return await s.call('point', target, hint); }
+    catch (e) {
+      if (Date.now() - t0 >= ms || !/No element matches|has no size|not visible/i.test(String(e.message))) throw e;
+      await sleep(150);
+    }
+  }
+}
+/**
+ * Show the on-page pointer moving to where an action is about to land (see __bp.cursor), and give the eye a moment to
+ * follow it. Off with `pilot pointer off`, or BROWSER_PILOT_POINTER=0.
+ */
+export const pointerOn = (ctx) => (ctx.state.pointer ?? process.env.BROWSER_PILOT_POINTER !== '0') && !ctx.flags['no-pointer'];
+async function showPointer(ctx, s, x, y, kind = 'move') {
+  if (!pointerOn(ctx)) return;
+  if (await s.call('cursor', x, y, kind).catch(() => false)) { s.pointerShown = true; await sleep(240); }
+}
+
+/**
+ * A point that an action can really land on. Beyond pointWait it holds until the target is enabled, has stopped
+ * moving (same box twice in a row: an opening menu, a sliding panel) and is not covered by something else, so a
+ * click cannot land on whatever sits on top. `force` skips the covered and disabled checks.
+ */
+export async function actionPoint(s, target, hint, ms = 5000, { force = false } = {}) {
+  const t0 = Date.now();
+  let last = null, why = '';
+  for (;;) {
+    const left = Math.max(0, ms - (Date.now() - t0));
+    const p = await pointWait(s, target, hint, left);
+    const still = last && last.box.join() === p.box.join();
+    why = p.disabled && !force ? `${p.desc} is disabled` : p.obscuredBy && !force ? `${p.desc} is covered by ${p.obscuredBy}` : !still ? 'moving' : '';
+    if (!why) return p;
+    if (Date.now() - t0 >= ms) {
+      if (why === 'moving') return p;   // an element that never rests (an animation loop) is acted on where it is
+      throw new Error(`${why} (waited ${ms}ms). ${p.disabled ? 'Enable it first (fill the fields it depends on)' : 'Close what covers it, or scroll it clear'}, or pass --force to act anyway.`);
+    }
+    last = p; await sleep(still ? 150 : 60);
+  }
+}
+const alsoNote = (p, target) => (p.also ? `\nwarning: ${p.also.n} elements match ${target}; this acted on the first. Others: ${p.also.others.join(' · ')}. Choose with a ref, or "${target} >> nth=1".` : '');
+const waitMs = (ctx) => (ctx.flags.timeout && ctx.flags.timeout !== true ? Number(ctx.flags.timeout) : 5000);
+/** What an action changed on screen, in a line or two. Skipped while `pilot sim` keeps its own before/after. */
+const effectBegin = (s) => (s.state.sim ? null : s.call('diffBegin').catch(() => null));
+async function effectEnd(s, began) {
+  if (!began) return '';
+  const ch = await s.call('diffEnd', !s.stateMark && !s.state.flow).catch(() => null);
+  if (!ch || ch.navigated) return '';
+  const mv = (ch.moved || []).map((m) => `moved: ${m.tag}${m.kids > 1 ? ` (${m.kids} items)` : ''} by ${m.dx},${m.dy}`);
+  if (!ch.count && !ch.added.length && !ch.removed.length) return mv.length ? '\n' + mv.join('\n') : '\nnothing visible changed';
+  const L = [...mv];
+  if (ch.dialog) L.push(`dialog open: "${ch.dialog}"`);
+  for (const r of ch.roots) L.push(`appeared: ${r.tag}${r.role ? '[' + r.role + ']' : ''} ${r.box[2]}×${r.box[3]} at ${r.box[0]},${r.box[1]}${r.text ? ` · "${r.text}"` : ''}`);
+  if (!ch.roots.length && ch.added.length) L.push(`new text: ${ch.added.map((x) => `"${x.slice(0, 60)}"`).join(', ')}`);
+  if (ch.removed.length) L.push(`gone: ${ch.removed.map((x) => `"${x.slice(0, 40)}"`).join(', ')}`);
+  return '\n' + L.join('\n');
+}
+/** Remember what is about to be done to which control: `pilot state save` records it as the state's trigger. */
+async function noteAct(s, action, target, extra = {}) {
+  const info = await s.call('actInfo', target, hintFor(s, target)).catch(() => null);
+  if (!info) return;
+  const act = { action, ...info, ...extra, t: Date.now() };
+  s.lastAct = act;
+  if (s.stateMark) (s.actsSince = s.actsSince || []).push(act);
+}
 const simBrief = (s) => (s.state.sim ? s.state.sim.brief().catch(() => '') : '');
 const simMark = (s) => (s.state.sim ? s.call('ensureMark').catch(() => {}) : null);
 const need = (v, usage) => { if (v === undefined || v === true || v === '') throw new Error('Usage: pilot ' + usage); return v; };
@@ -223,28 +296,44 @@ export const commands = {
   async click(ctx) {
     const t = need(ctx.args[0], 'click REF');
     return withSession(ctx, async (s) => {
-      const before = await s.call('info'), p = await s.call('point', t, hintFor(s, t));
-      await simMark(s);
-      await clickAt(s, p.x, p.y, { count: ctx.flags.double ? 2 : 1 });
-      return `clicked ${p.desc}${p.obscuredBy ? `  (warning: covered by ${p.obscuredBy})` : ''}` + (await afterAction(s, before));
+      const before = await s.call('info'), p = await actionPoint(s, t, hintFor(s, t), waitMs(ctx), { force: !!ctx.flags.force });
+      await simMark(s); await noteAct(s, /^(input|textarea)$/.test(p.tag) && !/^(checkbox|radio|button|submit|file)$/.test(p.type) ? 'focus' : 'click', t);
+      await showPointer(ctx, s, p.x, p.y, 'click');
+      const eff = await effectBegin(s);
+      await clickAt(s, p.x, p.y, { count: ctx.flags.double ? 2 : 1, button: ctx.flags.right ? 'right' : 'left' });
+      const after = await afterAction(s, before);
+      return `clicked ${p.desc}${p.obscuredBy ? `  (forced: covered by ${p.obscuredBy})` : ''}` + alsoNote(p, t) + after + (await effectEnd(s, eff));
     }, ACT);
   },
   async hover(ctx) {
     const t = need(ctx.args[0], 'hover REF');
-    return withSession(ctx, async (s) => { const p = await s.call('point', t, hintFor(s, t)); await s.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y }); await sleep(250); return 'hovering ' + p.desc; }, ACT);
+    return withSession(ctx, async (s) => {
+      const p = await pointWait(s, t, hintFor(s, t), waitMs(ctx));
+      await noteAct(s, 'hover', t);
+      await showPointer(ctx, s, p.x, p.y);
+      const eff = await effectBegin(s);
+      await s.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y });
+      await sleep(300); await settle(s, { quiet: 300, max: 2500, dom: true });
+      return 'hovering ' + p.desc + alsoNote(p, t) + s.dialogNote() + (await effectEnd(s, eff));
+    }, ACT);
   },
   async type(ctx) {
-    const t = need(ctx.args[0], 'type REF TEXT [--enter] [--clear]'), text = String(need(ctx.args[1], 'type REF TEXT'));
+    const t = need(ctx.args[0], 'type REF TEXT [--enter] [--clear]');
+    if (ctx.args[1] === undefined && !ctx.flags.clear) need(undefined, 'type REF TEXT [--enter] [--clear]   (an empty TEXT with --clear empties the field)');
+    const text = String(ctx.args[1] ?? '');
     return withSession(ctx, async (s) => {
-      const before = await s.call('info'), p = await s.call('point', t, hintFor(s, t));
-      await simMark(s);
+      const before = await s.call('info'), p = await actionPoint(s, t, hintFor(s, t), waitMs(ctx), { force: !!ctx.flags.force });
+      await simMark(s); await noteAct(s, text ? 'type' : 'focus', t, text ? { text: text.slice(0, 60) } : {});
+      await showPointer(ctx, s, p.x, p.y, 'click');
+      const eff = ctx.flags.enter ? null : await effectBegin(s);
       await clickAt(s, p.x, p.y);
       const f = await s.call('focus', t, hintFor(s, t), !!ctx.flags.clear);
       if (ctx.flags.clear && f.hasText) await pressKey(s, 'Backspace');
       if (ctx.flags.slow) for (const ch of text) { await s.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, text: ch }); await s.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch }); await sleep(25); }
-      else await s.send('Input.insertText', { text });
+      else if (text) await s.send('Input.insertText', { text });
       if (ctx.flags.enter) await pressKey(s, 'Enter');
-      return `typed into ${f.desc}` + (ctx.flags.enter ? await afterAction(s, before) : '');
+      const v = ctx.flags.enter ? null : await s.call('valueOf', t, hintFor(s, t)).catch(() => null);
+      return `${text ? 'typed into' : 'cleared'} ${f.desc}` + (v ? `  (now "${String(v.value).slice(0, 80)}"${v.valid === false ? `, invalid: ${v.message}` : ''})` : '') + alsoNote(p, t) + (ctx.flags.enter ? await afterAction(s, before) : s.dialogNote() + (await (async () => { await sleep(250); await settle(s, { quiet: 300, max: 2500, dom: true }); const e = await effectEnd(s, eff); return /nothing visible changed/.test(e) ? '' : e; })()));
     }, ACT);
   },
   async press(ctx) {
@@ -253,7 +342,143 @@ export const commands = {
   },
   async select(ctx) {
     const t = need(ctx.args[0], 'select REF VALUE'), v = String(need(ctx.args[1], 'select REF VALUE'));
-    return withSession(ctx, async (s) => 'selected ' + (await s.call('selectOption', t, hintFor(s, t), v)), ACT);
+    return withSession(ctx, async (s) => { const before = await s.call('info'); await simMark(s); const eff = await effectBegin(s); const r = await s.call('selectOption', t, hintFor(s, t), v); return 'selected ' + r + (await afterAction(s, before)) + (await effectEnd(s, eff)); }, ACT);
+  },
+  /** type with --clear: replace what the field holds. */
+  async fill(ctx) { ctx.flags.clear = true; return commands.type(ctx); },
+  async check(ctx) { return setChecked(ctx, true); },
+  async uncheck(ctx) { return setChecked(ctx, false); },
+  /** Give files to a file input, or to whatever opens the file chooser, without the chooser ever showing. */
+  async upload(ctx) {
+    const t = need(ctx.args[0], 'upload REF FILE [FILE...]'), files = ctx.args.slice(1).map((f) => path.resolve(ctx.cwd, String(f)));
+    if (!files.length) need(undefined, 'upload REF FILE [FILE...]');
+    for (const f of files) if (!fs.existsSync(f)) throw new Error('No such file: ' + f);
+    return withSession(ctx, async (s) => {
+      const before = await s.call('info'), found = await s.call('fileInput', t, hintFor(s, t));
+      await simMark(s);
+      const eff = await effectBegin(s);
+      if (found.found) {
+        if (files.length > 1 && !found.multiple) throw new Error(`${found.desc} takes one file (it has no "multiple" attribute); ${files.length} were given.`);
+        await s.enable('DOM');
+        const { root } = await s.send('DOM.getDocument', { depth: 0, pierce: true });
+        const { nodeId } = await s.send('DOM.querySelector', { nodeId: root.nodeId, selector: '[data-bp-file]' });
+        if (!nodeId) throw new Error(`${found.desc} could not be reached (inside a closed shadow root or a frame).`);
+        await s.send('DOM.setFileInputFiles', { files, nodeId });
+      } else {
+        // no <input type=file> in sight: the control makes one, or clicks a hidden one, when used. Catch the chooser.
+        await s.send('Page.setInterceptFileChooserDialog', { enabled: true });
+        try {
+          const opened = s.waitEvent('Page.fileChooserOpened', () => true, waitMs(ctx));
+          const p = await actionPoint(s, t, hintFor(s, t), waitMs(ctx), { force: !!ctx.flags.force });
+          await clickAt(s, p.x, p.y);
+          const ev = await opened.catch(() => null);
+          if (!ev) throw new Error(`${found.desc} did not open a file chooser. Point at the file input itself (pilot html, or eval document.querySelectorAll('input[type=file]')).`);
+          if (ev.mode === 'selectSingle' && files.length > 1) throw new Error(`This chooser takes one file; ${files.length} were given.`);
+          await s.send('DOM.setFileInputFiles', { files, backendNodeId: ev.backendNodeId });
+        } finally { await s.send('Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {}); }
+      }
+      const done = await s.call('fileDone').catch(() => null);
+      return `uploaded ${files.map((f) => path.basename(f)).join(', ')} to ${found.desc}${done ? `  (the input now holds ${done.n} file${done.n === 1 ? '' : 's'})` : ''}` + (await afterAction(s, before)) + (await effectEnd(s, eff));
+    }, ACT);
+  },
+  /** Press on one element, move to another (or by an offset), release. Works for sliders, sortable lists and HTML5 drag and drop. */
+  async drag(ctx) {
+    const from = need(ctx.args[0], 'drag REF TO_REF   |   drag REF --by DX,DY'), to = ctx.args[1];
+    const by = ctx.flags.by && ctx.flags.by !== true ? String(ctx.flags.by).split(',').map(Number) : null;
+    if (!to && !(by && by.length === 2 && by.every(Number.isFinite))) need(undefined, 'drag REF TO_REF   |   drag REF --by DX,DY');
+    return withSession(ctx, async (s) => {
+      const before = await s.call('info'), a = await actionPoint(s, from, hintFor(s, from), waitMs(ctx), { force: !!ctx.flags.force });
+      await simMark(s);
+      const eff = await effectBegin(s);
+      await showPointer(ctx, s, a.x, a.y, 'down');
+      const mouse = (type, x, y, extra = {}) => s.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, ...extra });
+      await s.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: a.x, y: a.y });
+      await s.send('Input.setInterceptDrags', { enabled: true }).catch(() => {});
+      let data = null;
+      const off = s.on('Input.dragIntercepted', (p) => { data = p.data; });
+      try {
+        await mouse('mousePressed', a.x, a.y, { clickCount: 1 });
+        // the destination is measured with the button already down: a list that reflows on pick-up is read as it is then
+        let b = by ? { x: a.x + by[0], y: a.y + by[1], desc: `${by[0]},${by[1]} away` } : null;
+        await mouse('mouseMoved', a.x + 4, a.y + 4); await sleep(60);
+        if (!b) { const q = await s.call('point', to, hintFor(s, to)); b = { x: q.x, y: q.y, desc: q.desc }; }
+        const steps = 12;
+        if (pointerOn(ctx)) await s.call('cursor', b.x, b.y, 'move').catch(() => {});
+        for (let i = 1; i <= steps; i++) { const x = a.x + ((b.x - a.x) * i) / steps, y = a.y + ((b.y - a.y) * i) / steps; if (data) await s.send('Input.dispatchDragEvent', { type: i === 1 ? 'dragEnter' : 'dragOver', x, y, data }); else await mouse('mouseMoved', x, y); await sleep(16); }
+        if (data) { await s.send('Input.dispatchDragEvent', { type: 'dragOver', x: b.x, y: b.y, data }); await s.send('Input.dispatchDragEvent', { type: 'drop', x: b.x, y: b.y, data }); }
+        await mouse('mouseReleased', b.x, b.y, { clickCount: 1 });
+        return `dragged ${a.desc} to ${b.desc}${data ? '  (HTML5 drag and drop)' : ''}` + (await afterAction(s, before)) + (await effectEnd(s, eff));
+      } finally { off(); await s.send('Input.setInterceptDrags', { enabled: false }).catch(() => {}); }
+    }, ACT);
+  },
+  /**
+   * Save a UI state reached by hand as a state of a kit, with the action that opened it, so the scaffold can mount and
+   * wire it like one `pilot explore` found:   pilot click e12 → pilot state save KIT NAME
+   * For a state several actions deep:         pilot state mark → click … → click … → pilot state save KIT NAME
+   */
+  async state(ctx) {
+    const a = ctx.args[0];
+    return withSession(ctx, async (s) => {
+      if (a === 'mark') { await s.call('markVisible'); s.stateMark = true; s.actsSince = []; return 'marked: what the next actions reveal is saved by `pilot state save KIT NAME`'; }
+      if (a !== 'save' || !ctx.args[1]) throw new Error('Usage: pilot state save KIT [NAME]   (after the click, hover or typing that opened it)   |   pilot state mark   (before a sequence of actions)');
+      const { saveState, writeStates } = await import('./flow.mjs');
+      const kitDir = path.resolve(ctx.cwd, ctx.args[1]);
+      if (!fs.existsSync(path.join(kitDir, 'kit.json'))) throw new Error(`Not a clone kit (no kit.json): ${kitDir}`);
+      const acts = s.stateMark ? s.actsSince || [] : s.lastAct ? [s.lastAct] : [], last = acts[acts.length - 1];
+      if (!last) throw new Error('No action has been taken in this tab yet. Open the state first (pilot click / hover / type), then save it.');
+      await settle(s, { quiet: 350, max: 4000, dom: true });
+      const ch = await s.call('changes', { text: true }), info = await s.call('info');
+      if (ch.fresh || ch.navigated) return `This is another page (${ch.url}), not a state of the one before it. Capture it on its own: pilot clone   (or: pilot site add SITE --current)`;
+      if (!ch.count && !ch.added.length) return `Nothing visible has changed since ${s.stateMark ? 'the mark' : `before the last action (${last.action} ${last.role} "${last.name}")`}. If it was a carousel that moved, \`pilot explore KIT\` records carousels.`;
+      const dir = path.join(kitDir, 'states'), notes = [];
+      let name = String(ctx.args[2] || `${last.role} ${last.name}`).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'state';
+      const files = await saveState(s, { dir, name, ch, kitDir, info, notes });
+      const { t: _t, ...trig } = last;
+      writeStates(dir, { url: info.url, origin: 'explore', replace: false, notes, states: [{ name, trigger: { ...trig, via: acts.length > 1 ? acts.slice(0, -1).map(({ t, at, box, ...x }) => x) : undefined }, dialog: ch.dialog, appeared: ch.roots.map(({ i, ...r }) => r), gone: ch.gone && ch.gone.length ? ch.gone : undefined, added: ch.added, removed: ch.removed, files }] });
+      s.stateMark = false; s.actsSince = [];
+      await s.call('markVisible');
+      const wire = last.action === 'type' ? 'It appears after typing: the scaffold writes it as a component but cannot fill it without the data (see api/).' : acts.length > 1 ? 'It is several actions deep: the scaffold writes it as a component; mount it inside the state that leads to it.' : last.at && last.at.known ? 'The scaffold mounts it where it opened and wires it to its control.' : 'Its control is not part of the captured page (it sits inside another state): the scaffold writes it as a component, not mounted.';
+      return [`state    ${path.join(dir, name)}`, `trigger  ${acts.map((x) => `${x.action} ${x.role} "${x.name}"${x.text ? ` ("${x.text}")` : ''}`).join(' → ')}`, `shows    ${ch.roots[0] ? `${ch.roots[0].tag} ${ch.roots[0].box[2]}×${ch.roots[0].box[3]}` : ''}${ch.added.length ? ` · new text: ${ch.added.slice(0, 4).map((x) => `"${x.slice(0, 40)}"`).join(', ')}` : ''}`, `wiring   ${wire}`, `next     pilot scaffold ${ctx.args[1]}`].join('\n');
+    }, ACT);
+  },
+  /** How the tab answers confirm() and prompt() dialogs. alert() is always closed; "leave this page?" always leaves. */
+  async dialog(ctx) {
+    const a = ctx.args[0] || 'status';
+    return withSession(ctx, async (s) => {
+      if (a === 'accept') { s.dialogPolicy = { accept: true, text: ctx.args[1] !== undefined ? String(ctx.args[1]) : undefined, once: !ctx.flags.always }; return `the next confirm/prompt in this tab is accepted${ctx.args[1] !== undefined ? ` with "${ctx.args[1]}"` : ''}${ctx.flags.always ? ' (and every one after it)' : ', later ones are dismissed again'}`; }
+      if (a === 'dismiss') { s.dialogPolicy = null; return 'confirm/prompt dialogs in this tab are dismissed (the default)'; }
+      if (a !== 'status' && a !== 'log') throw new Error('Usage: pilot dialog [accept [TEXT] [--always] | dismiss | log]');
+      s.dialogSeen = s.dialogs.length;
+      return `confirm/prompt: ${s.dialogPolicy ? 'accept' + (s.dialogPolicy.once ? ' the next one' : ' all') : 'dismiss'}\n` + (s.dialogs.slice(-20).map((d) => `${new Date(d.t).toISOString().slice(11, 19)} ${d.type.padEnd(12)} ${d.accepted ? 'accepted ' : 'dismissed'} "${d.message}"`).join('\n') || '(no dialog has opened in this tab)');
+    });
+  },
+  /** Tab groups: tabs opened by pilot go into a "Pilot" group by themselves; this adds (or removes) any other tab. */
+  async group(ctx) {
+    const off = ctx.args[0] === 'off' || ctx.args[0] === 'remove';
+    const t = ctx.args[0] && !off ? await ctx.targetFor({ ...ctx.flags, tab: ctx.args[0] }) : await ctx.target();
+    if (!t.browser.group) return 'Tab groups need the extension (this browser is connected another way).';
+    const r = await t.browser.group(t.tab.id, off ? { ungroup: true } : {});
+    if (!r || !r.ok) return `Could not ${off ? 'ungroup' : 'group'} the tab: ${/unknown|not allowed|type/i.test((r && r.why) || '') ? 'the extension loaded in the browser is older than this version. Reload it once (extensions page → Browser Pilot → reload).' : (r && r.why) || 'no answer'}`;
+    return off ? `tab ${t.tab.id} taken out of its group` : `tab ${t.tab.id} is in the "Pilot" tab group${r.created ? ' (created)' : ''}`;
+  },
+  /** The on-page pointer that shows where actions land: `pilot pointer on|off`. */
+  async pointer(ctx) {
+    const a = ctx.args[0];
+    if (a === 'on' || a === 'off') { ctx.state.pointer = a === 'on'; return `pointer ${a}: actions ${a === 'on' ? 'show' : 'no longer show'} where they land on the page`; }
+    return `pointer is ${pointerOn(ctx) ? 'on' : 'off'}   (pilot pointer on|off; it is drawn in the page, never clicked through, and left out of every capture and screenshot)`;
+  },
+  /** Lay the page out at another size without touching the window: `pilot resize 390 844`, `pilot resize reset`. */
+  async resize(ctx) {
+    const a = ctx.args[0];
+    return withSession(ctx, async (s) => {
+      if (a === 'reset' || a === 'off') { await s.send('Emulation.clearDeviceMetricsOverride'); s.state.size = null; await sleep(200); const i = await s.call('info'); return `back to the window's own size: ${i.vw}×${i.vh}`; }
+      const w = Number(need(a, 'resize WIDTH [HEIGHT] [--mobile]   |   resize reset')), i0 = await s.call('info'), h = Number(ctx.args[1]) || i0.vh;
+      if (!(w >= 200 && w <= 8000 && h >= 200 && h <= 8000)) throw new Error('resize takes a width and height between 200 and 8000');
+      await s.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 0, mobile: !!ctx.flags.mobile });
+      s.state.size = { w, h }; await sleep(250); await settle(s, { quiet: 300, max: 4000, dom: true });
+      const i = await s.call('info');
+      return `page laid out at ${i.vw}×${i.vh}${ctx.flags.mobile ? ' (mobile)' : ''}. It stays so until \`pilot resize reset\` or \`pilot detach\`.`;
+    }, ACT);
   },
   async scroll(ctx) {
     const a = ctx.args[0] || 'down';
@@ -272,6 +497,27 @@ export const commands = {
       const t0 = Date.now();
       while (Date.now() - t0 < max) { if (await s.call('check', a).catch(() => false)) return `found ${a} after ${Date.now() - t0}ms`; await sleep(150); }
       throw new Error(`"${a}" did not appear within ${max}ms`);
+    }, ACT);
+  },
+
+  /** An assertion: the target is (or, with --gone, is not) on screen within the timeout. Fails the command otherwise. */
+  async expect(ctx) {
+    const a = String(need(ctx.args[0], 'expect SELECTOR|text=… [--gone] [--text "…"] [--timeout MS]')), max = waitMs(ctx), gone = !!ctx.flags.gone;
+    const inside = ctx.flags.text && ctx.flags.text !== true ? String(ctx.flags.text).toLowerCase() : null;
+    return withSession(ctx, async (s) => {
+      const t0 = Date.now();
+      let last = '';
+      for (;;) {
+        const there = await s.call('check', a).catch(() => false);
+        if (gone ? !there : there) {
+          if (!inside || gone) return `ok: ${a} ${gone ? 'is not on screen' : 'is on screen'} (${Date.now() - t0}ms)`;
+          last = String(await s.call('text', a.startsWith('text=') ? null : a).catch(() => '')).toLowerCase();
+          if (last.includes(inside)) return `ok: ${a} contains "${ctx.flags.text}" (${Date.now() - t0}ms)`;
+        }
+        if (Date.now() - t0 >= max) break;
+        await sleep(150);
+      }
+      throw new Error(gone ? `expected ${a} to be gone, but it is still on screen after ${max}ms` : inside && last ? `expected ${a} to contain "${ctx.flags.text}"; it shows "${last.replace(/\s+/g, ' ').slice(0, 120)}"` : `expected ${a} on screen, but it did not appear within ${max}ms`);
     }, ACT);
   },
 
@@ -302,7 +548,8 @@ export const commands = {
       await s.enable('Runtime'); await s.enable('Log');
       if (ctx.flags.clear) s.console.length = 0;
       if (first) return 'console capture started for this tab (nothing before now is available). Run `pilot console` again after reproducing.';
-      return s.console.map((l) => `${new Date(l.t).toISOString().slice(11, 19)} ${l.level.padEnd(9)} ${l.text}`).join('\n') || '(no console messages since capture started)';
+      const cf = ctx.flags.filter && ctx.flags.filter !== true ? new RegExp(ctx.flags.filter, 'i') : null, lv = ctx.flags.level && ctx.flags.level !== true ? String(ctx.flags.level).toLowerCase() : null;
+      return s.console.filter((l) => (!cf || cf.test(l.text)) && (!lv || l.level.toLowerCase().startsWith(lv) || (lv === 'error' && l.level === 'exception'))).map((l) => `${new Date(l.t).toISOString().slice(11, 19)} ${l.level.padEnd(9)} ${l.text}`).join('\n') || '(no console messages since capture started)';
     });
   },
   async net(ctx) {
@@ -342,6 +589,23 @@ export const commands = {
     });
   },
 };
+
+async function setChecked(ctx, on) {
+  const t = need(ctx.args[0], (on ? 'check' : 'uncheck') + ' REF');
+  return withSession(ctx, async (s) => {
+    const before = await s.call('info'), p = await actionPoint(s, t, hintFor(s, t), waitMs(ctx), { force: !!ctx.flags.force });
+    if (p.checked === null) throw new Error(`${p.desc} is not a checkbox, radio or switch. Use pilot click.`);
+    if (p.checked === on) return `${p.desc} is already ${on ? 'checked' : 'unchecked'}`;
+    if (!on && p.type === 'radio') throw new Error(`${p.desc} is a radio button: it is unchecked by choosing another one of its group.`);
+    await simMark(s);
+    await showPointer(ctx, s, p.x, p.y, 'click');
+    const eff = await effectBegin(s);
+    await clickAt(s, p.x, p.y);
+    const after = await afterAction(s, before), now = await s.call('point', t, hintFor(s, t)).catch(() => null);
+    if (now && now.checked !== on) throw new Error(`Clicked ${p.desc}, but it is still ${on ? 'unchecked' : 'checked'} (the page refused the change, or the click landed elsewhere).`);
+    return `${on ? 'checked' : 'unchecked'} ${p.desc}` + alsoNote(p, t) + after + (await effectEnd(s, eff));
+  }, ACT);
+}
 
 async function history(ctx, delta) {
   return withSession(ctx, async (s) => {

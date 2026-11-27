@@ -8,6 +8,7 @@ import { keepAwake } from './control.mjs';
 import { writeApi, writeReplay } from './kitdocs.mjs';
 import { ROOT, ensureDir, sleep, slugify, safeJson, sha } from './util.mjs';
 import { captureIr } from './scaffold.mjs';
+import { accountValues } from './target.mjs';
 
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(2, 13);
 const pad = (n) => String(n).padStart(2, '0');
@@ -142,7 +143,11 @@ export async function saveState(s, { dir, name, ch, kitDir, info, notes = [] }) 
   const crop = await screenshot(s, { clip: ch.roots[0].box }).catch(() => null);
   if (crop) { fs.writeFileSync(path.join(sd, 'appeared.png'), crop.png); files.push('appeared.png'); }
   fs.writeFileSync(path.join(sd, 'outline.txt'), (await s.call('outline', 0, { max: 400 }).catch(() => '')) + '\n');
-  if (kitDir) { try { await captureIr(s, { dir: sd, assets: null, fullImage: null, info, component: true }); files.push('scaffold/ir.json'); } catch (e) { notes.push(`${name}: scaffold data not read (${String(e.message).split('\n')[0].slice(0, 80)})`); } }
+  // every piece that appeared (a dialog and its backdrop are two) is read for the scaffold: ir.json, ir-2.json, …
+  if (kitDir) for (let i = 0; i < ch.roots.length; i++) {
+    try { await captureIr(s, { dir: sd, assets: null, fullImage: null, info, component: true, sec: i }); files.push(`scaffold/${i ? `ir-${i + 1}` : 'ir'}.json`); }
+    catch (e) { notes.push(`${name}: scaffold data not read (${String(e.message).split('\n')[0].slice(0, 80)})`); break; }
+  }
   return files;
 }
 
@@ -159,13 +164,13 @@ export function writeStates(dir, { url, origin, states, notes = [], blocked = 0,
   fs.writeFileSync(file, JSON.stringify(data, null, 1));
   const by = (o) => all.filter((x) => (x.origin || 'explore') === o);
   const md = [`# UI states of ${pathOf(data.url)}`, '', `${all.length} states that the page does not show when it first loads.`,
-    by('explore').length ? `- ${by('explore').length} opened by clicking controls that only reveal UI (menus, tabs, accordions, dialogs).` : '',
+    by('explore').length ? `- ${by('explore').length} opened by clicking or hovering controls that only reveal UI (menus, dropdowns, tabs, accordions, dialogs). Each one has to open the same way in a rebuild: \`pilot verify KIT URL\` tries every trigger.` : '',
     by('sim').length ? `- ${by('sim').length} reached while requests were **simulated** (\`pilot sim\`): the screen after a submit, a payment, a delete. Nothing was sent; each lists the answers it rests on.` : '',
     by('variant').length ? `- ${by('variant').length} variants of the page's own data requests: still loading, empty, failed.` : '',
     data.blockedWrites ? `- A write guard was on: ${data.blockedWrites} request(s) that would have changed data were answered locally and never sent (see blocked-writes.json for their shapes).` : '', ''];
   for (const st of all) {
     const t = st.trigger || {};
-    md.push(`## ${st.name}`, t.sim || t.variant ? `- shown after: ${t.name}` : `- trigger: ${t.role} "${t.name}" (\`${t.selector}\`)${t.popup ? ` · opens a ${t.popup}` : ''}`,
+    md.push(`## ${st.name}`, t.sim || t.variant ? `- shown after: ${t.name}` : `- trigger: ${t.action === 'hover' ? 'hover over' : t.action === 'focus' ? 'focus' : t.action === 'type' ? `type "${t.text || ''}" into` : t.action === 'invalid' ? (t.when === 'empty' ? 'leave empty (and leave)' : `put a wrong value ("${t.sample}") into`) : 'click'} ${t.role} "${t.name}" (\`${t.selector}\`)${t.popup ? ` · opens a ${t.popup}` : ''}${t.via && t.via.length ? ` · after: ${t.via.map((v) => `${v.action} ${v.role} "${v.name}"`).join(' → ')}` : ''}`,
       t.selector && (t.sim || t.variant) ? `- control: ${t.role} \`${t.selector}\`` : '', st.url ? `- the address changes to ${pathOf(st.url)}` : '', st.dialog ? `- dialog: "${st.dialog}"` : '',
       ...(t.sim || []).map((e) => `- simulated: \`${e.request}\` ${e.action}${e.status ? ' → ' + e.status : ''} · ${e.source}${e.missing && e.missing.length ? ` · the page looked for ${e.missing.map((x) => '`' + x + '`').join(', ')} and did not find it` : ''}`),
       t.variant ? `- how: ${t.variant.how}` : '',
@@ -183,50 +188,218 @@ async function explore(ctx) {
   const kitDir = ctx.args[0] ? path.resolve(ctx.cwd, ctx.args[0]) : null;
   const dir = ensureDir(kitDir && fs.existsSync(path.join(kitDir, 'kit.json')) ? path.join(kitDir, 'states') : path.resolve(ctx.cwd, ctx.flags.out && ctx.flags.out !== true ? ctx.flags.out : path.join('clones', `${slugify(hostOf(startUrl), 40)}-states-${stamp()}`)));
   const sim = s.state.sim || null, writes = !!ctx.flags.writes;
+  // a control labelled with the signed-in person's own name (the account menu) is not named after them on disk
+  const mine = kitDir ? [...accountValues(kitDir).keys()].filter((v) => /[A-Za-z]{3}/.test(v)).map((v) => v.toLowerCase()) : [];
+  const label = (n) => (mine.some((v) => String(n).toLowerCase().includes(v)) ? 'account menu' : n);
   if (writes && !sim) throw new Error('`pilot explore --writes` clicks the buttons that submit, save, pay and delete. That is only safe while requests are simulated for this tab: run `pilot sim on` first.');
   s.holds++;
   // while `pilot sim` is on it already answers every write for this tab; a second guard would fight it
   const stop = await keepAwake(s), guard = ctx.flags['no-guard'] || sim ? null : await new Guard(s).start(), states = [], notes = [], names = new Set();
+  const extra = { carousels: [], forms: null };
+  // back to the page as it loads, and note its structure at once so later positions do not depend on what was opened since
+  const home = async () => { await navigate(s, startUrl); await s.call('irIndex').catch(() => {}); };
   try {
-    const toggles = await s.call('toggles', max * 3, { writes });
+    const toggles = (await s.call('toggles', max * 3, { writes })).filter((x) => !x.slider || writes);   // carousel arrows and dots: see the carousel pass below
     ctx.log(writes ? `${toggles.length} controls that submit, save or delete; requests are simulated, nothing is sent` : `${toggles.length} safe-looking controls found; ${sim ? 'requests are simulated (nothing can change server data)' : `write guard ${guard ? 'ON (nothing can change server data)' : 'OFF'}`}`);
     for (const tg of toggles) {
       if (states.length >= max) break;
       try {
-        await s.call('markVisible');
         const mark = sim ? sim.log.length : 0;
-        const p = await s.call('point', tg.ref, { sel: tg.sel, text: tg.name });
-        await clickAt(s, p.x, p.y);
-        await sleep(250); await settle(s, { quiet: 400, max: 4000, dom: true });
-        const ch = await s.call('changes');
+        // Bring the control into view and let the page finish what scrolling sets off (lazy pictures, sticky headers)
+        // BEFORE noting what is visible: otherwise all of that is taken for what the control revealed.
+        let p;
+        try { p = await s.call('point', tg.ref, { sel: tg.sel, text: tg.name }); }
+        catch (e) {
+          if (!/stale/i.test(String(e.message))) throw e;
+          // the page re-rendered (an autoplaying carousel does, every few seconds): find the control again by what it is
+          const again = (await s.call('toggles', max * 3, { writes })).find((x) => x.role === tg.role && x.name === tg.name);
+          if (!again) throw e;
+          Object.assign(tg, { ref: again.ref, sel: again.sel, box: again.box });
+          p = await s.call('point', tg.ref, { sel: tg.sel, text: tg.name });
+        }
+        await settle(s, { quiet: 300, max: 2500, dom: true });
+        await s.call('markVisible');
+        p = await s.call('point', tg.ref, { sel: tg.sel, text: tg.name });
+        const at = await s.call('whereOf', tg.ref, { sel: tg.sel, text: tg.name }).catch(() => null);   // where the control sits in the page's tree, for wiring the rebuild
+        // a menu that opens when the pointer is over it must be recorded as that, or its rebuild is wired to the wrong event
+        let action = 'click', ch = null;
+        if (tg.hover || tg.popup) {
+          await s.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y });
+          await sleep(350); await settle(s, { quiet: 300, max: 2500, dom: true });
+          const hv = await s.call('changes');
+          if (hv.count && !hv.navigated && !hv.fresh) { action = 'hover'; ch = hv; }
+        }
+        if (!ch) {
+          await clickAt(s, p.x, p.y);
+          await sleep(250); await settle(s, { quiet: 400, max: 4000, dom: true });
+          ch = await s.call('changes');
+          if (tg.focus) { action = 'focus'; if (!ch.count || ch.navigated || ch.fresh) { await s.call('blurNow').catch(() => {}); if (!ch.navigated && !ch.fresh) continue; } }
+        }
         if (sim) { await sleep(400); await sim._beat().catch(() => {}); sim.cursor = sim.log.length; }
         const held = sim ? sim.log.slice(mark).filter((e) => e.action !== 'refused by the server').map((e) => ({ n: e.n, request: `${e.method} ${e.path}`, action: e.action, status: e.status, source: e.source, grade: e.grade, missing: Object.entries(e.reads).filter(([, k]) => k === 'missing').map(([x]) => x).slice(0, 12) })) : [];
-        if (ch.fresh || (ch.navigated && !writes)) { notes.push(`${tg.role} "${tg.name}" ${ch.fresh && writes ? 'loads a new page' : 'navigates to'} ${pathOf(ch.url)}${writes ? ': capture that screen on its own (`pilot clone`, or `pilot site add SITE --current` while it is showing)' : ''}`); await navigate(s, startUrl); continue; }
-        if (!ch.count && !ch.added.length) { if (writes && held.length) { notes.push(`${tg.role} "${tg.name}": ${held.map((h) => h.request).join(', ')} was answered here, but nothing visible changed`); await navigate(s, startUrl); } continue; }
-        let name = writes ? `sim-${slugify(tg.name, 40)}` : `${pad(states.length + 1)}-${slugify(tg.role + ' ' + tg.name, 40)}`;
+        if (ch.fresh || (ch.navigated && !writes)) { notes.push(`${tg.role} "${tg.name}" ${ch.fresh && writes ? 'loads a new page' : 'navigates to'} ${pathOf(ch.url)}${writes ? ': capture that screen on its own (`pilot clone`, or `pilot site add SITE --current` while it is showing)' : ''}`); await home(); continue; }
+        if (!ch.count && !ch.added.length) { if (writes && held.length) { notes.push(`${tg.role} "${tg.name}": ${held.map((h) => h.request).join(', ')} was answered here, but nothing visible changed`); await home(); } continue; }
+        let name = writes ? `sim-${slugify(tg.name, 40)}` : `${pad(states.length + 1)}-${slugify(tg.role + ' ' + label(tg.name), 40)}`;
         for (let i = 2; names.has(name); i++) name = name.replace(/(-\d+)?$/, '-' + i);
         names.add(name);
         ctx.log(`  ${name}: ${ch.roots[0] ? `${ch.roots[0].tag} ${ch.roots[0].box[2]}×${ch.roots[0].box[3]}` : ch.added.length + ' new text lines'}${held.length ? `  (${held.length} request${held.length === 1 ? '' : 's'} simulated)` : ''}`);
         const files = await saveState(s, { dir, name, ch, kitDir, info, notes });
-        states.push({ name, url: ch.navigated ? ch.url : undefined, trigger: { role: tg.role, name: writes && held.length ? `${tg.role} "${tg.name}" → ${held.filter((h) => /answered here/.test(h.action)).map((h) => h.request).join(', ') || 'no request'}` : tg.name, selector: tg.sel, box: tg.box, popup: tg.popup, sim: writes ? held : undefined }, dialog: ch.dialog, appeared: ch.roots.map(({ i, ...r }) => r), added: ch.added, removed: ch.removed, files });
-        if (writes) { await navigate(s, startUrl); continue; }   // after a simulated write the page believes things that are not true: start over
+        states.push({ name, url: ch.navigated ? ch.url : undefined, trigger: { action, role: tg.role, name: writes && held.length ? `${tg.role} "${tg.name}" → ${held.filter((h) => /answered here/.test(h.action)).map((h) => h.request).join(', ') || 'no request'}` : tg.name, selector: tg.sel, box: tg.box, popup: tg.popup, at: at || undefined, slider: tg.slider || undefined, sim: writes ? held : undefined }, dialog: ch.dialog, appeared: ch.roots.map(({ i, ...r }) => r), gone: ch.gone && ch.gone.length ? ch.gone : undefined, added: ch.added, removed: ch.removed, files });
+        if (writes) { await home(); continue; }   // after a simulated write the page believes things that are not true: start over
         // put the page back the way it was (overlays block everything else)
         const overlay = ch.roots.some((r) => r.position === 'fixed' || r.position === 'absolute') || ch.dialog;
+        if (action === 'hover') { await s.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: Math.max(2, (info.vh || 600) - 4) }); await sleep(300); }
+        if (action === 'focus') { await pressKey(s, 'Escape'); await s.call('blurNow').catch(() => {}); await sleep(300); if ((await s.call('changes')).count) await home(); continue; }
         if (overlay) {
           await pressKey(s, 'Escape'); await sleep(300);
           let still = (await s.call('changes')).count;
           if (still) { const p2 = await s.call('point', tg.ref, { sel: tg.sel, text: tg.name }).catch(() => null); if (p2) { await clickAt(s, p2.x, p2.y); await sleep(350); still = (await s.call('changes')).count; } }
-          if (still) { await navigate(s, startUrl); }
+          if (still) { await home(); }
         }
       } catch (e) { notes.push(`${tg.role} "${tg.name}": ${String(e.message).split('\n')[0].slice(0, 100)}`); }
     }
+    if (!writes && !ctx.flags['no-carousels']) {
+      try { await home(); extra.carousels = await probeCarousels(s, ctx.log, notes); fs.writeFileSync(path.join(dir, 'carousels.json'), JSON.stringify({ url: startUrl, carousels: extra.carousels }, null, 1)); }
+      catch (e) { notes.push(`carousels: ${String(e.message).split('\n')[0].slice(0, 100)}`); }
+    }
+    if (!writes && !ctx.flags['no-forms']) {
+      try { await home(); extra.forms = await probeForms(s, { dir, kitDir, info, states, names, notes, log: ctx.log, startUrl, max: Number(ctx.flags.fields) || 12 }); fs.writeFileSync(path.join(dir, 'forms.json'), JSON.stringify({ url: startUrl, ...extra.forms }, null, 1)); }
+      catch (e) { notes.push(`forms: ${String(e.message).split('\n')[0].slice(0, 100)}`); }
+    }
+    await home().catch(() => {});
   } finally {
     const blocked = guard ? await guard.stop().catch(() => []) : [];
     if (blocked.length) fs.writeFileSync(path.join(dir, 'blocked-writes.json'), JSON.stringify(blocked, null, 1));
     await stop().catch(() => {}); s.holds = Math.max(0, s.holds - 1);
     writeStates(dir, { url: startUrl, origin: writes ? 'sim' : 'explore', states, notes, blocked: blocked.length, replace: !writes });
   }
-  return `states  ${dir}\nfound   ${states.length}: ${states.map((x) => x.name.replace(/^\d+-/, '')).join(', ').slice(0, 300) || 'none'}\n${notes.slice(0, 5).map((n) => 'note    ' + n).join('\n')}${notes.length ? '\n' : ''}next    read ${path.join(dir, 'STATES.md')}`;
+  return `states  ${dir}\nfound   ${states.length}: ${states.map((x) => x.name.replace(/^\d+-/, '')).join(', ').slice(0, 300) || 'none'}\n${extra.carousels.length ? `carousel ${extra.carousels.length}: ${extra.carousels.map((c) => `${c.real} items, ${c.per} in view, step ${c.step}px${c.loop ? ', loops' : ''}${c.autoplay ? `, autoplay ${c.autoplay}ms` : ''}${c.next ? '' : ', no working arrow found'}`).join(' · ').slice(0, 300)}\n` : ''}${extra.forms && extra.forms.fields.length ? `forms   ${extra.forms.fields.length} field(s), ${extra.forms.rules.length} validation message(s) recorded${extra.forms.rules.length ? ': ' + extra.forms.rules.slice(0, 4).map((r) => `"${r.message.slice(0, 40)}"`).join(', ') : ''}\n` : ''}${notes.slice(0, 5).map((n) => 'note    ' + n).join('\n')}${notes.length ? '\n' : ''}next    read ${path.join(dir, 'STATES.md')}`;
+}
+
+/**
+ * Carousels: what moves them and how. Each control near a carousel is clicked once; the direction the track went tells
+ * next from previous (then the opposite one puts it back). Left alone for a few seconds first, to catch autoplay.
+ */
+async function probeCarousels(s, log, notes) {
+  const found = await s.call('carousels'), out = [];
+  for (const c of found.slice(0, 4)) {
+    try {
+      await s.call('point', c.clip.ref, { sel: c.clip.sel });
+      await settle(s, { quiet: 300, max: 2500, dom: true });
+      const at = () => s.call('carouselAt', c.track.ref, c.clip.ref);
+      const rec = { track: c.track.at, clip: c.clip.at, mode: c.mode, step: c.step, per: c.per, count: c.count, real: c.real, before: c.before, loop: c.loop, box: c.box, dots: c.dots ? { n: c.dots.n, items: c.dots.items } : null };
+      if (!rec.track || !rec.track.known) { notes.push('a carousel was found whose track is not in the page tree (not wired)'); continue; }
+      // autoplay: does it move by itself, and how often
+      const first = await at(), x0 = first.x, jumps = [];
+      rec.x0 = first.tx;   // the track's own shift on a fresh load
+      let last = x0;
+      for (let t0 = Date.now(); Date.now() - t0 < 6500 && jumps.length < 2;) { await sleep(250); const x = (await at()).x; if (Math.abs(x - last) >= c.step / 2) { jumps.push(Date.now()); await sleep(900); last = (await at()).x; } }
+      if (jumps.length) rec.autoplay = jumps.length > 1 ? Math.max(1000, Math.round((jumps[1] - jumps[0]) / 500) * 500) : 3000;
+      const lookAll = async () => { const m = new Map(); for (const a of c.arrows) m.set(a, await s.call('lookNow', a.ref).catch(() => null)); return m; };
+      const diff = (from, to) => { const o = {}; for (const k of Object.keys(to || {})) if (from && from[k] !== to[k]) o[k] = to[k]; return Object.keys(o).length ? o : null; };
+      const look0 = await lookAll();
+      for (const a of c.arrows) {
+        const before = (await at()).x, p = await s.call('point', a.ref, { sel: a.sel }).catch(() => null);
+        if (!p) continue;
+        await clickAt(s, p.x, p.y);
+        await sleep(60);
+        const mid = await at();
+        if (mid.dur) { rec.ms = Math.round(mid.dur); rec.ease = mid.ease; }
+        await sleep(Math.max(500, (mid.dur || 0) + 250));
+        const d = (await at()).x - before;
+        if (Math.abs(d) < 8) { if (!rec.dead) rec.dead = []; rec.dead.push({ at: a.at, name: a.name }); continue; }   // at its end, or not an arrow
+        const dir = d < 0 ? 'next' : 'prev';
+        if (!rec[dir] && a.at && a.at.known) { rec[dir] = a.at; rec[dir + 'Name'] = a.name; rec.move = Math.round(Math.abs(d) / c.step) || 1; }
+      }
+      // a control that did nothing while the carousel stood at its start is, in all likelihood, "previous"
+      if (rec.next && !rec.prev && rec.dead && rec.dead[0] && rec.dead[0].at && rec.dead[0].at.known) rec.prev = rec.dead[0].at;
+      delete rec.dead;
+      // how the arrows look when they cannot go further: "previous" at the start, "next" at the end
+      const same = (w, a) => w && a.at && JSON.stringify(w.path) === JSON.stringify(a.at.path);
+      const nextA = c.arrows.find((a) => same(rec.next, a)), prevA = c.arrows.find((a) => same(rec.prev, a));
+      if (nextA && !rec.loop) {
+        const pn = await s.call('point', nextA.ref, { sel: nextA.sel }).catch(() => null);
+        if (pn && Math.abs((await at()).x - x0) < 8) { await clickAt(s, pn.x, pn.y); await sleep(Math.max(500, (rec.ms || 0) + 250)); }
+        if (prevA) { const live = await s.call('lookNow', prevA.ref).catch(() => null); rec.prevLook = { dead: diff(live, look0.get(prevA)), live: diff(look0.get(prevA), live) }; }
+        for (let i = 0, lastX = (await at()).x; i < Math.min(30, c.real); i++) {   // on to the end
+          const q = await s.call('point', nextA.ref, { sel: nextA.sel }).catch(() => null);
+          if (!q) break;
+          await clickAt(s, q.x, q.y); await sleep(Math.max(400, (rec.ms || 0) + 150));
+          const x = (await at()).x; if (Math.abs(x - lastX) < 8) break; lastX = x;
+        }
+        const end = await s.call('lookNow', nextA.ref).catch(() => null);
+        rec.nextLook = { dead: diff(look0.get(nextA), end), live: diff(end, look0.get(nextA)) };
+      }
+      out.push(rec);
+      log(`  carousel: ${rec.real} items, ${rec.per} in view, step ${rec.step}px${rec.loop ? ', loops' : ''}${rec.autoplay ? `, autoplay every ${rec.autoplay}ms` : ''}${rec.next ? '' : ' (no arrow moved it)'}`);
+    } catch (e) { notes.push(`carousel: ${String(e.message).split('\n')[0].slice(0, 100)}`); }
+  }
+  return out;
+}
+
+/** A value the field's own rules reject, to see what the page says about it. */
+function badSample(f) {
+  const r = f.rules || {};
+  if (f.type === 'email') return 'abc';
+  if (f.type === 'url') return 'abc';
+  if (f.type === 'number' || f.type === 'range') return r.min !== undefined ? String(Number(r.min) - 1) : r.max !== undefined ? String(Number(r.max) + 1) : null;
+  if (r.minlength && Number(r.minlength) > 1) return 'a';
+  if (f.type === 'tel' || /tel|numeric/.test(f.inputmode || '') || /phone|mobile|pin|zip|otp/i.test((f.name || '') + ' ' + f.label)) return '1';
+  if (r.pattern) return /^\[?\\?d|0-9/.test(r.pattern) ? 'x' : '1';
+  if (f.type === 'password') return 'a';
+  return null;
+}
+
+/**
+ * Forms: the rules each field states in its markup, and what the page shows when they are broken. Each visible field
+ * is left empty and then given a value of the wrong kind; whatever the page says in answer (a line under the field, a
+ * changed hint) is saved as a state that the rebuild shows under the same condition. The write guard is on throughout,
+ * and nothing is submitted with valid data.
+ */
+async function probeForms(s, { dir, kitDir, info, states, names, notes, log, startUrl, max }) {
+  const got = await s.call('fields'), rules = [];
+  const fields = got.fields.filter((f) => f.visible && !f.disabled && !f.readonly && /^(text|email|tel|url|number|password|search|textarea)$/.test(f.type)).slice(0, max);
+  const hint = (f) => ({ sel: f.sel, text: f.label });
+  const save = async (f, when, sample, ch) => {
+    let name = `invalid-${slugify((f.name || f.label || f.type) + ' ' + when, 40)}`;
+    for (let i = 2; names.has(name); i++) name = name.replace(/(-\d+)?$/, '-' + i);
+    names.add(name);
+    const message = (ch.added[0] || (ch.roots[0] && ch.roots[0].text) || '').slice(0, 160);
+    const files = await saveState(s, { dir, name, ch, kitDir, info, notes });
+    states.push({ name, trigger: { action: 'invalid', when, sample: sample || undefined, role: 'field', name: f.label || f.name || f.type, selector: f.sel, box: f.box, at: f.at || undefined, native: await s.call('valueOf', f.ref, hint(f)).then((v) => v.valid === false, () => undefined) },
+      appeared: ch.roots.map((r) => ({ tag: r.tag, role: r.role, box: r.box, position: r.position, nodes: r.nodes, text: r.text.slice(0, 200), at: r.at || undefined, changed: r.changed || undefined })), added: ch.added, removed: ch.removed, files });
+    rules.push({ field: f.label || f.name || f.type, selector: f.sel, when, sample: sample || undefined, message, state: name });
+    log(`  ${name}: "${message.slice(0, 60)}"`);
+  };
+  for (const f of fields) {
+    try {
+      const p = await s.call('point', f.ref, hint(f));
+      await settle(s, { quiet: 250, max: 2000, dom: true });
+      // 1. touched and left empty
+      if (!f.value) {
+        await s.call('markVisible');
+        await clickAt(s, p.x, p.y); await sleep(120); await s.call('blurNow');   // not Tab: that would walk into the next field and stir up its message too
+        await sleep(250); await settle(s, { quiet: 300, max: 2500, dom: true });
+        const ch = await s.call('changes', { text: true });
+        if (ch.navigated || ch.fresh) { await navigate(s, startUrl); await s.call('irIndex').catch(() => {}); continue; }
+        if ((ch.count || ch.added.length) && !ch.dialog) await save(f, 'empty', null, ch);
+      }
+      // 2. a value of the wrong kind
+      const bad = badSample(f);
+      if (bad !== null) {
+        const p2 = await s.call('point', f.ref, hint(f));
+        await s.call('markVisible');
+        await clickAt(s, p2.x, p2.y); await s.call('focus', f.ref, hint(f), true); await s.send('Input.insertText', { text: bad }); await sleep(120); await s.call('blurNow');
+        await sleep(250); await settle(s, { quiet: 300, max: 2500, dom: true });
+        const ch = await s.call('changes', { text: true });
+        if (ch.navigated || ch.fresh) { await navigate(s, startUrl); await s.call('irIndex').catch(() => {}); continue; }
+        if ((ch.count || ch.added.length) && !ch.dialog) await save(f, 'format', bad, ch);
+        await s.call('clearField', f.ref).catch(() => {});
+        await sleep(150);
+      }
+    } catch (e) { notes.push(`field "${f.label || f.name}": ${String(e.message).split('\n')[0].slice(0, 100)}`); }
+  }
+  return { fields: got.fields.map(({ ref, ...f }) => f), forms: got.forms.map((f) => ({ ...f, submit: f.submit ? { sel: f.submit.sel, at: f.submit.at, name: f.submit.name } : null })), rules };
 }
 
 const SKIP_URL = /log-?out|sign-?out|delete|remove|unsubscribe|destroy|deactivate|\/api\/|\.(pdf|zip|png|jpe?g|gif|svg|csv|xml|json|mp4|dmg|exe|ics)(\?|$)|[?&](action|do|delete|remove)=/i;
@@ -248,7 +421,8 @@ async function crawl(ctx) {
     while (queue.length && pages.length < max) {
       const item = queue.shift();
       ctx.log(`[${pages.length + 1}/${max}] ${item.url}`);
-      try { await navigate(s, item.url); } catch (e) { skipped.push({ url: item.url, reason: e.message.slice(0, 80) }); continue; }
+      if (ctx.cancelled && ctx.cancelled()) break;
+      try { await navigate(s, item.url); } catch (e) { skipped.push({ url: item.url, reason: 'could not be opened: ' + String(e.message).replace('Could not open ' + item.url + ': ', '').slice(0, 100) }); continue; }
       const here = await s.call('info');
       if (new URL(here.url).origin !== origin) { skipped.push({ url: item.url, reason: 'redirects off-site to ' + new URL(here.url).origin }); continue; }
       if (here.status >= 400) { skipped.push({ url: item.url, reason: 'the server answers HTTP ' + here.status }); continue; }

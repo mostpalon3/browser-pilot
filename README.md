@@ -17,7 +17,13 @@ pilot clone --reload     # the tab you are looking at → a clone kit
 | Survives reloads and navigation | yes | yes | no | **yes** |
 | Works on strict-CSP sites | yes | yes | no | **yes** |
 | How a page gets cloned | the model looks at screenshots and retypes | same | n/a | **the browser's own data is extracted** |
-| Knows if the clone is right | by eye | by eye | n/a | **pixel + per-element + accessibility diff** |
+| Waits until a click can land (visible, enabled, at rest, not covered) | no | yes | no | **yes** |
+| Locators by role, label, placeholder, test id | by description | yes | no | **yes** |
+| Uploads, drag and drop, JavaScript dialogs | upload | yes | no | **yes** |
+| Shows a pointer where it acts | yes | no | no | **yes** |
+| Says what each action changed on screen | screenshot | no | no | **yes** |
+| Captures behaviour: menus, carousels, form messages | no | no | no | **yes, and replays them in the rebuild** |
+| Knows if the clone is right | by eye | by eye | n/a | **pixel + per-element + accessibility + behaviour diff** |
 
 The last two rows are the point. A browser already knows every computed style, every CSS rule, every response body
 and, when a site publishes source maps, its original source. Browser Pilot takes that out in one pass and leaves the
@@ -70,8 +76,16 @@ data array, the site's breakpoints become `min-[…]:` variants, its `:hover`/`:
 variants, links point at the generated routes, images and fonts are copied.
 
 Each capture reports how close that representation gets before any code exists (`scaffold 99.9% pixel-identical`),
-so you know the ceiling per route. Claude Code's part, described in the `site-scaffold` skill, is what a generator
-cannot do: data behind the API, behaviour, and making the code read like the rest of the codebase.
+so you know the ceiling per route.
+
+The generated pages also behave. Menus, dropdowns, dialogs and tab panels found at capture are mounted where they
+open and wired to their control, so they open on click or hover and close on Escape. Parameterised routes answer
+the addresses seen on the original and 404 for the rest. And the scaffold deals with the codebase it lands in:
+it switches Tailwind on where it was only installed, takes the app's own `button { … }` rules back inside
+generated pages, and stops layout wrappers from squeezing them.
+
+Claude Code's part, described in the `site-scaffold` skill, is what a generator cannot do: data behind the API,
+behaviour that needs the server, and making the code read like the rest of the codebase.
 
 ## The screens you cannot reach
 
@@ -117,8 +131,9 @@ Needs Node 20+ and a Chromium browser.
 ./install.sh        # or: node bin/pilot setup
 ```
 
-That pairs the machine, links two skills into `~/.claude/skills/` (`browser-pilot` for pages, components and
-driving the browser; `site-scaffold` for whole sites) and `pilot` into `~/.local/bin`.
+That pairs the machine, links three skills into `~/.claude/skills/` (`browser-pilot` for pages, components and
+driving the browser; `site-scaffold` for whole sites; `flow-sim` for screens that cannot be reached for real) and
+`pilot` into `~/.local/bin` (created if missing; setup says so when that folder is not on your PATH).
 Then, once per browser profile:
 
 1. open `brave://extensions` (or `chrome://extensions`)
@@ -133,7 +148,8 @@ the app", "record this flow", "what's different from the original?") or call `pi
 ```bash
 pilot pick                      # click a component in the browser → pilot clone --ref e12
 pilot record start … stop       # a flow: steps, screens, what appeared, API calls per step
-pilot explore KIT               # menus, tabs, dialogs, found safely behind a write guard
+pilot explore KIT               # menus, tabs, dialogs, focus panels, carousels, form messages, behind a write guard
+pilot state save KIT NAME       # save what the last click / hover / typing opened, with that action as its trigger
 pilot explore KIT --writes      # under `pilot sim on`: what every submit / save / delete control leads to
 pilot crawl --max 8             # several pages, linked to each other offline
 pilot clone --viewports 390,768 # responsive captures
@@ -190,4 +206,8 @@ extension/              MV3 extension (service worker + popup)
 src/                    daemon, bridge, clone pipeline, verify, flows, target profiler, kit server
 src/page/               code injected into pages (serializer, analysis, framework introspection)
 test/                   fixture site; smoke.sh, scaffold.sh, sim.sh (with a server that records every write)
+                        crawl.sh (help runs nothing, a dropped connection, --retry, a caller that goes away)
+                        states.sh (div menus are found; a rebuild with dead menus does not pass)
+                        rebuild.sh (generated pages look right and their menus, dialog and tabs open; what a
+                        target codebase's own CSS does to them)
 ```

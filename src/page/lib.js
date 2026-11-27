@@ -103,27 +103,66 @@
     return r;
   };
 
-  function byText(text) {
+  /** Every shown element a text query can mean, best first: exact matches before partial ones, controls before plain text. */
+  function allByText(text) {
     const want = norm(text).toLowerCase();
     const w = doc.createTreeWalker(doc.body || doc.documentElement, NodeFilter.SHOW_TEXT);
-    let exact = null, partial = null;
+    const exact = [], partial = [], seen = new Set();
     const lift = (el) => { for (let e = el, i = 0; e && i < 5; e = e.parentElement, i++) if (isActive(e)) return e; return el; };
+    const add = (list, el) => { if (!seen.has(el)) { seen.add(el); list.push(el); } };
     for (let n = w.nextNode(); n; n = w.nextNode()) {
       const p = n.parentElement;
       if (!p || !shown(p) || /^(script|style|noscript)$/.test(p.localName)) continue;
       const own = norm(n.data).toLowerCase();
       if (!own) continue;
-      const whole = norm(p.innerText || '').toLowerCase();
-      if (own === want || whole === want) { const c = lift(p); if (!exact || (isActive(c) && !isActive(exact))) exact = c; if (isActive(c)) break; }
-      else if (!partial && own.includes(want)) partial = lift(p);
+      if (own === want || norm(p.innerText || '').toLowerCase() === want) add(exact, lift(p));
+      else if (own.includes(want)) add(partial, lift(p));
     }
-    if (exact || partial) return exact || partial;
     for (const el of doc.querySelectorAll('input,textarea,select,[aria-label],[title],img[alt]')) {
       const v = norm(el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('alt') || el.getAttribute('title') || el.value).toLowerCase();
-      if (v && shown(el) && (v === want || v.includes(want))) return el;
+      if (v && shown(el)) { if (v === want) add(exact, el); else if (v.includes(want)) add(partial, el); }
     }
-    return null;
+    const rank = (list) => [...list.filter((e) => isActive(e)), ...list.filter((e) => !isActive(e))];
+    return exact.length ? rank(exact) : rank(partial);
   }
+  const everything = (root = doc, out = []) => { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) everything(el.shadowRoot, out); } return out; };
+  /** role=button[name="Save"] · role=tab[name=/over/i] · role=checkbox (name is the accessible name; exact unless a regex) */
+  function allByRole(q0) {
+    const m = /^([\w-]+)\s*(?:\[\s*name\s*=\s*(?:"([^"]*)"|'([^']*)'|\/(.+)\/(i?)|([^\]]*))\s*\])?$/.exec(q0.trim());
+    if (!m) throw new Error('Invalid role locator: role=' + q0 + '   (role=button, role=button[name="Save"], role=link[name=/more/i])');
+    const role = m[1].toLowerCase(), re = m[4] ? new RegExp(m[4], m[5] || '') : null, name = m[2] ?? m[3] ?? m[6];
+    const want = name == null ? null : norm(name).toLowerCase();
+    return everything().filter((el) => roleOf(el) === role && shown(el) && (re ? re.test(nameOf(el, 200)) : want == null || norm(nameOf(el, 200)).toLowerCase() === want));
+  }
+  /** label=Email: the control a <label>, aria-label or aria-labelledby names. */
+  function allByLabel(text) {
+    const want = norm(text).toLowerCase(), out = new Set();
+    const ok = (v) => { v = norm(v || '').toLowerCase().replace(/\s*\*$/, ''); return v === want ? 2 : v.includes(want) ? 1 : 0; };
+    const hits = [];
+    for (const l of doc.querySelectorAll('label')) { const k = ok(l.innerText || l.textContent); if (!k) continue; const c = l.control || l.querySelector('input,textarea,select,[contenteditable],[role=textbox],[role=combobox]'); if (c) hits.push([k, c]); }
+    for (const el of doc.querySelectorAll('input,textarea,select,[contenteditable],[role=textbox],[role=combobox],[role=checkbox],[role=radio],[role=switch],[role=slider]')) {
+      const lb = el.getAttribute('aria-labelledby');
+      const k = Math.max(ok(el.getAttribute('aria-label')), lb ? ok(lb.split(/\s+/).map((id) => (doc.getElementById(id) || {}).textContent || '').join(' ')) : 0);
+      if (k) hits.push([k, el]);
+    }
+    const best = Math.max(0, ...hits.map((h) => h[0]));
+    for (const [k, el] of hits) if (k === best && (shown(el) || el.type === 'file' || el.type === 'checkbox' || el.type === 'radio')) out.add(el);
+    return [...out];
+  }
+  const attrAll = (names, text, exactOnly) => { const want = norm(text).toLowerCase(), ex = [], pa = []; for (const el of everything()) for (const n of names) { const v = el.getAttribute(n); if (v == null) continue; const k = norm(v).toLowerCase(); if (k === want) ex.push(el); else if (!exactOnly && k.includes(want)) pa.push(el); break; } return (ex.length ? ex : pa).filter((el) => shown(el)); };
+  const LOCATOR = /^(text|role|label|placeholder|testid|alt|title)=/;
+  /** All elements a target can mean. A CSS selector means its first match (as querySelector does); the others can be several. */
+  function matches(target) {
+    const m = LOCATOR.exec(target), v = m ? target.slice(m[0].length) : '';
+    if (!m) { const el = deepQuery(target); return el ? [el] : []; }
+    if (m[1] === 'text') return allByText(v);
+    if (m[1] === 'role') return allByRole(v);
+    if (m[1] === 'label') return allByLabel(v);
+    if (m[1] === 'placeholder') return attrAll(['placeholder', 'aria-placeholder'], v);
+    if (m[1] === 'testid') return attrAll(['data-testid', 'data-test-id', 'data-test', 'data-qa', 'data-cy'], v, true);
+    return attrAll([m[1]], v);
+  }
+  bp.matches = (target) => matches(target).slice(0, 12).map((el) => describe(el));
 
   bp.resolve = (target, hint) => {
     if (typeof target !== 'string' || !target) throw new Error('Missing target (a ref like e12, a CSS selector, or text=Label)');
@@ -136,8 +175,11 @@
       }
       throw new Error(`Ref ${target} is stale (the page changed). Run \`pilot snap\` again.`);
     }
-    const el = target.startsWith('text=') ? byText(target.slice(5)) : deepQuery(target);
-    if (!el) throw new Error('No element matches ' + target);
+    // "text=Save >> nth=1" picks among several matches (0 is the first)
+    const nm = /\s*>>\s*nth=(-?\d+)\s*$/.exec(target), base = nm ? target.slice(0, nm.index) : target;
+    const all = matches(base), el = nm ? all[Number(nm[1]) < 0 ? all.length + Number(nm[1]) : Number(nm[1])] : all[0];
+    if (!el) throw new Error('No element matches ' + target + (nm && all.length ? ` (${all.length} match ${base})` : ''));
+    bp.lastMatch = nm || all.length < 2 ? null : { n: all.length, others: all.slice(1, 5).map((e) => describe(e)) };
     return el;
   };
 
@@ -146,10 +188,13 @@
 
   /** Scroll the target into view and return a clickable viewport point. */
   bp.point = (target, hint) => {
-    const el = bp.resolve(target, hint);
+    bp.lastMatch = null;
+    const el = bp.resolve(target, hint), also = bp.lastMatch;
+    if (!shown(el)) throw new Error(`${describe(el)} is not visible`);
     el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     const r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) throw new Error(`${describe(el)} has no size (hidden?)`);
+    const off = el.matches(':disabled') || (el.closest('[aria-disabled="true"]') && !el.closest('[aria-disabled="false"]'));
     const spots = [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75], [0.1, 0.1]];
     let pt = null, top = null;
     for (const [fx, fy] of spots) {
@@ -160,7 +205,10 @@
       if (hit && (hit === el || el.contains(hit) || hit.contains(el))) { pt = { x, y }; break; }
     }
     const first = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    return { ...(pt || first), desc: describe(el), obscuredBy: pt ? null : top ? describe(top) : 'nothing', tag: el.localName, type: el.type || '' };
+    // a styled checkbox or radio sits under its own label: a click there still reaches it
+    const own = !pt && top && el.labels && [...el.labels].some((l) => l === top || l.contains(top));
+    return { ...(pt || first), desc: describe(el), obscuredBy: pt || own ? null : top ? describe(top) : 'nothing', disabled: !!off, box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+      also, tag: el.localName, type: el.type || '', checked: el.localName === 'input' && /^(checkbox|radio)$/.test(el.type) ? el.checked : /^(checkbox|radio|switch|menuitemcheckbox|menuitemradio)$/.test(el.getAttribute('role') || '') ? el.getAttribute('aria-checked') === 'true' : null };
   };
 
   bp.focus = (target, hint, clear) => {
@@ -173,13 +221,57 @@
   bp.selectOption = (target, hint, value) => {
     const el = bp.resolve(target, hint);
     if (el.localName !== 'select') throw new Error(describe(el) + ' is not a <select>');
-    const want = norm(value).toLowerCase();
-    const opt = [...el.options].find((o) => o.value === value) || [...el.options].find((o) => norm(o.textContent).toLowerCase() === want) || [...el.options].find((o) => norm(o.textContent).toLowerCase().includes(want));
+    const want = norm(value).toLowerCase(), ix = /^index=(\d+)$/.exec(value);
+    const opt = ix ? el.options[Number(ix[1])] : [...el.options].find((o) => o.value === value) || [...el.options].find((o) => norm(o.textContent).toLowerCase() === want) || [...el.options].find((o) => norm(o.textContent).toLowerCase().includes(want));
+    if (opt && opt.disabled) throw new Error(`Option "${norm(opt.textContent)}" is disabled`);
     if (!opt) throw new Error(`No option "${value}". Options: ${[...el.options].map((o) => norm(o.textContent)).slice(0, 20).join(' | ')}`);
     el.value = opt.value;
     el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
     return describe(el) + ' = ' + q(norm(opt.textContent));
   };
+
+  /** The file input a target stands for: itself, one inside it, or the one its label names. Marked so the daemon can find the node. */
+  bp.fileInput = (target, hint) => {
+    const el = bp.resolve(target, hint), isFile = (x) => x && x.localName === 'input' && x.type === 'file';
+    const f = isFile(el) ? el : el.querySelector('input[type=file]') || (el.closest('label') && isFile(el.closest('label').control) ? el.closest('label').control : null) || (el.htmlFor && isFile(doc.getElementById(el.htmlFor)) ? doc.getElementById(el.htmlFor) : null);
+    for (const x of doc.querySelectorAll('[data-bp-file]')) x.removeAttribute('data-bp-file');
+    if (!f) return { found: false, desc: describe(el) };
+    f.setAttribute('data-bp-file', '1');
+    return { found: true, desc: describe(f), multiple: f.multiple, accept: f.accept || '' };
+  };
+  bp.fileDone = () => { const f = doc.querySelector('[data-bp-file]'); if (!f) return null; f.removeAttribute('data-bp-file'); return { n: f.files.length, names: [...f.files].map((x) => x.name) }; };
+  /** What a control holds now (after typing, checking, choosing), and whether the browser calls it valid. */
+  bp.valueOf = (target, hint) => {
+    const el = bp.resolve(target, hint);
+    return { value: el.localName === 'select' ? [...el.selectedOptions].map((o) => norm(o.textContent)).join(', ') : el.value !== undefined ? String(el.value) : norm(el.textContent), checked: el.checked ?? null,
+      valid: el.validity ? el.validity.valid : null, message: el.validationMessage || '' };
+  };
+
+  // ---- a pointer that shows where the agent is acting ---------------------------------------------------------
+  // Drawn in the page (it is not the real mouse), so the person watching can follow what is being clicked, hovered
+  // or typed into. It never takes events, is left out of every capture (data-bp-overlay) and fades when idle.
+  bp.cursor = (x, y, kind) => {
+    let c = bp._cur;
+    if (!c || !c.isConnected) {
+      c = bp._cur = doc.createElement('div');
+      c.setAttribute('data-bp-overlay', 'pointer'); c.setAttribute('aria-hidden', 'true');
+      c.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;transition:transform .22s cubic-bezier(.2,.7,.2,1),opacity .4s;opacity:0;will-change:transform';
+      c.innerHTML = '<div style="position:absolute;left:-17px;top:-17px;width:34px;height:34px;border-radius:50%;border:2px solid #e8590c;opacity:0;transform:scale(.3)"></div>' +
+        '<svg width="22" height="26" viewBox="0 0 22 26" style="position:absolute;left:-2px;top:-2px;overflow:visible;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))"><path d="M2 2 L2 20 L7 15.5 L10.3 23 L13.6 21.5 L10.4 14.2 L17 14 Z" fill="#e8590c" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>' +
+        '<div style="position:absolute;left:16px;top:20px;padding:1px 6px;border-radius:8px;background:#e8590c;color:#fff;font:600 10px/14px system-ui,sans-serif;white-space:nowrap">Pilot</div>';
+      for (const x of c.querySelectorAll('*')) x.setAttribute('data-bp-overlay', 'pointer');
+      (doc.body || doc.documentElement).appendChild(c);
+      if (bp._curAt) c.style.transform = `translate(${bp._curAt[0]}px,${bp._curAt[1]}px)`;
+      c.getBoundingClientRect();
+    }
+    bp._curAt = [x, y];
+    c.style.opacity = '1'; c.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
+    const ring = c.firstChild;
+    if (kind === 'click' || kind === 'down') setTimeout(() => { if (!ring.animate) return; ring.animate([{ opacity: .9, transform: 'scale(.3)' }, { opacity: 0, transform: 'scale(1.25)' }], { duration: 420, easing: 'ease-out' }); }, 200);
+    clearTimeout(bp._curT); bp._curT = setTimeout(() => { if (c.isConnected) c.style.opacity = '0'; }, 4000);
+    return true;
+  };
+  bp.cursorHide = () => { const c = bp._cur; if (c && c.isConnected) { c.style.transition = 'none'; c.style.opacity = '0'; c.getBoundingClientRect(); c.style.transition = 'transform .22s cubic-bezier(.2,.7,.2,1),opacity .4s'; } return true; };
 
   bp.info = () => {
     const se = doc.scrollingElement || doc.documentElement;
@@ -204,8 +296,7 @@
   bp.html = (sel, max = 400000) => cut((sel ? bp.resolve(sel) : doc.documentElement).outerHTML, max);
   bp.check = (cond) => {
     if (cond.startsWith('text=')) return (doc.body.innerText || '').toLowerCase().includes(cond.slice(5).toLowerCase());
-    const el = deepQuery(cond);
-    return !!el && shown(el);
+    return matches(cond).some((el) => shown(el));
   };
 
   // ---- interactive snapshot ---------------------------------------------------------------------------------

@@ -142,6 +142,8 @@ export function utilities(decls, T) {
   const rk = ['border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius'], rv = rk.map((k) => m[k]);
   if (rv[0] !== undefined && rv.every((v) => v === rv[0]) && rad('rounded', rv[0])) { cls.push(rad('rounded', rv[0])); rk.forEach((k) => delete m[k]); }
   else ['tl', 'tr', 'br', 'bl'].forEach((c, i) => { const v = rv[i]; if (v !== undefined && rad('rounded-' + c, v)) { cls.push(rad('rounded-' + c, v)); delete m[rk[i]]; } });
+  // text cut after N lines: one utility carries the three declarations (and build tools drop a lone -webkit-box-orient)
+  if (m.display === '-webkit-box' && /^\d+$/.test(m['-webkit-line-clamp'] || '') && m['-webkit-box-orient'] === 'vertical') { cls.push('line-clamp-' + m['-webkit-line-clamp']); delete m.display; delete m['-webkit-line-clamp']; delete m['-webkit-box-orient']; }
   pair('overflow-x', 'overflow-y', 'overflow', 'overflow-x', 'overflow-y', (p, v) => p + '-' + v);
   pair('row-gap', 'column-gap', 'gap', 'gap-y', 'gap-x', (p, v) => (v === 'normal' ? `[${p === 'gap' ? 'gap' : p === 'gap-y' ? 'row-gap' : 'column-gap'}:normal]` : len(p, v)));
   pair('overscroll-behavior-x', 'overscroll-behavior-y', 'overscroll', 'overscroll-x', 'overscroll-y', (p, v) => p + '-' + v);
@@ -224,6 +226,38 @@ export function scopedPreflight(preflight, scope) {
 export function walk(node, fn, parent = null) { fn(node, parent); for (const c of node.c || []) if (typeof c !== 'string') walk(c, fn, node); }
 
 /**
+ * Put right what a computed style reports differently from what has to be written. Done when a kit is loaded, so
+ * kits captured by an older version are corrected too.
+ */
+export function normalize(ir) {
+  walk(ir.tree, (n) => {
+    if (!n.d) return;
+    // `display: -webkit-box` with a line clamp computes to `flow-root`; written back as that, the clamp is gone
+    const vs = Object.values(n.d);
+    if (vs.some((d) => d['-webkit-line-clamp'] && d['-webkit-line-clamp'] !== 'none')) for (const d of vs) if (d.display === 'flow-root') d.display = '-webkit-box';
+  });
+  // The <body>'s overflow belongs to the viewport (when <html> has none). On the <div> that stands in for the body it
+  // would make the page scroll inside a box. Kits from before the capture did this itself:
+  if (ir.rootIsBody && !(ir.page && ir.page.viewport)) {
+    const body = (ir.tree.c || []).find((c) => typeof c !== 'string');
+    let clip = false;
+    for (const d of Object.values((body && body.d) || {})) { if (/^(hidden|clip)$/.test(d['overflow-x'] || '')) clip = true; delete d['overflow-x']; delete d['overflow-y']; }
+    if (clip) ((ir.tree.d = ir.tree.d || {})[''] = ir.tree.d[''] || {})['overflow-x'] = 'clip';
+  }
+  return ir;
+}
+/**
+ * The page background, for <html>. The wrapper standing in for <html> paints it, but when the site gives <html> a
+ * fixed height the wrapper ends after one screen while the content runs on, and the real canvas shows through.
+ */
+export function canvasCss(ir) {
+  const d = ir.rootIsBody && ir.tree.d && ir.tree.d[''];
+  if (!d || !d.height) return '';
+  const keys = ['background-color', 'background-image', 'background-size', 'background-position', 'background-repeat', 'background-attachment'].filter((k) => d[k] !== undefined);
+  return keys.length ? `html{${keys.map((k) => `${k}:${d[k]}`).join(';')}}` : '';
+}
+
+/**
  * Rewrite every URL in the tree (attributes and CSS values) through mapUrl(absoluteUrl, kind) and links through
  * mapLink(absoluteUrl). Returns nothing; the tree is changed in place.
  */
@@ -278,7 +312,7 @@ export function atRules(cssText, { fonts, anims, mapUrl }) {
 function shape(n) {
   if (typeof n === 'string') return 'T';
   if (n._shape) return n._shape;
-  return (n._shape = sha(n.t + '|' + (n._cls || '') + '|' + JSON.stringify(n._style || 0) + '|' + Object.keys(n.a || {}).sort().join(',') + '|' + (n.c || []).map(shape).join(','), 10));
+  return (n._shape = sha(n.t + '|' + (n._props || '') + '|' + (n._cls || '') + '|' + JSON.stringify(n._style || 0) + '|' + Object.keys(n.a || {}).sort().join(',') + '|' + (n.c || []).map(shape).join(','), 10));
 }
 const FIELD = { 'aria-label': 'label', href: 'href', src: 'src', alt: 'alt', title: 'title', value: 'value', id: 'id', datetime: 'dateTime', placeholder: 'placeholder' };
 /** Compare same-shaped subtrees leaf by leaf; where they differ, turn the leaf into a named field. */
@@ -311,7 +345,7 @@ export function collapse(children, min = 3) {
   let i = 0;
   while (i < children.length) {
     const c = children[i];
-    if (typeof c === 'string' || c._component) { out.push(c); i++; continue; }
+    if (typeof c === 'string' || c._component || c._wrap) { out.push(c); i++; continue; }
     // a run may be separated by whitespace strings; they must then separate every pair
     let j = i + 1, sep = null;
     const run = [c];
@@ -319,7 +353,7 @@ export function collapse(children, min = 3) {
       let k = j, s = null;
       if (typeof children[k] === 'string' && !/\S/.test(children[k])) { s = children[k]; k++; }
       const nx = children[k];
-      if (!nx || typeof nx === 'string' || nx._component || shape(nx) !== shape(c) || !repeatable(c)) break;
+      if (!nx || typeof nx === 'string' || nx._component || nx._wrap || shape(nx) !== shape(c) || !repeatable(c)) break;
       if (run.length === 1) sep = s; else if (s !== sep) break;
       run.push(nx); j = k + 1;
     }
@@ -349,6 +383,11 @@ export function print(node, opts, indent = 0, svg = false, item = null) {
   if (typeof node === 'string') return [pad + (J ? jsxText(node) : escHtml(node))];
   if (node._field) return [pad + (J ? `{${item}.${node._field}}` : '')];
   if (node._component) return [pad + (J ? `<${node._component} />` : `<!-- ${node._component} -->`)];
+  if (node._wrap) {   // <Shown name="…">children</Shown>: rendered while that state is open (or, with `not`, while it is closed)
+    const kids = (node.c || []).flatMap((k) => print(k, opts, indent + (J ? 1 : 0), svg, item));
+    if (!kids.length) return [];   // nothing to show in that case (the original kept a hidden copy there)
+    return J ? [`${pad}<${node._wrap}${node._props ? ' ' + node._props : ''}>`, ...kids, `${pad}</${node._wrap}>`] : kids;
+  }
   if (node._run) {
     const r = node._run, name = opts.onRun(r, node), it = 'item';
 
@@ -365,8 +404,12 @@ export function print(node, opts, indent = 0, svg = false, item = null) {
   const attrs = [], a = node.a || {};
   const val = (v) => (v && v._field ? (J ? `{${item}.${v._field}}` : '""') : J ? jsxStr(String(v)) : `"${escAttr(v)}"`);
   if (J && opts.link && tag === 'a' && typeof a.href === 'string' && /^\/(?!\/)/.test(a.href) && !a.download && a.target !== '_blank') tag = opts.link;
+  // <a name="x"> is the old spelling of an id; React's types (and next/link) reject `name` on an anchor
+  const anchorName = J && !isSvg && node.t === 'a' && typeof a.name === 'string';
+  if (anchorName && a.name) attrs.push(`${!a.id && /^[A-Za-z][\w:.-]*$/.test(a.name) ? 'id' : 'data-name'}=${val(a.name)}`);
   for (const [k0, v] of Object.entries(a)) {
     let k = k0;
+    if (anchorName && k0 === 'name') continue;
     if (J) {
       if (!isSvg && tag === 'input' && k === 'value' && !/^(checkbox|radio|submit|button|reset|image)$/.test(a.type || '')) k = 'defaultValue';
       else if (!isSvg && (tag === 'textarea' || tag === 'select') && k === 'value') k = 'defaultValue';

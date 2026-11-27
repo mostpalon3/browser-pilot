@@ -10,7 +10,8 @@ daemon on 127.0.0.1. Its main job is cloning: one command turns a page into a **
 measured design, API recordings, original sources) so that nothing has to be estimated from screenshots.
 
 Run it as `pilot …` (or `~/.claude/skills/browser-pilot/bin/pilot …` if it is not on PATH).
-`pilot help` lists everything; details are in `references/commands.md`.
+`pilot help` lists everything, `pilot help COMMAND` (or `pilot COMMAND --help`) explains one command without
+running it; details are in `references/commands.md`.
 
 ## Before anything: is a browser connected?
 
@@ -50,7 +51,7 @@ pilot clone --reload          # the page in the active tab
   `pilot clone --selector ".pricing-card"`.
 - Other widths: `--viewports 390,768`.
 - A flow rather than a page: `pilot record start`, drive it (`pilot click …`, or let the user click), `pilot clone`
-  at each screen worth a kit, `pilot record stop`. Hidden states (menus, tabs, dialogs): `pilot explore KIT`.
+  at each screen worth a kit, `pilot record stop`. Behaviour (menus, tabs, dialogs, panels under fields, carousels, form messages): `pilot explore KIT`.
   Several pages: `pilot crawl --max 8`.
 
 The command prints the kit folder, the mirror's measured fidelity, and where to read next. Inside a project, kits go
@@ -99,7 +100,7 @@ Never estimate a size, colour or font by eye, and never guess an API shape: both
 ### 4. Check
 
 ```bash
-pilot verify KIT http://localhost:3000/the/page     # pixels + exact per-element deltas + accessibility tree
+pilot verify KIT http://localhost:3000/the/page     # pixels + per-element deltas + accessibility tree + behaviour
 pilot contract KIT                                  # every recorded GET vs your backend: JSON shape differences
 ```
 
@@ -107,6 +108,12 @@ pilot contract KIT                                  # every recorded GET vs your
 element first shifts everything below it, which buttons are really divs). Fix in the order listed and re-run.
 Follow the codebase's own rules about when such checks run: if it reserves browser passes for the end of a
 feature, run them there, not after every edit.
+
+**A page that matches at rest is not done.** `verify` also opens every menu, dropdown, tab and dialog the capture
+recorded (`pilot explore KIT`, or `--states` on a site capture), the same way as on the original (click or hover),
+and checks that the same content appears: `states 1/4 … open`, then a `NOT WORKING` list. `pilot scaffold` mounts
+and wires the states it can place (see `SCAFFOLD.md`); wire the rest before calling the page finished. If a control you can see on the original is missing from `KIT/states/STATES.md`, run
+`pilot explore KIT` again with the page open, or drive it yourself (next section) and build what you observe.
 
 ### Captured data is private
 
@@ -119,9 +126,32 @@ and prepares a replacement map. Do not commit a kit, and do not mention kit file
 ```bash
 pilot snap                      # what is on the page, with refs: e12 button "Sign in"
 pilot click e12                 # or: pilot click "text=Sign in"  /  pilot click "#submit"
-pilot type e7 "hello" --enter
+pilot hover "text=For Providers"            # menus that open under the pointer
+pilot type e7 "hello" --enter   # fill REF TEXT replaces what the field holds; type REF "" --clear empties it
+pilot click 'role=button[name="Save"]'      # locators: text=  role=  label=  placeholder=  testid=  alt=  title=
+pilot check "label=Remember me"             # check / uncheck: checkboxes, radios, ARIA switches
+pilot upload "label=Resume" cv.pdf          # a file input, or the button that opens the file chooser
+pilot drag e5 e9                            # also: pilot drag e5 --by 140,0  (sliders, sortable lists, HTML5 drag and drop)
+pilot expect "text=Welcome back"            # assert: on screen within 5 s, or the command fails (--gone, --text STR)
 pilot shot --full -o page.png   # also: text, html, eval, console, net, cookies, wait, scroll, press, select
 ```
+
+Every action waits until its target is there, **enabled, at rest and not covered by something else** (`--timeout MS`,
+default 5000). A covered or disabled target fails with what is in the way instead of clicking whatever sits on top;
+`--force` acts anyway. When a locator matches several elements the first is used and the others are listed: pick one
+with a ref or `"text=Save >> nth=1"`. A pointer drawn in the page shows the person watching where each action lands
+(`pilot pointer off` to hide it; it is never in a capture or screenshot).
+
+JavaScript dialogs never block: an `alert` is closed, a `confirm` or `prompt` is dismissed unless `pilot dialog accept
+[TEXT]` was given first, and each is reported in the action's output. A move to **another site** is reported as a
+`WARNING` line: read it, because every later command acts there.
+
+Actions answer with what they changed: `appeared: div 240×180 at 1078,50 · "Practo Profile …"`, `new text`,
+`gone`, or `nothing visible changed`. That makes one command enough to learn what a control does. A state opened this way is saved with
+`pilot state save KIT NAME`: it records the action as the state's trigger, so the scaffold mounts and wires it (for
+a state several actions deep: `pilot state mark`, the actions, `pilot state save`). Do the same
+action on the original and on the rebuild (`--tab localhost`) and compare the two answers. Prefer this over a
+separate browser tool: only this one is the user's signed-in browser.
 
 Refs come from the latest `snap`; after the page changes, snap again. Input is real, trusted input in the user's
 own session, so treat it like using their keyboard:

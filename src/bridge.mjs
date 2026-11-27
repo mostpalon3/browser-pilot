@@ -70,7 +70,13 @@ class ExtBrowser {
     }
     return t ? { id: t.id, url: t.url || '', title: t.title || '', active: true, windowId: t.windowId } : null;
   }
-  async createTab(url, { active = false } = {}) { const t = await this.chrome('tabs.create', { url, active }); return { id: t.id, url, title: '', windowId: t.windowId }; }
+  async createTab(url, { active = false, group = process.env.BROWSER_PILOT_GROUP !== '0' } = {}) {
+    const t = await this.chrome('tabs.create', { url, active });
+    if (group) await this.group(t.id);   // tabs the agent opens sit together in a "Pilot" tab group
+    return { id: t.id, url, title: '', windowId: t.windowId };
+  }
+  /** Add a tab to the window's "Pilot" tab group. Quietly does nothing on an extension loaded before groups existed. */
+  group(tabId, opts = {}) { return this.request({ type: 'group', tabId, ...opts }, 8000).catch((e) => ({ ok: false, why: String(e.message) })); }
   closeTab(id) { return this.chrome('tabs.remove', id); }
   async activateTab(id) { const t = await this.chrome('tabs.update', id, { active: true }); return t; }
   async fetch(url, opts = {}) {
@@ -228,7 +234,7 @@ export class Session {
   constructor(bridge, browser, tabId) {
     this.bridge = bridge; this.browser = browser; this.tabId = tabId; this.key = browser.id + ':' + tabId;
     this.handlers = new Map(); this.enabled = new Set(); this.ctx = null; this.lastUsed = Date.now(); this.holds = 0;
-    this.sticky = false; this.closed = false; this.closeReason = ''; this.console = []; this.refHints = {}; this.state = {};
+    this.sticky = false; this.closed = false; this.closeReason = ''; this.console = []; this.refHints = {}; this.state = {}; this.dialogs = []; this.dialogSeen = 0; this.dialogPolicy = null;
   }
   send(method, params = {}, opts = {}) {
     if (this.closed) return Promise.reject(new Error('tab session closed: ' + this.closeReason));
@@ -250,6 +256,15 @@ export class Session {
     }
     if (method === 'Pilot.detached') return this._closed(params.reason === 'canceled_by_user' ? 'debugging was cancelled from the browser banner' : 'tab detached (' + params.reason + ')');
     if (method === 'Runtime.executionContextsCleared') this.ctx = null;
+    // A JavaScript dialog (alert, confirm, prompt, "leave this page?") freezes the page until it is answered, and
+    // nobody is there to answer it. It is answered at once by the tab's policy and kept for the next command to report.
+    if (method === 'Page.javascriptDialogOpening') {
+      const pol = this.dialogPolicy || {}, accept = params.type === 'alert' || params.type === 'beforeunload' ? true : !!pol.accept;
+      this.dialogs.push({ t: Date.now(), type: params.type, message: String(params.message || '').slice(0, 500), accepted: accept, text: accept && params.type === 'prompt' ? pol.text ?? params.defaultPrompt ?? '' : undefined });
+      if (this.dialogs.length > 50) this.dialogs.shift();
+      this.send('Page.handleJavaScriptDialog', { accept, ...(accept && params.type === 'prompt' ? { promptText: String(pol.text ?? params.defaultPrompt ?? '') } : {}) }).catch(() => {});
+      if (pol.once) this.dialogPolicy = null;
+    }
     if (method === 'Runtime.consoleAPICalled') this._log(params.type, (params.args || []).map((a) => a.value !== undefined ? (typeof a.value === 'string' ? a.value : JSON.stringify(a.value)) : (a.description || a.type)).join(' '));
     if (method === 'Runtime.exceptionThrown') this._log('exception', (params.exceptionDetails.exception && params.exceptionDetails.exception.description) || params.exceptionDetails.text);
     if (method === 'Log.entryAdded') this._log(params.entry.level, params.entry.text + (params.entry.url ? ' (' + params.entry.url + ')' : ''));
@@ -267,11 +282,17 @@ export class Session {
     await this.send(domain + '.enable', params || {});
     this.enabled.add(domain);
   }
+  /** Dialogs answered since the last report, as lines for a command's output. */
+  dialogNote() {
+    const fresh = this.dialogs.slice(this.dialogSeen); this.dialogSeen = this.dialogs.length;
+    return fresh.map((d) => `\ndialog (${d.type}): "${d.message}" → ${d.type === 'alert' ? 'closed' : d.type === 'beforeunload' ? 'left the page' : d.accepted ? 'accepted' + (d.text !== undefined ? ` with "${d.text}"` : '') : 'dismissed (to accept the next one: pilot dialog accept, then repeat the action)'}`).join('');
+  }
   async frameId() { return (await this.send('Page.getFrameTree')).frameTree.frame.id; }
 
   /** Isolated world: our code shares the DOM with the page but none of its (possibly patched) JS globals. */
   async world(force = false) {
     if (this.ctx && !force) return this.ctx;
+    if (!this.enabled.has('Page')) await this.enable('Page').catch(() => {});   // so dialogs are seen (and answered) from the first command on
     const { executionContextId } = await this.send('Page.createIsolatedWorld', { frameId: await this.frameId(), worldName: 'browser-pilot' });
     const probe = await this.send('Runtime.evaluate', { expression: 'typeof __bp', contextId: executionContextId, returnByValue: true });
     if (probe.result.value !== 'object') {

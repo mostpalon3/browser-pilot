@@ -130,6 +130,19 @@ async function exec(c) {
       const [ns, fn] = c.api.split('.');
       return await chrome[ns][fn](...(c.args || []));
     }
+    // Put a tab into this window's "Pilot" tab group (made on first use), so the tabs the agent opened are easy to
+    // tell from the person's own. ungroup takes it out again.
+    case 'group': {
+      if (!chrome.tabGroups || !chrome.tabs.group) return { ok: false, why: 'this browser has no tab groups' };
+      const tab = await chrome.tabs.get(c.tabId);
+      if (c.ungroup) { if (tab.groupId >= 0) await chrome.tabs.ungroup(c.tabId); return { ok: true }; }
+      const title = c.title || 'Pilot';
+      const have = (await chrome.tabGroups.query({ windowId: tab.windowId })).find((g) => g.title === title);
+      if (have) { if (tab.groupId !== have.id) await chrome.tabs.group({ tabIds: [c.tabId], groupId: have.id }); return { ok: true, groupId: have.id }; }
+      const groupId = await chrome.tabs.group({ tabIds: [c.tabId], createProperties: { windowId: tab.windowId } });
+      await chrome.tabGroups.update(groupId, { title, color: c.color || 'orange' });
+      return { ok: true, groupId, created: true };
+    }
     case 'detach': {
       for (const id of c.tabId == null ? [...attached] : [c.tabId]) await detach(id);
       return true;

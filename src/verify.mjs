@@ -1,10 +1,10 @@
 // `pilot verify`: compare a rebuild against a clone kit and say exactly what is off, in numbers a fixer can act on.
 import fs from 'node:fs';
 import path from 'node:path';
-import { settle, screenshot } from './control.mjs';
+import { settle, screenshot, clickAt, pressKey, navigate } from './control.mjs';
 import { startKitServer, withTempTab, scrollPass } from './clone.mjs';
 import * as png from './png.mjs';
-import { ensureDir, timeout, safeJson } from './util.mjs';
+import { ensureDir, timeout, safeJson, sleep } from './util.mjs';
 import { axTree, compareAx, formatAx } from './a11y.mjs';
 
 const key = (t) => String(t || '').toLowerCase().replace(/\s+/g, '');   // spacing between adjacent text nodes is not a text difference
@@ -57,7 +57,11 @@ export function compareLayout(ref, got, { tol = 2 } = {}) {
     const str = (name, k, w) => { if (a[k] !== undefined && String(a[k]) !== String(b[k] === undefined ? '' : b[k])) L.push({ t: `${name} ${b[k] === undefined ? 'none' : b[k]} → ${a[k]}`, w }); };
     if (key(r.text) !== key(g.text)) L.push({ t: `text ${q(g.text)} → ${q(r.text)}`, w: 6 });
     num('font-size', 'fs', 0.4, 4); str('weight', 'fw', 3);
-    if (a.ff && b.ff && a.ff.toLowerCase() !== b.ff.toLowerCase()) L.push({ t: `font ${b.ff} → ${a.ff}`, w: 5 });
+    // Compared by the family that draws the text, not the first name of the stack: a rebuild may rightly leave out a
+    // family the page never loaded. A kit from before that was recorded only has the first name; then a different
+    // name counts only together with a different box.
+    const fa = a.fu || a.ff, fb = b.fu || b.ff;
+    if (fa && fb && fa.toLowerCase() !== fb.toLowerCase() && (a.fu || Math.abs(g.box[2] - r.box[2]) > tol || Math.abs(g.box[3] - r.box[3]) > tol)) L.push({ t: `font ${fb} → ${fa}`, w: 5 });
     num('line-height', 'lh', 0.6, 2); num('letter-spacing', 'ls', 0.15, 3); str('color', 'c', 4);
     if (a.tt !== b.tt) str('transform', 'tt', 3);
     if (a.td !== b.td) str('decoration', 'td', 2);
@@ -110,6 +114,87 @@ function boxProps(a, b, L, canvas = false) {
 }
 
 const name = (it) => (it.text ? `${it.tag} ${q(it.text)}` : `${it.tag}${it.id ? '#' + it.id : it.cls ? '.' + it.cls.split('.')[0] : ''}${it.src ? ' ' + it.src : ''}`);
+
+const words = (t) => new Set(String(t || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3));
+/**
+ * Behaviour: for each hidden state the capture recorded (a menu, a dropdown, a tab, a dialog), act on the same control
+ * of the rebuild and see whether the same thing appears. A page can match pixel for pixel at rest and still have every
+ * menu dead; this is the check that says so.
+ */
+async function checkStates(s, dir, url, log) {
+  const all = ((safeJson((() => { try { return fs.readFileSync(path.join(dir, 'states', 'states.json'), 'utf8'); } catch { return ''; } })()) || {}).states || []);
+  // a carousel control is checked with its carousel (below), not as a state of its own
+  const list = all.filter((st) => (st.origin || 'explore') === 'explore' && st.trigger && st.trigger.name && !st.url && !st.trigger.slider).slice(0, 30);
+  const cars = ((safeJson((() => { try { return fs.readFileSync(path.join(dir, 'states', 'carousels.json'), 'utf8'); } catch { return ''; } })()) || {}).carousels || []).filter((c) => c.next || c.prev || c.autoplay);
+  if (!list.length && !cars.length) return null;
+  const rows = [];
+  await s.eval('scrollTo(0, 0)').catch(() => {});
+  for (const st of list) {
+    const t = st.trigger, field = t.action === 'invalid' || t.action === 'focus', action = t.action === 'hover' ? 'hover' : t.action === 'invalid' ? (t.when === 'empty' ? 'leave empty' : `type "${t.sample}" into`) : t.action === 'focus' ? 'focus' : 'click', row = { state: st.name, control: `${t.role} "${t.name}"`, action };
+    rows.push(row);
+    try {
+      // a field is found the way a person finds it: by its label or placeholder (or, where the rebuild kept them, its id or name)
+      let found = null;
+      if (field) for (const q of [t.selector && /^#[\w-]+$/.test(t.selector) ? t.selector : null, `label=${t.name}`, `placeholder=${t.name}`, `[name="${t.name}"]`].filter(Boolean)) { const pt = await s.call('point', q, null).catch(() => null); if (pt && /^(input|textarea|select)$/.test(pt.tag)) { found = { ref: pt.desc.split(' ')[0] }; break; } }
+      else found = await s.call('locate', t.name, t.role);
+      if (!found) { row.res = 'no control'; row.note = field ? `no field is labelled "${t.name}"` : `nothing on the page is called "${t.name}"`; continue; }
+      await s.call('blurNow').catch(() => {});
+      await s.call('markVisible');
+      const p = await s.call('point', found.ref, null);
+      if (action === 'hover') await s.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y }); else await clickAt(s, p.x, p.y);
+      if (t.action === 'invalid') { if (t.when !== 'empty' && t.sample) { await s.call('focus', found.ref, null, true); await s.send('Input.insertText', { text: String(t.sample) }); } await sleep(120); await s.call('blurNow'); }
+      await sleep(350); await settle(s, { quiet: 400, max: 4000, dom: true });
+      const ch = await s.call('changes', { text: true });
+      if (ch.fresh || ch.navigated) { row.res = 'navigates'; row.note = `it goes to ${ch.url} instead of opening something`; await navigate(s, url); await settle(s, { max: 8000 }); continue; }
+      const want = words([...(st.added || []), ...(st.appeared || []).map((r) => r.text)].join(' ')), got = words([...ch.added, ...ch.roots.map((r) => r.text)].join(' '));
+      const hit = [...want].filter((w) => got.has(w)).length, share = want.size ? hit / want.size : null;
+      if (!ch.count && !ch.added.length) { row.res = 'nothing'; row.note = t.action === 'invalid' ? `the field shows no message${st.added && st.added[0] ? ` (the original says "${String(st.added[0]).slice(0, 60)}")` : ''}` : `${action === 'hover' ? 'hovering' : action === 'focus' ? 'focusing' : 'clicking'} it changes nothing`; if (field) { await s.call('clearField', found.ref).catch(() => {}); } continue; }
+      if (share == null || share >= 0.6) row.res = 'opens';
+      else { row.res = 'different'; row.note = `something appears, but only ${Math.round(share * 100)}% of the original's text is in it`; }
+      // put the page back
+      if (field) { await s.call('clearField', found.ref).catch(() => {}); await pressKey(s, 'Escape').catch(() => {}); await s.call('blurNow').catch(() => {}); await sleep(200); continue; }
+      if (action === 'hover') await s.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+      await pressKey(s, 'Escape').catch(() => {}); await sleep(250);
+      if ((await s.call('changes')).count) { const p2 = await s.call('point', found.ref, null).catch(() => null); if (p2 && action === 'click') { await clickAt(s, p2.x, p2.y); await sleep(300); } }
+      if ((await s.call('changes')).count) { await navigate(s, url); await settle(s, { max: 8000 }); }
+    } catch (e) { row.res = 'error'; row.note = String(e.message).split('\n')[0].slice(0, 120); await navigate(s, url).catch(() => {}); }
+  }
+  // carousels: the rebuild's own carousels are found by their shape, and each has to move the way the original's did
+  if (cars.length) {
+    await navigate(s, url).catch(() => {}); await settle(s, { max: 8000 });
+    const mine = await s.call('carousels').catch(() => []);
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i], row = { state: `carousel-${i + 1}`, control: `carousel of ${c.real} items`, action: c.next || c.prev ? 'click the arrows of' : 'watch' };
+      rows.push(row);
+      try {
+        const m = mine.find((x) => Math.abs(x.step - c.step) <= 2 && x.count === c.count) || mine.find((x) => Math.abs(x.step - c.step) <= 2);
+        if (!m) { row.res = 'no control'; row.note = `no row of ${c.count} slides ${c.step}px apart is on the page`; continue; }
+        await s.call('point', m.clip.ref, null); await settle(s, { quiet: 300, max: 2000, dom: true });
+        const at = async () => (await s.call('carouselAt', m.track.ref, m.clip.ref)).x;
+        if (c.autoplay) {
+          const x0 = await at(); let moved = false;
+          for (let t0 = Date.now(); Date.now() - t0 < c.autoplay * 1.6 + 800 && !moved;) { await sleep(250); moved = Math.abs((await at()) - x0) >= c.step / 2; }
+          if (!moved) { row.res = 'nothing'; row.note = `it does not move by itself (the original advances every ${c.autoplay}ms)`; continue; }
+        }
+        if (c.next || c.prev) {
+          let ok = false;
+          for (const a of m.arrows) { const x0 = await at(), p = await s.call('point', a.ref, null).catch(() => null); if (!p) continue; await clickAt(s, p.x, p.y); await sleep(Math.max(600, (c.ms || 0) + 300)); if (Math.abs((await at()) - x0) >= c.step / 2) { ok = true; break; } }
+          if (!ok) { row.res = 'nothing'; row.note = m.arrows.length ? 'none of its arrows moves it' : 'it has no arrows'; continue; }
+        }
+        row.res = 'opens';
+      } catch (e) { row.res = 'error'; row.note = String(e.message).split('\n')[0].slice(0, 120); }
+    }
+  }
+  if (log) log(`behaviour: ${rows.filter((r) => r.res === 'opens').length}/${rows.length} hidden states, messages and carousels behave as on the original`);
+  return { total: rows.length, ok: rows.filter((r) => r.res === 'opens').length, more: all.length - list.length, rows };
+}
+function formatStates(st) {
+  if (!st) return [];
+  const L = [`states  ${st.ok}/${st.total} behaviours (menus, dropdowns, tabs, dialogs, field messages, carousels) work as on the original`];
+  const bad = st.rows.filter((r) => r.res !== 'opens');
+  if (bad.length) L.push('NOT WORKING (the control exists on the original and reveals UI; on the rebuild it does not)', ...bad.slice(0, 12).map((r) => `  ${r.action} ${r.control}: ${r.note || r.res}   → the original's markup and styles: states/${r.state}/`));
+  return L;
+}
 
 export function formatReport(px, cmp, { threshold, files, ax }) {
   const L = [];
@@ -177,7 +262,21 @@ export const commands = {
       if (!url) { srv = await startKitServer(dir, { port: 0 }); url = srv.url + '/'; ctx.log('no URL given: verifying the kit\'s own mirror'); }
       else if (!/^[a-z]+:/i.test(url)) url = 'http://' + url;
       ctx.log(`rendering ${url} at ${vw}×${kit.viewport.vh}…`);
+      // A carousel that plays by itself is on some other slide by the time the picture is taken. Where the capture
+      // recorded one, the rebuild's slow timers (a second or more) are held back until the look has been compared.
+      const autoplay = ((safeJson((() => { try { return fs.readFileSync(path.join(dir, 'states', 'carousels.json'), 'utf8'); } catch { return ''; } })()) || {}).carousels || []).some((c) => c.autoplay) && !f['live-timers'];
       const got = await timeout(withTempTab(ctx.bridge, browser, url, { vw, vh: width && width < 700 ? 844 : kit.viewport.vh }, async (s) => {
+        let held = null;
+        if (autoplay) {
+          await s.enable('Page');
+          held = (await s.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const q = [], si = setInterval, st = setTimeout; let go = false;
+            window.setInterval = function (fn, ms, ...a) { if (go || !(ms >= 1000)) return si(fn, ms, ...a); q.push(() => si(fn, ms, ...a)); return 0; };
+            window.setTimeout = function (fn, ms, ...a) { if (go || !(ms >= 1000)) return st(fn, ms, ...a); q.push(() => st(fn, ms, ...a)); return 0; };
+            window.__bpTimersGo = () => { go = true; q.splice(0).forEach((f) => f()); }; })();` })).identifier;
+          const loaded = s.waitEvent('Page.loadEventFired', () => true, 20000).catch(() => null);
+          await s.send('Page.reload', {}); await loaded; s.ctx = null;
+        }
+        const release = async () => { if (!held) return; await s.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: held }).catch(() => {}); await s.eval('window.__bpTimersGo && window.__bpTimersGo()', { main: true }).catch(() => {}); held = null; };
         await settle(s, { max: 12000 });
         // development-only overlays of the rebuild's tooling are not part of the page
         await s.eval(`document.querySelectorAll('nextjs-portal,vite-error-overlay,#webpack-dev-server-client-overlay,#__next-build-watcher,[data-nextjs-toast],[data-nextjs-dev-tools-button],astro-dev-toolbar,#nuxt-devtools-container,#__svelte-inspector-host').forEach((e) => e.remove())`).catch(() => {});
@@ -191,8 +290,12 @@ export const commands = {
           if (!root) lay.items = lay.items.filter((i) => i.box[1] < sec.box[3] + 200);
           return { shot, lay };
         }
-        return { shot: await screenshot(s, { full: true, decoded: true }), lay: await s.call('layout', {}), ax: await axTree(s).catch(() => null) };
-      }), 120000, 'rendering the rebuild');
+        const whole = { shot: await screenshot(s, { full: true, decoded: true }), lay: await s.call('layout', {}), ax: await axTree(s).catch(() => null) };
+        await release();
+        // behaviour is only asked of a rebuild (a URL was given); the kit's own static mirror has no scripts to open anything
+        if (ctx.args[1] && !width && !f['no-states']) whole.states = await checkStates(s, dir, url, ctx.log).catch((e) => ({ total: 0, ok: 0, rows: [], error: String(e.message).split('\n')[0] }));
+        return whole;
+      }), 300000, 'rendering the rebuild');
 
       const px = png.diff(refImg, got.shot.image);
       const cmp = compareLayout(refLayout, got.lay);
@@ -206,7 +309,16 @@ export const commands = {
       const ax = refAx && got.ax ? compareAx(refAx, got.ax.nodes) : null;
       if (got.ax) fs.writeFileSync(path.join(out, 'a11y.txt'), got.ax.text + '\n');
       const rep = formatReport(px, cmp, { threshold, ax, files: [path.join(out, 'clone.png'), path.join(out, 'diff.png'), path.join(out, 'report.json')] });
-      return `verify  ${url}${sec ? `  vs section ${sec.name}` : ''}\n` + rep.text;
+      let text = rep.text;
+      const sts = got.states && got.states.total ? got.states : null;
+      if (sts) {
+        try { const rj = path.join(out, 'report.json'), cur = JSON.parse(fs.readFileSync(rj, 'utf8')); cur.states = sts; fs.writeFileSync(rj, JSON.stringify(cur, null, 1)); } catch {}
+        const lines = text.split('\n'), at = lines.findIndex((l) => /^result /.test(l));
+        lines.splice(at < 0 ? lines.length : at, 0, ...formatStates(sts));
+        text = lines.join('\n');
+        if (sts.ok < sts.total) text = text.replace(/^result  PASS.*$/m, `result  ALMOST: the page matches at rest, but ${sts.total - sts.ok} hidden state${sts.total - sts.ok === 1 ? ' does' : 's do'} not open as in the original (listed above)`);
+      }
+      return `verify  ${url}${sec ? `  vs section ${sec.name}` : ''}\n` + text;
     } finally { if (srv) srv.child.kill(); }
   },
 };

@@ -64,8 +64,15 @@ export function buildId() {
 }
 
 export function slugify(s, max = 48) {
-  return String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max).replace(/-+$/, '') || 'x';
+  const full = String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return cutAtWord(full, max) || 'x';
+}
+/** Shorten a dash-separated name without ending in half a word ("…-in-bangalor"). */
+function cutAtWord(s, max) {
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max), at = cut.lastIndexOf('-');
+  return (s[max] === '-' || at < max / 2 ? cut : cut.slice(0, at)).replace(/-+$/, '');
 }
 
 export function fmtBytes(n) {

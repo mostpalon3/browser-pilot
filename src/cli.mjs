@@ -9,6 +9,7 @@ import { ROOT, HOME, EXT_DIR, ensureConfig, buildId, sleep, ensureDir } from './
 const HELP = `Browser Pilot: drive and clone pages in the browser you are already using (Brave/Chrome/Edge/Arc).
 
   pilot setup                      one-time: pair + show how to load the extension
+  pilot help COMMAND               the help for one command (also: pilot COMMAND --help). It never runs the command.
   pilot status                     daemon, connected browsers, active tab
 
 CLONE
@@ -24,22 +25,38 @@ CLONE
   pilot pick                       click any element in the browser; returns its ref for clone --ref
   pilot target [DIR]               what the codebase here is built with and its house rules
   pilot map KIT [DIR]              (re)write KIT/PORT.md: route file, components to reuse, tokens, missing API routes
-  pilot verify KIT [URL]           compare a rebuild with the kit: pixels, per-element style deltas, accessibility tree
+  pilot verify KIT [URL]           compare a rebuild with the kit: pixels, per-element style deltas, accessibility tree,
+                                   and BEHAVIOUR: every menu, dropdown, tab or dialog the capture found is opened on the
+                                   rebuild the same way (click or hover) and must show the same content (--no-states skips)
       --section N  --selector CSS  --width 390  --threshold 0.97
   pilot contract KIT [BASE_URL]    replay every recorded GET against your backend and diff the JSON shapes
   pilot serve KIT [--replay]       run the kit: static mirror + recorded API, or the original app replayed offline
   pilot record start|stop          log a flow as it is clicked through: steps, screens, what appeared, API calls
-  pilot explore [KIT]              discover hidden UI states (menus, tabs, dialogs) behind a write guard
+  pilot explore [KIT]              discover behaviour behind a write guard and save it for the scaffold to replay:
+                                   · hidden states: ARIA controls, plain elements that open a panel on click or hover,
+                                     search and location boxes that open one when focused
+                                   · carousels: slides, step, arrows, dots, looping, autoplay (found by shape, not class)
+                                   · forms: each field's rules, and the message shown when it is left empty or given a
+                                     value of the wrong kind. Nothing is submitted.
+      --max 14 (states)  --fields 12  --no-forms  --no-carousels  --writes (only under pilot sim)
+  pilot state save KIT [NAME]      save what the last click, hover or typing opened as a state of the kit, with that
+                                   action as its trigger (so the scaffold wires it). For a state several actions deep:
+                                   pilot state mark, then the actions, then pilot state save.
   pilot crawl [--max 8]            clone several pages of the site (same origin, read-only navigation)
-  pilot scrub KIT --find|--map F   find / replace personal data captured from a signed-in session
+  pilot scrub KIT|SITE --find|--map F   find / replace personal data captured from a signed-in session. The signed-in
+                                   account's own details are found exactly (from the recorded "who am I" answers) and listed first.
 
 WHOLE SITE
   pilot site [URL] [--states]      capture EVERY route of the site (background tab, read-only): one kit per route template,
                                    API per route, breakpoints sampled, link graph. --max 30  --include RE  --exclude RE
+                                   Takes minutes (about 30 s a route with --states): run it in the background. If the
+                                   connection drops it waits and retries; if the caller goes away it stops.
   pilot site add SITE URL...       add pages the crawl could not reach
+  pilot site add SITE --retry      try again everything an earlier run could not open or did not get to
   pilot scaffold SITE|KIT          write every captured route into the codebase here, in ITS stack: route files, one
                                    component per section, exact styles (Tailwind classes or CSS), assets, fonts, links.
       --into DIR  --dry-run  --force (replace existing files)  --static (plain HTML + CSS)  --only /a,/b
+      --open-routes (parameterised pages answer any address, not only the ones seen on the original)
   pilot site verify SITE [BASE]    render each scaffolded route and compare it with its kit; writes COVERAGE.md
 
 SIMULATE (screens that cannot be reached for real: after a payment or submit, behind a plan, loading/empty/error)
@@ -56,16 +73,44 @@ SIMULATE (screens that cannot be reached for real: after a payment or submit, be
 DRIVE
   pilot tabs | use TAB | open URL [--bg] | goto URL | back | forward | reload | close [TAB]
   pilot snap [--viewport]          interactive elements + text with refs (e1, e2, ...)
-  pilot click REF | hover REF | type REF TEXT [--enter] [--clear] | press KEY | select REF VALUE
+  pilot click REF | hover REF | type REF TEXT [--enter] [--clear] | fill REF TEXT | press KEY | select REF VALUE
+  pilot check REF | uncheck REF | upload REF FILE... | drag REF TO_REF | drag REF --by DX,DY
+                                   Every action waits until its target is there, enabled, at rest and not covered by
+                                   something else (--timeout 5000; --force skips the covered/disabled checks), then
+                                   reports what it changed: what appeared, moved, new text, what went away, and any
+                                   move to another site. upload works on a file input or on the button that opens the
+                                   chooser. drag handles sliders, sortable lists and HTML5 drag and drop.
+  pilot dialog [accept [TEXT] | dismiss | log]   alert/confirm/prompt never block: alerts are closed, confirm and
+                                   prompt are dismissed unless "pilot dialog accept" was given first; each is reported.
+  pilot resize W [H] | reset       lay the page out at another size (the window is not touched)
+  pilot group [TAB] | group off    tabs pilot opens sit in a "Pilot" tab group; this adds (or takes out) another tab
+  pilot pointer on|off             a pointer drawn in the page shows where each action lands (on by default; it is
+                                   never part of a capture or screenshot, and fades when idle)
+  pilot expect REF [--gone] [--text STR] [--timeout MS]   assert that something is (not) on screen; fails otherwise
   pilot scroll down|up|top|bottom|REF | wait MS|SELECTOR|text=...|idle
   pilot shot [--full] [--ref R] [-o FILE] | text | html [SELECTOR] | eval JS [--isolated]
-  pilot console | net [--bodies] | cookies | guard on|off | detach | stop
+  pilot console [--filter RE] [--level error] | net [--bodies] | cookies | guard on|off | detach | stop
 
 Target: the active tab of the browser you used last. Override with --tab ID|text and --browser NAME.
-REF can be a snapshot ref (e12), a CSS selector, or text=Visible label.`;
+REF can be a snapshot ref (e12), a CSS selector, or a locator: text=Visible label · role=button[name="Save"] ·
+label=Email · placeholder=Search · testid=submit · alt=Logo · title=Close. When several elements match, the first is
+used and the others are listed; pick another with "text=Save >> nth=1".`;
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
+
+/** The part of the help that is about one command. `pilot site --help` must explain, never start a crawl. */
+function helpFor(name) {
+  const lines = HELP.split('\n'), head = new RegExp('(?:^  pilot |[|·] (?:pilot )?)' + name.replace(/[^\w-]/g, '') + '(?![\\w-])'), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^  pilot /.test(lines[i]) || !head.test(lines[i])) continue;
+    out.push(lines[i]);
+    while (i + 1 < lines.length && /^ {6,}\S/.test(lines[i + 1])) out.push(lines[++i]);
+  }
+  return out.length ? [`pilot ${name}`, '', ...out, '', 'Nothing was run. All commands: pilot help'].join('\n') : HELP;
+}
+const dashes = argv.indexOf('--'), own = dashes < 0 ? argv : argv.slice(0, dashes);
+const wantsHelp = !!cmd && cmd !== 'help' && (own.slice(1).includes('--help') || own[1] === '-h' || own[1] === 'help');
 const cfg = ensureConfig();
 const LOG = path.join(HOME, 'daemon.log');
 
@@ -136,9 +181,11 @@ async function setup() {
   }
   const bin = path.join(os.homedir(), '.local', 'bin'), binLink = path.join(bin, 'pilot');
   try {
-    if (fs.existsSync(bin) && !fs.existsSync(binLink)) { fs.symlinkSync(path.join(ROOT, 'bin/pilot'), binLink); notes.push(`command  ${binLink}`); }
-    else if (fs.existsSync(binLink)) notes.push(`command  ${binLink}`);
-  } catch {}
+    ensureDir(bin);
+    if (!fs.existsSync(binLink)) fs.symlinkSync(path.join(ROOT, 'bin/pilot'), binLink);
+    const onPath = (process.env.PATH || '').split(path.delimiter).some((d) => path.resolve(d) === bin);
+    notes.push(`command  ${binLink}${onPath ? '' : `   (not on your PATH yet: add  export PATH="$HOME/.local/bin:$PATH"  to your shell profile, or call ${path.join(ROOT, 'bin/pilot')})`}`);
+  } catch (e) { notes.push(`command  could not link pilot into ${bin}: ${e.message}. Call ${path.join(ROOT, 'bin/pilot')}`); }
   await ensureDaemon();
   let st = await daemonStatus();
   for (let i = 0; i < 20 && st && !st.browsers; i++) { await sleep(200); st = await daemonStatus(); }
@@ -161,7 +208,9 @@ async function setup() {
 }
 
 try {
-  if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') console.log(HELP);
+  if (!cmd || cmd === '--help' || cmd === '-h' || (cmd === 'help' && !argv[1])) console.log(HELP);
+  else if (cmd === 'help') console.log(helpFor(argv[1]));
+  else if (wantsHelp) console.log(helpFor(cmd));
   else if (cmd === 'setup') await setup();
   else if (cmd === 'stop') { const st = await daemonStatus(); if (st && !st.foreign) await request('/shutdown').catch(() => {}); console.log(st ? 'daemon stopped; tabs released' : 'daemon was not running'); }
   else if (cmd === 'daemon') await import('./daemon.mjs');

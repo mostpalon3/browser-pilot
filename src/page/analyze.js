@@ -17,6 +17,21 @@
     return '#' + h(m[1]) + h(m[2]) + h(m[3]) + (m[4] != null && Number(m[4]) < 1 ? h(Number(m[4]) * 255) : '');
   };
   const fam0 = (f) => (f || '').split(',')[0].trim().replace(/^["']|["']$/g, '');
+  // The family that actually draws the text: the first of the stack that this page can render (a generic name, a
+  // loaded @font-face, or a font installed here). "Lato, Verdana" on a page that never loaded Lato is Verdana.
+  const GENERIC = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-serif|ui-sans-serif|ui-monospace|ui-rounded|emoji|math|fangsong|-apple-system|blinkmacsystemfont)$/i;
+  const famOk = new Map();
+  let mctx = null;
+  const hasFam = (name) => {
+    const k = name.toLowerCase();
+    if (famOk.has(k)) return famOk.get(k);
+    let ok = GENERIC.test(name);
+    if (!ok) { try { for (const f of doc.fonts) if (f.status === 'loaded' && f.family.replace(/^["']|["']$/g, '').toLowerCase() === k) { ok = true; break; } } catch (e) {} }
+    if (!ok) { try { mctx = mctx || doc.createElement('canvas').getContext('2d'); const w = (font) => { mctx.font = font; return mctx.measureText('mmmmmmmmlliWW@1 gq').width; }; ok = ['monospace', 'serif'].some((g) => w(`72px "${name.replace(/"/g, '')}", ${g}`) !== w(`72px ${g}`)); } catch (e) {} }
+    famOk.set(k, ok);
+    return ok;
+  };
+  const usedFam = (f) => { const list = (f || '').split(',').map((x) => x.trim().replace(/^["']|["']$/g, '')).filter(Boolean); return list.find(hasFam) || list[list.length - 1] || ''; };
   const slug = (s) => norm(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
   const box4 = (cs, p, sfx = '') => {
     const t = px(cs[p + 'Top' + sfx]), r = px(cs[p + 'Right' + sfx]), b = px(cs[p + 'Bottom' + sfx]), l = px(cs[p + 'Left' + sfx]);
@@ -521,7 +536,7 @@
       if (el.classList.length) e.cls = cut([...el.classList].slice(0, 3).join('.'), 60);
       if (t) {
         e.text = cut(t, 140);
-        e.s = { fs: px(cs.fontSize), fw: cs.fontWeight, ff: fam0(cs.fontFamily), lh: cs.lineHeight === 'normal' ? 'normal' : px(cs.lineHeight), ls: cs.letterSpacing === 'normal' ? 0 : px(cs.letterSpacing), c: hex(cs.color), ta: cs.textAlign, tt: cs.textTransform, td: cs.textDecorationLine };
+        e.s = { fs: px(cs.fontSize), fw: cs.fontWeight, ff: fam0(cs.fontFamily), fu: usedFam(cs.fontFamily), lh: cs.lineHeight === 'normal' ? 'normal' : px(cs.lineHeight), ls: cs.letterSpacing === 'normal' ? 0 : px(cs.letterSpacing), c: hex(cs.color), ta: cs.textAlign, tt: cs.textTransform, td: cs.textDecorationLine };
       } else e.s = {};
       if (media) e.src = tag === 'img' ? (el.currentSrc || el.src || '').split('/').pop().split('?')[0].slice(0, 60) : tag;
       if (hasBox) {

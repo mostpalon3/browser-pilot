@@ -451,27 +451,83 @@ async function contract(ctx) {
 }
 
 // ---- personal data ---------------------------------------------------------------------------------------------
-const PII = [['email', /[\w.+-]+@[\w-]+\.[\w.-]{2,}/g], ['phone', /(?:\+?1[\s.-]?)?\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g], ['ssn', /\b\d{3}-\d{2}-\d{4}\b/g], ['long id', /\b[A-Z]{0,3}\d{9,}\b/g],
+const PII = [['email', /[\w.+-]+@[\w-]+\.[\w.-]{2,}/g], ['phone', /\+\d[\d\s-]{8,16}\d\b/g], ['phone', /(?:\+?1[\s.-]?)?\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g], ['ssn', /\b\d{3}-\d{2}-\d{4}\b/g], ['long id', /\b[A-Z]{0,3}\d{9,}\b/g],
   ['street address', /\b\d{1,5}\s+(?:[A-Z][a-z]+\s){1,3}(?:St|Street|Ave|Avenue|Rd|Road|Blvd|Dr|Drive|Ln|Lane|Way|Ct|Court|Pl|Place|Pkwy|Hwy)\b\.?/g], ['token', /\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}\b/g], ['date of birth', /\b(?:dob|birth\w*)["']?\s*[:=]\s*["']?(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4})/gi]];
 const TEXT_EXT = /\.(html?|css|json|md|txt|js|mjs|svg|xml|csv)$/i;
 
+// Requests that answer "who is signed in", and the fields of the answer that identify that person.
+const WHOAMI = /(logged.?in|current.?user|who.?am.?i|\/me(\/|$)|\/self(\/|$)|profile|account|session|user.?(details|info|data))/i;
+const WHO_KEY = /^(first_?name|last_?name|full_?name|display_?name|name|user_?name|email|e_?mail|phone|phone_?number|mobile|mobile_?number|contact_?number|dob|date_?of_?birth|address|id|user_?id|account_?id|customer_?id|patient_?id|member_?id)$/i;
+/**
+ * The signed-in person's own details, read from the recorded "who am I" answers of a kit: value → { key, from }.
+ * These are exact strings, so they can be found everywhere in a capture without guessing by pattern.
+ */
+export function accountValues(kitDir) {
+  const out = new Map(), dir = path.join(kitDir, 'api', 'calls');
+  let names = []; try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).slice(0, 400); } catch { return out; }
+  for (const f of names) {
+    if (!WHOAMI.test(f)) continue;
+    const call = safeJson(read(path.join(dir, f)));
+    if (!call || !call.request || !call.response || !/^GET$/i.test(call.request.method || 'GET')) continue;
+    let p = ''; try { p = new URL(call.request.url).pathname; } catch { continue; }
+    if (!WHOAMI.test(p)) continue;
+    let body = call.response.body; if (typeof body === 'string') body = safeJson(body);
+    (function walkBody(o, d) {
+      if (!o || typeof o !== 'object' || d > 3) return;
+      for (const [k, v] of Object.entries(Array.isArray(o) ? {} : o)) {
+        if (v && typeof v === 'object') { walkBody(v, d + 1); continue; }
+        if (!WHO_KEY.test(k) || (typeof v !== 'string' && typeof v !== 'number')) continue;
+        const s = String(v).trim();
+        if (/id$/i.test(k) ? !/^\w{5,40}$/.test(s) : s.length < 3 || s.length > 80) continue;
+        if (!out.has(s)) out.set(s, { key: k, from: `${call.request.method || 'GET'} ${p}` });
+      }
+    })(body, 0);
+  }
+  return out;
+}
+/** A long number that is far more likely a constant or a timestamp than somebody's id. */
+function looksLikeConstant(v) {
+  if (!/^\d{9,16}$/.test(v)) return false;
+  const b = BigInt(v), pow2 = (x) => x > 0n && (x & (x - 1n)) === 0n;
+  if (pow2(b) || pow2(b + 1n) || pow2(b - 1n)) return true;                 // 2^n and the masks next to it
+  if (b < (1n << 33n) && (b & 0xFFFn) === 0n) return true;                  // bit flags
+  if (/^(\d)\1+$/.test(v) || /^(\d{2,4})\1+$/.test(v)) return true;         // 1111111111, 285714285714
+  const n = Number(v);
+  return (v.length === 10 && n >= 1e9 && n < 2.2e9) || (v.length === 13 && n >= 1e12 && n < 2.2e12);   // Unix time in s / ms
+}
+const KIND_RANK = { account: 0, email: 1, phone: 2, token: 3, ssn: 4, 'date of birth': 5, 'street address': 6, 'long id': 7 };
+
 async function scrub(ctx) {
-  if (!ctx.args[0]) throw new Error('Usage: pilot scrub KIT --find   |   pilot scrub KIT --map FILE.json');
+  if (!ctx.args[0]) throw new Error('Usage: pilot scrub KIT|SITE --find   |   pilot scrub KIT|SITE --map FILE.json     (a site capture is scrubbed as a whole: every route)');
   const kitDir = path.resolve(ctx.cwd, ctx.args[0]);
   if (!exists(path.join(kitDir, 'kit.json'))) throw new Error(`Not a clone kit: ${kitDir}`);
-  const files = walk(kitDir, { depth: 8, max: 20000, filter: (f) => TEXT_EXT.test(f) && !/\/(serve\.mjs|scrub-map\.json|code\/scripts\/|code\/sources\/|mirror\/assets\/css\/)/.test(f.replace(kitDir, '')) });
+  const files = walk(kitDir, { depth: 8, max: 20000, filter: (f) => TEXT_EXT.test(f) && !/\/(serve\.mjs|scrub-map\.json|scrubbed\.json|code\/scripts\/|code\/sources\/|mirror\/assets\/css\/)/.test(f.replace(kitDir, '')) });
   const mapFile = ctx.flags.map && ctx.flags.map !== true ? path.resolve(ctx.cwd, ctx.flags.map) : path.join(kitDir, 'scrub-map.json');
   if (!ctx.flags.map || ctx.flags.find) {
-    const found = new Map();
-    for (const f of files) { const t = read(f); for (const [kind, re] of PII) { re.lastIndex = 0; let m; while ((m = re.exec(t))) { const v = (m[1] || m[0]).trim(); if (v.length < 6 || /^(0+|1234567890?)$/.test(v.replace(/\D/g, '')) || /example\.|sentry|w3\.org|schema\.org|@\d+x|@font|@media|@import/i.test(v)) continue; const e = found.get(v) || { kind, n: 0, files: new Set() }; e.n++; e.files.add(rel(kitDir, f).split('/')[0]); found.set(v, e); } } }
-    const sto = safeJson(read(path.join(kitDir, 'structure', 'meta.json')), {});
-    const list = [...found.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 120);
+    const found = new Map(), where = (f) => { const r = rel(kitDir, f).split('/'); return r[0] === 'routes' && r.length > 2 ? r[2] : r[0]; };
+    // the signed-in person's own details are known exactly: the recorded "who am I" answers name them
+    const kits = exists(path.join(kitDir, 'site.json')) ? (safeJson(read(path.join(kitDir, 'site.json'))) || { routes: [] }).routes.map((r) => path.join(kitDir, r.kit)) : [kitDir];
+    const mine = new Map(); for (const k of kits) for (const [v, info] of accountValues(k)) if (!mine.has(v)) mine.set(v, info);
+    const exact = new Map();
+    for (const f of files) { const t = read(f), script = /\.(m?js|css)$/i.test(f);
+      for (const [v, info] of mine) { const c = t.split(v).length - 1; if (c) { const e = exact.get(v) || { kind: 'account', n: 0, files: new Set(), text: 0, why: `${info.key} in ${info.from}` }; e.n += c; e.text += c; e.files.add(where(f)); exact.set(v, e); } }
+      for (const [kind, re] of PII) { re.lastIndex = 0; let m; while ((m = re.exec(t))) { const v = (m[1] || m[0]).trim().replace(/[.,;:]+$/, ''); if (v.length < 6 || /^(0+|1234567890?)$/.test(v.replace(/\D/g, '')) || /example\.|sentry|w3\.org|schema\.org|@\d+x|@font|@media|@import/i.test(v)) continue; const e = found.get(v) || { kind, n: 0, files: new Set(), text: 0 }; e.n++; if (!script) e.text++; e.files.add(where(f)); found.set(v, e); } } }
+    const digits = new Map([...mine].filter(([v]) => v.replace(/\D/g, '').length >= 7).map(([v, info]) => [v.replace(/\D/g, ''), info]));
+    for (const [v, e] of exact) found.set(v, e);
+    for (const [v, e] of found) { const d = digits.get(v.replace(/\D/g, '')); if (d && e.kind !== 'account') { e.kind = 'account'; e.why = `${d.key} in ${d.from}`; } }
+    // numbers that are constants or timestamps, or that only ever appear inside scripts and stylesheets, are not people
+    const noise = ([v, e]) => e.kind === 'long id' && (e.text === 0 || looksLikeConstant(v));
+    const all = [...found.entries()], shown = ctx.flags.all ? all : all.filter((x) => !noise(x)), dropped = all.length - shown.length;
+    const list = shown.sort((a, b) => (KIND_RANK[a[1].kind] ?? 9) - (KIND_RANK[b[1].kind] ?? 9) || b[1].n - a[1].n).slice(0, 200);
     const prev = safeJson(read(mapFile), {}), map = {};
     for (const [v] of list) map[v] = prev[v] || '';
     fs.writeFileSync(mapFile, JSON.stringify(map, null, 1));
-    void sto;
-    return [`scanned ${files.length} text files in ${kitDir}`, `${list.length} candidate personal strings (pattern-based: emails, phones, ids, addresses, tokens):`, ...list.slice(0, 45).map(([v, e]) => `  ${e.kind.padEnd(14)} ×${String(e.n).padEnd(4)} ${v.slice(0, 60)}   in ${[...e.files].slice(0, 4).join(', ')}`), list.length > 45 ? `  … ${list.length - 45} more in the map file` : '',
-      '', `A replacement map was written to ${mapFile}. Fill in a fictional value for each entry you want replaced (leave "" to keep it),`, 'ADD the names it cannot detect by pattern (the account holder, family members, doctors, employers), then run:', `  pilot scrub ${ctx.args[0]} --map ${rel(ctx.cwd, mapFile)}`,
+    const acct = list.filter(([, e]) => e.kind === 'account');
+    return [`scanned ${files.length} text files in ${kitDir}`,
+      acct.length ? `ACCOUNT  the signed-in person's own details are in this capture (${acct.length} value${acct.length === 1 ? '' : 's'}, from ${[...new Set(acct.map(([, e]) => e.why.split(' in ')[1]))].slice(0, 2).join(', ')}). They are listed first: replace them before \`pilot scaffold\`, or they are written into the generated pages.` : '',
+      `${list.length} candidate personal strings (the account's own values, then by pattern: emails, phones, tokens, ids, addresses):`, ...list.slice(0, 45).map(([v, e]) => `  ${e.kind.padEnd(14)} ×${String(e.n).padEnd(4)} ${v.slice(0, 60)}   ${e.why ? `(${e.why}) ` : ''}in ${[...e.files].slice(0, 4).join(', ')}`), list.length > 45 ? `  … ${list.length - 45} more in the map file` : '',
+      dropped ? `left out ${dropped} long number${dropped === 1 ? '' : 's'} that look like constants or timestamps, or occur only inside scripts (list them too: --find --all)` : '',
+      '', `A replacement map was written to ${mapFile}. Fill in a fictional value for each entry you want replaced (leave "" to keep it),`, 'ADD the names it cannot detect (family members, other real people shown on the pages: doctors, sellers, employers), then run:', `  pilot scrub ${ctx.args[0]} --map ${rel(ctx.cwd, mapFile)}`,
       'Screenshots (screens/, sections/*/screenshot.png) are images and cannot be scrubbed: keep the kit private either way.'].filter((l) => l !== '').join('\n').replace('\nA replacement', '\n\nA replacement');
   }
   const map = safeJson(read(mapFile));
@@ -487,9 +543,14 @@ async function scrub(ctx) {
     for (const [from, to] of pairs) { const parts = t.split(from); if (parts.length > 1) { n += parts.length - 1; counts.set(from, (counts.get(from) || 0) + parts.length - 1); t = parts.join(to); const enc = encodeURIComponent(from); if (enc !== from && t.includes(enc)) t = t.split(enc).join(encodeURIComponent(to)); } }
     if (n) { fs.writeFileSync(f, t); touched++; total += n; }
   }
-  void sha;
-  return [`replaced ${total} occurrences in ${touched} files`, ...[...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, n]) => `  ×${String(n).padEnd(5)} ${k.slice(0, 50)}`),
-    'Not changed: screenshots (images), code/ bundles, replay/bodies (raw recorded responses; delete replay/ if you do not need the offline replay).', 'Run `pilot scrub KIT --find` again to see what is left.'].join('\n');
+  try { const note = path.join(kitDir, 'scrubbed.json'), was = safeJson(read(note), {}) || {}; fs.writeFileSync(note, JSON.stringify({ at: new Date().toISOString(), values: [...new Set([...(was.values || []), ...Object.values(map).filter(Boolean).map(String)])] }, null, 1)); } catch {}
+  // prove it: look for every original value again
+  const left = new Map();
+  for (const f of files) { const t = read(f); for (const [from] of pairs) if (t.includes(from) || t.includes(encodeURIComponent(from))) { if (!left.has(from)) left.set(from, []); left.get(from).push(rel(kitDir, f)); } }
+  const check = left.size ? [`check    STILL PRESENT after replacing: ${left.size} value${left.size === 1 ? '' : 's'}`, ...[...left.entries()].slice(0, 8).map(([k, fs2]) => `           "${k.slice(0, 40)}" in ${fs2.slice(0, 3).join(', ')}${fs2.length > 3 ? ` +${fs2.length - 3}` : ''}`)]
+    : [`check    none of the ${Object.values(map).filter(Boolean).length} mapped values remains in the ${files.length} text files that were searched (everything the scaffold reads). The files listed under "NOT SEARCHED" below may still hold them.`];
+  return [`replaced ${total} occurrences in ${touched} files`, ...check, `         ${rel(ctx.cwd, mapFile)} still lists the original values: delete it when you are done.`, ...[...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, n]) => `  ×${String(n).padEnd(5)} ${k.slice(0, 50)}`),
+    'NOT SEARCHED, so possibly still holding the original values: screenshots (images), code/ bundles, replay/bodies (raw recorded responses). Delete replay/ if you do not need the offline replay, and do not publish the kit folder itself.', 'Run `pilot scrub KIT --find` again to see what is left.'].join('\n');
 }
 
 export const commands = {

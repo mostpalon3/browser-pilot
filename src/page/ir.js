@@ -57,8 +57,8 @@
   // Odd values for inherited properties in two probes: a tag whose value follows both probes inherits; one that shows the
   // same value in both has a fixed UA/reset value; anything else is relative to its parent (bolder, 80%, 1em).
   const ODD = [
-    'color:rgb(1,2,3);font-family:fantasy;font-size:21px;font-style:italic;font-weight:300;line-height:31px;letter-spacing:3px;word-spacing:5px;text-align:right;text-indent:7px;text-transform:uppercase;text-shadow:rgb(1,2,3) 1px 1px 0px;white-space:pre-line;cursor:crosshair;list-style-type:square;list-style-position:inside;border-collapse:separate;border-spacing:3px;text-rendering:optimizeSpeed;-webkit-font-smoothing:antialiased;tab-size:3;overflow-wrap:anywhere;word-break:break-all;user-select:all;pointer-events:all;font-stretch:condensed;visibility:visible',
-    'color:rgb(4,5,6);font-family:cursive;font-size:27px;font-style:oblique;font-weight:600;line-height:37px;letter-spacing:4px;word-spacing:6px;text-align:center;text-indent:9px;text-transform:lowercase;text-shadow:rgb(4,5,6) 2px 2px 0px;white-space:pre-wrap;cursor:help;list-style-type:circle;list-style-position:inside;border-collapse:separate;border-spacing:5px;text-rendering:geometricPrecision;-webkit-font-smoothing:none;tab-size:5;overflow-wrap:break-word;word-break:keep-all;user-select:text;pointer-events:painted;font-stretch:expanded;visibility:visible',
+    'color:rgb(1,2,3);font-family:fantasy;font-size:21px;font-style:italic;font-weight:300;line-height:31px;letter-spacing:3px;word-spacing:5px;text-align:right;text-indent:7px;text-transform:uppercase;text-shadow:rgb(1,2,3) 1px 1px 0px;white-space:pre-line;cursor:crosshair;list-style-type:square;list-style-position:inside;border-collapse:separate;border-spacing:3px;text-rendering:optimizeSpeed;-webkit-font-smoothing:antialiased;tab-size:3;overflow-wrap:anywhere;word-break:break-all;user-select:all;pointer-events:all;font-stretch:condensed;visibility:visible;text-decoration-line:underline',
+    'color:rgb(4,5,6);font-family:cursive;font-size:27px;font-style:oblique;font-weight:600;line-height:37px;letter-spacing:4px;word-spacing:6px;text-align:center;text-indent:9px;text-transform:lowercase;text-shadow:rgb(4,5,6) 2px 2px 0px;white-space:pre-wrap;cursor:help;list-style-type:circle;list-style-position:inside;border-collapse:separate;border-spacing:5px;text-rendering:geometricPrecision;-webkit-font-smoothing:none;tab-size:5;overflow-wrap:break-word;word-break:keep-all;user-select:text;pointer-events:painted;font-stretch:expanded;visibility:visible;text-decoration-line:overline',
   ];
   const CTX = { tr: 'tbody', td: 'tr', th: 'tr', thead: 'table', tbody: 'table', tfoot: 'table', caption: 'table', colgroup: 'table', col: 'colgroup', li: 'ul', option: 'select', optgroup: 'select', legend: 'fieldset', summary: 'details', dt: 'dl', dd: 'dl', figcaption: 'figure', rt: 'ruby', rp: 'ruby' };
   const SKIP = new Set(['script', 'style', 'link', 'meta', 'title', 'noscript', 'template', 'base', 'head', 'param', 'datalist']);
@@ -196,12 +196,16 @@
       r.push({ v: readAll(m.el), pv: readAll(m.el.parentElement) });
       m.top.remove();
     }
-    const cls = new Int8Array(P.length);     // inherited: 0 follows its parent, 1 fixed value, 2 relative to the parent. others: 2 = depends on context
+    // inherited: 0 follows its parent, 1 fixed value, 2 relative to the parent.
+    // others: 0 fixed value, 2 depends on context, 3 follows its parent although the property does not inherit
+    // (the reset's `a { text-decoration: inherit }`, the browser's own `td, th, tr { vertical-align: inherit }`).
+    const cls = new Int8Array(P.length);
     for (let i = 0; i < P.length; i++) {
       const a = r[0].v[i], c = r[1].v[i];
       if (P[i].inh) cls[i] = a === r[0].pv[i] && c === r[1].pv[i] ? 0 : a === c ? 1 : 2;
-      else cls[i] = a === c ? 0 : 2;
+      else cls[i] = a === c ? 0 : a === r[0].pv[i] && c === r[1].pv[i] ? 3 : 2;
     }
+    if (t === 'td' || t === 'th' || t === 'tr') cls[PI['vertical-align']] = 3;
     b = { v: r[0].v, cls };
     h.cache.set(key, b);
     return b;
@@ -236,6 +240,56 @@
     }
     return id;
   }
+
+  // ---- where an element sits in the tree `pilot scaffold` works on ------------------------------------------------
+  const inTree = (c) => {
+    if (c.nodeType !== 1 || c.hasAttribute('data-bp-overlay')) return false;
+    const ns = c.namespaceURI, ln = c.localName;
+    if (ns === SVG_NS) return ln === 'svg';
+    return ns === HTML_NS && !SKIP.has(ln) && !(ln === 'input' && c.type === 'hidden') && !(ln === 'source' && c.parentElement && c.parentElement.localName === 'picture');
+  };
+  const up = (el) => el.parentElement || (el.parentNode && el.parentNode.host) || null;
+  /**
+   * The position of `el` as child indexes from <body> (elements only, as the tree counts them).
+   *   { path, known: true }      the element was on the page when it was read: this is its node
+   *   { path, before }           it was not (or the page has reloaded since): it belongs in the node at `path`,
+   *                              before that node's child number `before` (-1: at the end)
+   */
+  /**
+   * Index the page as it stands now, the way the tree is counted, without reading any style. After a reload the record
+   * of the captured page is gone; taking this at once (before anything is opened) keeps later positions exact even
+   * when the page has grown new elements in between. Positions from it carry `guess` (structure only, not identity).
+   */
+  bp.irIndex = () => {
+    const id = new WeakMap(), nodes = [{ p: -1, k: 0 }];
+    const walk = (el, me) => { let k = 0; for (const c of flat(el, el.localName)) { if (c.nodeType !== 1 || !inTree(c)) continue; const i = nodes.length; nodes.push({ p: me, k: k++ }); id.set(c, i); if (c.namespaceURI !== SVG_NS) walk(c, i); } };
+    id.set(doc.body, 0); walk(doc.body, 0);
+    bp.pageIr = { id, nodes, guess: true };
+    return nodes.length;
+  };
+  bp.irWhere = (el) => {
+    if (!el || el.nodeType !== 1) return null;
+    while (el.namespaceURI === SVG_NS && el.localName !== 'svg' && el.parentElement) el = el.parentElement;
+    const pi = bp.pageIr;
+    const pathOf = (id) => { const p = []; for (let i = id; i > 0; i = pi.nodes[i].p) p.unshift(pi.nodes[i].k); return p; };
+    if (pi) {
+      const id = pi.id.get(el);
+      if (id !== undefined) return pi.guess ? { path: pathOf(id), known: true, guess: true } : { path: pathOf(id), known: true };
+      let child = el, par = up(el);
+      while (par && pi.id.get(par) === undefined) { child = par; par = up(par); }
+      if (par) {
+        let before = -1;
+        for (let x = child.nextElementSibling; x; x = x.nextElementSibling) { const sid = pi.id.get(x); if (sid !== undefined && pi.nodes[sid].p === pi.id.get(par)) { before = pi.nodes[sid].k; break; } }
+        return pi.guess ? { path: pathOf(pi.id.get(par)), before, guess: true } : { path: pathOf(pi.id.get(par)), before };
+      }
+    }
+    if (!el.isConnected || !doc.body.contains(el)) return null;
+    // no record of the page (it reloaded): count it out from the live document
+    const idx = (c) => { let k = 0; const par = up(c); for (const x of flat(par, par.localName)) { if (x === c) return k; if (x.nodeType === 1 && inTree(x)) k++; } return -1; };
+    const path = [];
+    for (let c = el; c && c !== doc.body; c = up(c)) { const k = idx(c); if (k < 0) return null; path.unshift(k); }
+    return { path: path.slice(0, -1), before: path[path.length - 1], guess: true, self: path };
+  };
 
   /** Start a pass over `root` (default: the whole body). Returns how much there is. */
   bp.irStart = (o = {}) => {
@@ -286,8 +340,9 @@
       const sv = st.vals[v], bv = st.vals[b.v[i]];
       if (sv !== bv && BLOCKIFY[bv] === sv && ((PA && FLEXY.test(V(PA, 'display'))) || /^(absolute|fixed)$/.test(V(A, 'position')) || V(A, 'float') !== 'none')) return false;
     }
-    if (!PA) return P[i].inh ? G.core.has(i) || v !== st.host.init[i] : b.cls[i] === 2 || v !== b.v[i];
+    if (!PA) return P[i].inh ? G.core.has(i) || v !== st.host.init[i] : b.cls[i] === 2 || (b.cls[i] === 3 ? st.vals[v] !== (i === I('vertical-align') ? 'middle' : st.vals[st.host.init[i]]) : v !== b.v[i]);
     if (P[i].inh) return b.cls[i] === 0 ? v !== PA[i] : b.cls[i] === 1 ? v !== b.v[i] : true;
+    if (b.cls[i] === 3) return v !== PA[i];
     return b.cls[i] === 2 || v !== b.v[i];
   }
 
@@ -321,7 +376,18 @@
     else if (ln === 'option') { if (el.hasAttribute('value')) a.value = el.getAttribute('value'); if (el.selected && el.parentElement && el.closest('select') && el.closest('select').multiple) a.selected = ''; }
     else if (ln === 'button' || ln === 'li' || ln === 'progress' || ln === 'meter' || ln === 'data') { if (el.hasAttribute('value')) a.value = el.getAttribute('value'); }
     else if (ln === 'iframe') { const src = el.getAttribute('src'); if (src && !/^(about:|javascript:)/i.test(src)) a.src = abs(src); else st.notes.frames = (st.notes.frames || 0) + 1; }
-    else if (ln === 'video' || ln === 'audio' || ln === 'source' || ln === 'track' || ln === 'embed') { if (el.hasAttribute('src')) a.src = abs(el.getAttribute('src')); if (el.hasAttribute('poster')) a.poster = abs(el.getAttribute('poster')); if (ln === 'source' && el.hasAttribute('type')) a.type = el.getAttribute('type'); }
+    else if (ln === 'video' || ln === 'audio' || ln === 'source' || ln === 'track' || ln === 'embed') {
+      if (el.hasAttribute('src')) a.src = abs(el.getAttribute('src'));
+      if (el.hasAttribute('poster')) a.poster = abs(el.getAttribute('poster'));
+      if (ln === 'source' && el.hasAttribute('type')) a.type = el.getAttribute('type');
+      if (/^blob:/.test(a.src || '')) delete a.src;   // a stream assembled by the page's script: there is no file to copy
+      if (ln === 'video' && !a.poster && el.videoWidth > 0 && el.readyState >= 2) {   // the frame it was showing
+        const r = el.getBoundingClientRect();
+        let data = null;
+        try { const c = doc.createElement('canvas'); c.width = el.videoWidth; c.height = el.videoHeight; c.getContext('2d').drawImage(el, 0, 0); data = c.toDataURL('image/jpeg', 0.85); } catch (e) {}
+        if (data) a.poster = inl(data); else if (r.width > 8 && r.height > 8) a.poster = '%%IRS:' + (st.shots.push({ box: bp.pageRect(el) }) - 1) + '%%';
+      }
+    }
     else if (ln === 'object') { if (el.hasAttribute('data')) a.data = abs(el.getAttribute('data')); }
     else if (ln === 'form') { if (el.hasAttribute('action') && t === 'form') a.action = abs(el.getAttribute('action')); }
     if (el.getAttribute('contenteditable') == null) delete a.contenteditable;
@@ -591,6 +657,11 @@
     const root = st.nodes[0], page = {};
     let tree = out(root);
     if (st.rootIsBody) {
+      const id = new WeakMap(), nodes = st.nodes.map((n) => ({ p: n.parent, k: 0 }));
+      for (const n of st.nodes) { id.set(n.el, n.id); let k = 0; for (const c of n.kids) if (typeof c === 'number') nodes[c].k = k++; }
+      bp.pageIr = { id, nodes };
+    }
+    if (st.rootIsBody) {
       // The body becomes a plain box, so something has to stand in for <html> and the canvas: an outer wrapper that
       // is at least the viewport tall, keeps the body's margins inside (the root never collapses them) and paints
       // the page background, which CSS takes from <html>, or from <body> when <html> has none.
@@ -602,6 +673,16 @@
         if (!clear(hs.backgroundColor)) canvas['background-color'] = hs.backgroundColor;
         if (hs.backgroundImage !== 'none') for (const k of BG.slice(1, 6)) canvas[k] = hs.getPropertyValue(k);
       } else for (const [variant, d] of Object.entries(tree.d)) for (const k of BG) if (d[k] !== undefined) { (cd[variant] = cd[variant] || {})[k] = d[k]; delete d[k]; }
+      // Which element scrolls the page: CSS hands the <body>'s overflow to the viewport when <html> has none of its own.
+      // A <div> standing in for the body must then not keep it, or the page would scroll inside a box.
+      const hov = [hs.overflowX, hs.overflowY], own = (v) => v && v !== 'visible';
+      let clipX = false;
+      if (!own(hov[0]) && !own(hov[1])) {
+        for (const d of Object.values(tree.d)) { if (/^(hidden|clip)$/.test(d['overflow-x'] || '')) clipX = true; delete d['overflow-x']; delete d['overflow-y']; }
+        if (/^(hidden|clip)$/.test(getComputedStyle(doc.body).overflowX)) clipX = true;
+      } else if (/^(hidden|clip)$/.test(hov[0])) clipX = true;
+      if (clipX) canvas['overflow-x'] = 'clip';
+      page.viewport = 1;
       let hh = ''; try { hh = String(he.computedStyleMap().get('height')); } catch (e) {}
       if (/^[\d.]+%$/.test(hh)) canvas.height = parseFloat(hh) + 'vh'; else if (/^[\d.]+px$/.test(hh)) canvas.height = hh;
       for (const side of SIDES) for (const k of ['margin', 'padding']) { const v = hs.getPropertyValue(`${k}-${side}`); if (v && v !== '0px') canvas[`${k}-${side}`] = v; }

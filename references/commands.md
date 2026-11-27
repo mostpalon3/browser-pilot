@@ -37,11 +37,11 @@ user focused most recently. Global options: `--tab ID|text` (id from `pilot tabs
 | `pilot pick` | Wait for the user to click an element in the browser; prints its ref and selector. |
 | `pilot target [DIR] [--json]` | Stack, routes, shared components, icon system, API routes and house rules of a codebase. |
 | `pilot map KIT [DIR]` | Write `KIT/PORT.md` for that codebase (done automatically by `clone`). |
-| `pilot verify KIT [URL]` | Compare a rebuild with the kit. `--section N`, `--selector CSS`, `--width N`, `--threshold 0.97`, `--out DIR`. |
+| `pilot verify KIT [URL]` | Compare a rebuild with the kit. `--section N`, `--selector CSS`, `--width N`, `--threshold 0.97`, `--out DIR`. With a URL it also checks behaviour: each hidden state in `KIT/states/` is triggered on the rebuild (click or hover, as recorded) and must show the same content; `--no-states` skips this. |
 | `pilot contract KIT [BASE] [--prefix /api]` | Request every recorded GET from a running backend and diff JSON shapes. |
 | `pilot serve KIT [--replay] [--live] [--port N]` | Serve the mirror + recorded API (default port 4173), or replay the original app (4174). `pilot serve stop`. |
-| `pilot scrub KIT --find` | List emails, phones, ids, addresses, tokens found in the kit; write `scrub-map.json`. |
-| `pilot scrub KIT --map FILE` | Replace every mapped string across the kit's text files. |
+| `pilot scrub KIT\|SITE --find` | List personal strings in a kit or a whole site capture and write `scrub-map.json`. The signed-in account's own details come first, read exactly from the recorded "who am I" answers; then emails, phones, tokens, ids and addresses by pattern. Long numbers that are constants or timestamps are left out (`--all` lists them). |
+| `pilot scrub KIT\|SITE --map FILE` | Replace every mapped string across the text files, then check that none of them remains. |
 
 ## Whole site → code
 
@@ -54,9 +54,11 @@ user focused most recently. Global options: `--tab ID|text` (id from `pilot tabs
 | `  --samples 3` | Keep capturing pages of a route template after it has been recognised (default: stop at the two samples that proved it). |
 | `  --no-responsive` `--deep` | Skip the per-breakpoint layout pass / collect scripts and source maps on every route, not only the first. |
 | `pilot site add SITE URL…` | Capture more pages into an existing site capture. |
-| `pilot scaffold SITE\|KIT` | Generate code for every captured route in the codebase around the current directory: route files, one component per section, shared sections once, exact styles, assets, fonts, links. Writes `SCAFFOLD.md`. A single kit works too. |
+| `pilot site add SITE --retry` | Try again every URL an earlier run could not open (connection failed, capture failed) or did not get to. |
+| `pilot scaffold SITE\|KIT` | Generate code for every captured route in the codebase around the current directory: route files, one component per section, shared sections once, exact styles, assets, fonts, links. Hidden states found by `explore` are mounted where they open and wired to their control (`<Shown>` in React, `states.js` in static output). Sets up or works around the codebase's styling (Tailwind not switched on, global element rules, layout wrappers). Writes `SCAFFOLD.md`. A single kit works too. |
 | `  --into DIR` | Another codebase. |
 | `  --dry-run` / `--force` | List what would be written / replace existing files that a scaffold did not write. |
+| `  --open-routes` | Parameterised pages (`/doctor/:id`) answer any address. By default they answer the addresses seen on the original and 404 for the rest. |
 | `  --static [--out DIR]` | Plain HTML + one CSS file instead (also what happens without a React codebase). |
 | `  --only /a,/b` `--max-nodes 220` | Some routes only / how big a component may get before it is split. |
 | `pilot site verify SITE [BASE]` | Render each scaffolded route (dev server at BASE, default the codebase's dev URL; a static scaffold is served automatically) and compare it with its kit. Writes `COVERAGE.md`. `--only /a`. |
@@ -94,7 +96,8 @@ user focused most recently. Global options: `--tab ID|text` (id from `pilot tabs
 |---|---|
 | `pilot record start [--out DIR]` | Start logging the target tab: every trusted click, input, key and navigation, with a screenshot, what appeared/disappeared and the API calls it caused. |
 | `pilot record stop` | Write `FLOW.md` (steps + screen map), `flow.json`, `api/`, `replay/`. |
-| `pilot explore [KIT] [--max 14]` | Click controls that only reveal UI (aria-expanded, tabs, summaries, menu buttons), capture each state, restore the page. A write guard is on; labels like delete/pay/send/log out are never clicked. |
+| `pilot explore [KIT] [--max 14] [--fields 12] [--no-forms] [--no-carousels]` | Behind a write guard: open every control that only reveals UI (ARIA controls, plain elements that open a panel on click or hover, fields that open one on focus) and save each state with its trigger and position; measure every carousel (`states/carousels.json`); record each field's rules and the message shown when it is empty or wrong (`states/forms.json`). Labels like delete/pay/send/log out are never clicked; nothing is submitted. |
+| `pilot state save KIT [NAME]` · `pilot state mark` | Save what the last `click` / `hover` / `type` opened as a state of the kit, with that action as its trigger. `state mark` first for a state several actions deep. |
 | `pilot crawl [--max 8] [--depth 2] [--samples 2] [--deep]` | Clone linked same-origin pages in a background tab, read-only. Writes `SITE.md`, `sitemap.json`, one kit per page, and rewrites links so the copies link to each other. |
 | `pilot guard on [--allow REGEX]` / `off` / `status` | Write guard for the target tab: GET/HEAD/OPTIONS and GraphQL queries pass; everything else gets a local `200 {}` and is logged with its body. |
 
@@ -105,7 +108,14 @@ user focused most recently. Global options: `--tab ID|text` (id from `pilot tabs
 | `pilot open URL [--bg]` | New tab (becomes the target). |
 | `pilot goto URL`, `back`, `forward`, `reload`, `close [TAB]` | Navigation. |
 | `pilot snap [--viewport] [--max N] [--all]` | Roles, names, values and text with refs. |
-| `pilot click REF [--double]`, `hover REF` | Real mouse input at the element. Reports if it is covered and where the page ended up. |
+| `pilot click REF [--double]`, `hover REF` | Real mouse input at the element. Waits for the element to appear (`--timeout MS`, default 5000). Reports if it is covered, where the page ended up, and what the action changed on screen (`appeared: …`, `new text`, `gone`, or `nothing visible changed`). |
+| `pilot fill REF TEXT`, `pilot check REF`, `pilot uncheck REF` | Replace a field's value; set a checkbox, radio or ARIA switch (a no-op when it already is). |
+| `pilot upload REF FILE...` | Give files to a file input (found directly, inside REF, or through its label), or to the chooser that clicking REF opens. The chooser never shows. |
+| `pilot drag REF TO_REF`, `pilot drag REF --by DX,DY` | Press, move, release: sliders, sortable lists, HTML5 drag and drop. |
+| `pilot dialog [accept [TEXT] [--always] \| dismiss \| log]` | How `confirm` / `prompt` are answered (default: dismissed; `alert` is always closed). Every dialog is reported by the action that caused it. |
+| `pilot resize W [H] [--mobile]`, `pilot resize reset` | Lay the page out at another size without touching the window. |
+| `pilot pointer on\|off` | The pointer drawn in the page at each action (on by default; `BROWSER_PILOT_POINTER=0` turns it off for good). Never part of a capture. |
+| `pilot expect REF [--gone] [--text STR] [--timeout MS]` | Assert that the target is on screen (or, with `--gone`, is not), optionally containing STR. The command fails otherwise. |
 | `pilot type REF TEXT [--clear] [--enter] [--slow]` | Focus, optionally clear, type. |
 | `pilot press KEY` | `Enter`, `Escape`, `Tab`, `ArrowDown`, `a`, `Meta+k`, `Shift+Tab` … |
 | `pilot select REF VALUE` | Choose an option of a `<select>` by value or label. |
@@ -114,7 +124,9 @@ user focused most recently. Global options: `--tab ID|text` (id from `pilot tabs
 | `pilot shot [--full] [--ref R] [--hires] [-o FILE]` | Screenshot (CSS-pixel resolution unless `--hires`). |
 | `pilot text [SELECTOR]`, `pilot html [SELECTOR]` | Visible text / markup. |
 | `pilot eval JS [--isolated]` | Evaluate in the page (page's own globals by default). |
-| `pilot console [--clear]`, `pilot net [--bodies] [--all] [--filter RE]`, `pilot cookies [--values]` | Console and network since capture started for that tab; cookie names and flags. |
+| `pilot console [--clear] [--filter RE] [--level error]`, `pilot net [--bodies] [--all] [--filter RE]`, `pilot cookies [--values]` | Console and network since capture started for that tab; cookie names and flags. |
+
+REF is a snapshot ref (`e12`), a CSS selector, or a locator: `text=Label`, `role=button[name="Save"]` (name may be a `/regex/i`), `label=Email`, `placeholder=Search`, `testid=submit`, `alt=Logo`, `title=Close`; `>> nth=N` picks among several matches. Actions wait until the target is visible, enabled, at rest and not covered (`--timeout MS`; `--force` skips the enabled and covered checks; `--no-pointer` hides the pointer for one command).
 
 While `pilot sim` is on for the tab, `click`, `type --enter`, `press`, `goto`, `reload`, `back` and `forward` end with one block per request that was held or changed.
 
