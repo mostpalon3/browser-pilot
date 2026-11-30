@@ -4,7 +4,7 @@
 #   test/scaffold.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; PILOT="$ROOT/bin/pilot"; TMP="$(mktemp -d)"
-export BROWSER_PILOT_HOME="$TMP/home" BROWSER_PILOT_PORT="${BROWSER_PILOT_PORT:-17583}"
+export BROWSER_PILOT_HOME="$TMP/home" BROWSER_PILOT_PORT="${BROWSER_PILOT_PORT:-17583}" BROWSER_PILOT_NO_CONTEXT=1
 BROWSER="${BROWSER_BIN:-/Applications/Brave Browser.app/Contents/MacOS/Brave Browser}"
 [ -x "$BROWSER" ] || { echo "Set BROWSER_BIN to a Chromium-based browser that accepts --load-extension"; exit 2; }
 cleanup() { "$PILOT" stop >/dev/null 2>&1 || true; kill "${SITE_PID:-}" "${BR_PID:-}" 2>/dev/null || true; rm -rf "$TMP"; }

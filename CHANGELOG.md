@@ -1,0 +1,182 @@
+# Changelog
+
+All notable changes to Browser Pilot are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version numbers follow `extension/manifest.json`, the
+only versioned artefact in the repository.
+
+An entry marked **Reload the extension** changes files under `extension/`: after updating, reload Browser Pilot on
+the browser's extensions page in every profile.
+
+## [Unreleased]
+
+### Added
+
+- **Saved context.** What pilot knows about a project is kept on disk and given to a new session in one short
+  answer, so it is not found out again.
+  - `pilot context`: site captures with their routes and last check, kits with age, fidelity and last check,
+    flows, simulation sessions, pages with known controls, notes, and what was done last. Captures are read from
+    their own folders, so the briefing also covers captures made before this version.
+  - `pilot context page [URL]`: the kits of one page, and the controls pilot has acted on there with a locator
+    each. `click` and `type` remember a control when an id, a test id, a `name`, a label or its text identifies it
+    alone; a later session uses the locator without a snapshot. A locator that stops matching is forgotten.
+  - `pilot context note "TEXT" [--about /path]` and `pilot context forget N|all`.
+  - `pilot context --delete` removes the saved context of the project, `--delete --all` of every project. Captures
+    are not touched. `pilot context off|on`, `pilot context where`, `pilot context --projects`, and the environment
+    variable `BROWSER_PILOT_NO_CONTEXT`.
+  - Text typed into a page and the query string of an address are never saved.
+- `pilot clone --reuse` hands back the newest kit of the address in the tab instead of capturing it again.
+- `pilot snap --diff` prints only what is new, changed or gone since the last snapshot of the tab.
+- `test/context.sh` and `test/fixture/context.html`.
+- `pilot sim off --restore` puts browser storage back even after requests were let through with `--send-to-server`,
+  for when everything sent only read (a search, a price, a delivery date). Without it, storage is still left as the
+  page changed it, and the message now says how to restore it. Adding a `--send-to-server` rule says so too.
+
+### Changed
+
+- `pilot sim on` pins its tab as pilot's target until `pilot sim off`. Commands no longer move to another tab
+  that the user opens or switches to while a simulation is on, where a click would be real. `pilot sim off` gives
+  back the tab pinned before, or follows the active tab again; `--tab` still reaches any tab.
+
+- `pilot clone` notes it when a kit of the same address already exists.
+- `pilot open` and `pilot goto` add a line when the page is known from saved context.
+- The skills tell Claude to start a session with `pilot context`.
+
+### Fixed
+
+- `pilot open` on a slow connection could report the new tab as `about:blank`. It now waits for the address to
+  leave `about:blank` before it reports.
+- A frame from another site (a payment provider's) that appeared after the simulation started, for example after
+  `pilot sim on --reload`, stayed paused before its first line of code: pilot evaluated its in-page part in a frame
+  that had no document yet, and that call never returned. The frame did nothing, so its requests were neither sent nor
+  answered. A frame that is still starting now gets the in-page part with its first document, and the evaluation
+  that remains has a time limit. Seen with Brave 158; `test/sim.sh` failed two checks on it before this change.
+- Simulation rules also matched the CORS preflight (`OPTIONS`) of a cross-origin request. A rule with `--body` or
+  `--status` then answered the preflight without the headers a preflight needs, so the browser refused the real
+  request and the page saw a network error instead of the rule's answer. Preflights now pass untouched and are
+  matched only by a rule that names `OPTIONS`; they are no longer logged, and no longer counted as sent on
+  purpose (which had stopped `pilot sim off` from restoring storage).
+- `pilot sim values FIELD` missed values listed in a constant and checked with `.includes()` or `.indexOf()`
+  (`const l = ["CARD", "BANK_ACCOUNT"]; … l.includes(x.type)`), as bundlers write it. They are now found.
+- `pilot sim log N --json` printed the whole log instead of entry N.
+- The simulation report cut long addresses at the end, which hid the endpoint name. They are now shortened in the
+  middle, and `pilot sim log N` shows the address in full.
+- Resources refused by the browser's own content blocker (`net::ERR_BLOCKED_BY_CLIENT`, for example Brave Shields)
+  were listed as page errors after a simulated request and could push a real error out of the three shown.
+
+## [0.3.0] - 2026-11-26
+
+**Reload the extension.** It gains the `tabGroups` permission.
+
+### Added
+
+- **Tabs of its own.** Pilot opens as many tabs as the work needs, drives them and closes them again, without the
+  user opening anything.
+  - `pilot open URL [URL…]` opens one tab per address, attaches to each and prints a handle per tab (`t1`, `t2` …).
+    `--bg` opens in the background, `--name` gives a tab a name, `--window` uses a new window, `--keep-target`
+    leaves the current target alone, `--no-group` skips the tab group.
+  - `--tab` accepts a handle or a name. `PILOT_TAB` and `PILOT_BROWSER` in the environment set the default target
+    for a shell, so several agents can each work in their own tab.
+  - A tab that a driven page opens (a link with `target=_blank`, `window.open`, a sign-in popup) becomes pilot's
+    own and is reported in the output of the command that caused it.
+  - `pilot tabs` marks pilot's own tabs; `--mine` lists only those. `pilot status` counts them.
+  - `pilot close --all` closes every tab pilot opened. `pilot focus [TAB]` brings a tab to the front.
+  - Pilot's tabs are shown as one tab group named "Pilot" where the browser has tab groups.
+  - The list of pilot's tabs and the pinned target are kept by the extension for the browser session, so they
+    survive a restart of the daemon.
+- **JavaScript dialogs no longer freeze a command.** A dialog a command causes is answered at once and reported: an
+  alert is closed, a `confirm` or `prompt` is answered Cancel. `pilot dialog accept [TEXT]` and `pilot dialog
+  dismiss` answer the open dialog or choose the answer for the next one.
+  A capture's own working tab answers dialogs the same way, so a page that raises an alert while loading no longer
+  stalls `pilot site` (the other commands that work in a tab of their own share that code).
+- `pilot upload [REF] FILE…` puts files into a file input.
+- `test/tabs.sh`, with the fixtures `test/fixture/tabs.html` and `greets.html`.
+- A documentation set under `docs/`: installation, getting started, user guide, architecture, security and
+  privacy, support matrix and known limitations, troubleshooting.
+- `SECURITY.md`, `CONTRIBUTING.md`, this changelog, and `CLAUDE.md` with the rule that every change is documented
+  in the same change.
+
+### Changed
+
+- **`pilot close` refuses a tab pilot did not open.** It used to close whatever tab was the target. Closing one of
+  the user's own tabs now takes `--force`.
+- `pilot open` records the tab as pilot's own and accepts several addresses.
+- Every command that targets a tab enables the page domain on it, and a command on a tab with an unanswered dialog
+  fails with a message instead of waiting for a timeout.
+- `README.md` is now an overview that links into `docs/`. The installation steps name all three skills.
+
+### Fixed
+
+- `pilot open localhost:3000` and `pilot goto 127.0.0.1:8080/x` are opened as `http://` addresses. They used to be
+  passed on as written, which the browser does not treat as a web address.
+- The pinned target was lost when the daemon restarted, and the next command then acted on whatever tab was in
+  front. It is now restored.
+
+## [0.2.0] - 2026-11-24
+
+**Reload the extension.**
+
+### Added
+
+- **Flow simulation** (`pilot sim`, skill `flow-sim`): follow a flow past a step that must not really happen and
+  capture what comes next. Requests that change data are answered in the browser and never sent.
+  - Answers are shaped from evidence and labelled with their source: the server's own earlier answer, a recorded
+    resource of the same kind, the fields a GraphQL operation selects, a user rule, or a marked placeholder.
+  - Read tracing: which fields the page read from an answer and which it looked for and did not find.
+  - Coverage of frames of other sites, workers, beacons, form posts, and WebSocket and data-channel frames.
+  - Identifiers invented by a simulated answer stay in the browser: later requests that carry one are answered
+    locally, and such a value in a request header is removed.
+  - `pilot sim rule` to shape answers (`--status`, `--body`, `--from-call`, `--echo`, `--set`, `--del`, `--empty`,
+    `--merge`, `--hold`, `--delay`, `--fail`, `--trace`, `--once`, `--send-to-server`).
+  - `pilot sim flags` and `pilot sim values FIELD`: fields that gate UI in real answers, and the values the site's
+    own code compares a field with.
+  - `pilot sim state`, `pilot sim mark`: save what appeared as a state of a kit.
+  - `pilot sim variants`: the loading, empty and error state of each route.
+  - `pilot sim off` restores local storage, session storage and deleted cookies, and reloads the tab.
+- `pilot explore KIT --writes`: under simulation, click every submit, save, pay and delete control and capture
+  what follows.
+- `pilot site add SITE --current [--as /route]`: add the screen showing in the tab as a route of a site capture.
+- Kits captured under simulation carry `sim/SIM.md`, a caveat in `BRIEF.md` and a note on the affected endpoints
+  in `api/API.md`.
+- `test/sim.sh` with `test/server.mjs`, a fixture server that records every write it receives.
+
+### Changed
+
+- While a simulation is on, `click`, `type`, `press`, `goto`, `reload`, `back` and `forward` end with a report of
+  the requests that were held or changed.
+- The write guard now also holds persisted GraphQL operations whose name reads like a mutation.
+- `pilot setup` links three skills.
+
+### Security
+
+- Fail-closed behaviour when a controller is lost. If the daemon stops or is killed, the extension fails every
+  write it was holding, and a simulated page refuses writes until it is reloaded.
+- If debugging is cancelled from the browser's bar while requests of a tab are being intercepted (guard or
+  simulation), the extension reloads that tab.
+- On reconnecting, the extension detaches tabs whose interception was started by an earlier daemon.
+- Card numbers, security codes and password fields are kept out of simulation logs and out of echoed answers.
+
+## [0.1.0] - 2026-11-22
+
+The first version.
+
+### Added
+
+- **Clone kits** (`pilot clone`, skill `browser-pilot`): a static mirror with measured fidelity, sections with
+  exact styles, design tokens, the accessibility tree, repeated patterns as data, interactions, recorded API
+  calls, an offline replay of the original application, shipped scripts and published source maps.
+- `PORT.md`: a plan for building the captured page in the codebase around the working directory, in that
+  codebase's stack. `--source-stack` plans for the source site's stack instead.
+- `pilot verify` (pixels, per-element differences, accessibility tree) and `pilot contract` (recorded API
+  responses against a backend).
+- `pilot pick`, `pilot serve`, `pilot target`, `pilot map`, `pilot scrub`.
+- Flows and states: `pilot record`, `pilot explore`, `pilot crawl`.
+- **Whole-site scaffolding** (skill `site-scaffold`): `pilot site` captures every route of a site, `pilot scaffold`
+  generates route files and components from per-element computed styles, `pilot site verify` measures the result
+  and writes `COVERAGE.md`.
+- Browser driving: `tabs`, `use`, `open`, `goto`, `snap`, `click`, `hover`, `type`, `press`, `select`, `scroll`,
+  `wait`, `shot`, `text`, `html`, `eval`, `console`, `net`, `cookies`.
+- The write guard (`pilot guard`).
+- Capturing and driving tabs that are not visible: background tabs, minimised windows, unloaded tabs.
+- The extension bridge: a Manifest V3 service worker paired with a local daemon by an HMAC handshake; several
+  browsers and profiles at once; `pilot connect` for a browser started with a remote debugging port.
+- `test/smoke.sh`, `test/hidden.sh`, `test/scaffold.sh`.

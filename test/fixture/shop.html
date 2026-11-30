@@ -50,5 +50,10 @@ $('gql').onclick = async () => {
   $('result').innerHTML = '<p class="up">Plan is now ' + j.data.upgradePlan.account.plan + '</p>';
 };
 $('viaframe').onclick = () => $('pf').contentWindow.postMessage({ go: 1 }, '*');
+// Only these kinds of payment method are listed. The list sits in a constant, the way a bundler writes it.
+const KINDS = ['CARD', 'BANK_ACCOUNT'];
+const listable = (m) => KINDS.includes(m.accountType);
+// A price quote: a read sent as POST, to another origin (so a CORS preflight goes first), at a long address.
+window.quote = () => fetch('http://localhost:' + location.port + '/api/members/' + 'm'.repeat(80) + '+11+1/quotes/estimate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"items":1}' }).then((r) => r.status);
 addEventListener('message', (e) => { if (e.data && e.data.frameDone) $('result').insertAdjacentHTML('beforeend', '<p class="frame">Provider answered ' + e.data.frameDone + '</p>'); });
 </script></body></html>

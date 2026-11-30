@@ -18,9 +18,10 @@ const list = (v) => (v === undefined || v === true ? [] : Array.isArray(v) ? v :
 const pathOf = (u) => { try { const x = new URL(u); return x.pathname + x.search; } catch { return u; } };
 const IDENTITY = /(^|\/)(me|self|session|sessions|user|users\/me|account|profile|auth|whoami|viewer|current[-_]?user|token|csrf)(\/|$)/i;
 const USAGE = `Usage:
-  pilot sim on [--from KIT|SITE|FLOW] [--rules FILE] [--reload]     nothing that changes data leaves this tab any more
-  pilot sim off [--keep]                                            back to the live app (storage restored, tab reloaded)
-  pilot sim status | log [N] [--all]                                what was held, how it was answered, what the page read
+  pilot sim on [--from KIT|SITE|FLOW] [--rules FILE] [--reload]     nothing that changes data leaves this tab any more;
+                                                                    the tab stays pilot's target until sim off
+  pilot sim off [--keep|--restore]                                  back to the live app (storage restored, tab reloaded)
+  pilot sim status | log [N] [--all] [--json]                       what was held, how it was answered, what the page read
   pilot sim rule 'POST /api/pay' --set status=succeeded             shape an answer   (--status --body --from-call --echo
   pilot sim rule 'GET /api/me' --set plan=pro                        --set --del --empty --merge --delay --hold --fail --trace --once)
   pilot sim rules | unrule N|all | release [N]
@@ -60,6 +61,11 @@ async function on(ctx) {
   const ext = t.browser.kind === 'extension' ? String((t.browser.info && t.browser.info.ext) || '0') : null;
   if (ext && ext.split('.').map(Number)[0] === 0 && ext.split('.').map(Number)[1] < 2) sim.notes.push(`the Browser Pilot extension in this browser is an older build (${ext}). Reload it once (extensions page → Browser Pilot → reload). Until then one case is not closed: if the pilot daemon is killed at the very moment a request is being held, that request can still go out.`);
   await sim.start();
+  // The simulated tab stays pilot's target while the simulation is on: a tab the user opens or switches to must not
+  // receive the next click, because there writes are real. `pilot sim off` gives back whatever was pinned before.
+  sim.prevPin = ctx.state.pinned ? { ...ctx.state.pinned } : null;
+  ctx.state.pinned = { browserId: t.browser.id, tabId: t.tab.id };
+  await ctx.bridge.work.pin(t.browser, t.tab.id);
   if (sim.rules.length) await sim._refresh();
   if (f.reload) {
     const loaded = s.waitEvent('Page.loadEventFired', () => true, 30000).catch(() => null);
@@ -75,6 +81,7 @@ async function on(ctx) {
     `  knows    ${sim.known.length} real answers so far${sim.sources.length ? ' (' + sim.sources.map((x) => `${x.calls} from ${path.basename(x.dir)}${x.auto ? ', found in this project' : ''}`).join('; ') + ')' : ''}; it keeps learning from what this tab loads`,
     sim.known.length || f.reload ? '' : '           nothing yet, so a held request can only be answered with a placeholder. `pilot reload` now lets it learn from the requests this page makes itself; `--from KIT` loads a capture.',
     sv ? `  undo     ${Object.keys(sv.l || {}).length + Object.keys(sv.s || {}).length} storage keys and ${sv.cookies.length} cookies remembered: \`pilot sim off\` puts them back and reloads the tab` : '  undo     browser storage is not restored (--no-restore)',
+    '  target   this tab stays pilot\'s target while the simulation is on, also when another tab is opened or chosen (other tabs: --tab)',
     sim.opts.ttlMin ? `  ends     by itself after ${sim.opts.ttlMin} min without a pilot command; the page then refuses writes until it is reloaded` : '',
     ...sim.notes.map((n) => '  note     ' + n),
     sim.rules.length ? `  rules    ${sim.rules.length} loaded` : '',
@@ -100,8 +107,18 @@ function recentCaptures(cwd, origin) {
 async function off(ctx) {
   const t = await ctx.target(), s = t.session, sim = s.state.sim;
   if (!sim) return 'the simulation is already off for this tab';
-  const keep = !!ctx.flags.keep, w = sim.log.filter((e) => e.write && /answered here/.test(e.action)).length;
-  const r = await sim.stop({ keep, reason: keep ? 'the simulation was switched off (--keep)' : '' });
+  const keep = !!ctx.flags.keep, restore = !!ctx.flags.restore, w = sim.log.filter((e) => e.write && /answered here/.test(e.action)).length;
+  if (keep && restore) throw new Error('--keep leaves the simulated screen and its storage as they are; --restore puts storage back. Use one of them.');
+  const r = await sim.stop({ keep, restore, reason: keep ? 'the simulation was switched off (--keep)' : '' });
+  // give the target back: to the tab pinned before `sim on`, else to the active tab
+  const pin = ctx.state.pinned;
+  if (pin && pin.browserId === t.browser.id && pin.tabId === t.tab.id) {
+    const prev = sim.prevPin && !(sim.prevPin.browserId === pin.browserId && sim.prevPin.tabId === pin.tabId) ? sim.prevPin : null;
+    ctx.state.pinned = prev;
+    await ctx.bridge.work.pin(t.browser, prev && prev.browserId === t.browser.id ? prev.tabId : null);
+    const pb = prev && prev.browserId !== t.browser.id ? ctx.bridge.browsers.get(prev.browserId) : null;
+    if (pb && pb.connected) await ctx.bridge.work.pin(pb, prev.tabId);
+  }
   if (!keep) await settle(s, { max: 8000 }).catch(() => {});
   const L = [`simulation off. ${w} request${w === 1 ? '' : 's'} that would have changed data ${w === 1 ? 'was' : 'were'} answered in the browser and never sent${sim.counts.frames ? `; ${sim.counts.frames} socket frame(s) held` : ''}${sim.counts.beacons ? `; ${sim.counts.beacons} analytics beacon(s) held` : ''}${sim.counts.sent ? `; ${sim.counts.sent} SENT on purpose` : ''}.`];
   if (keep) L.push('kept     the tab still shows the simulated screen. It refuses to send anything that changes data until it is reloaded; browser storage was left as the page changed it.');
@@ -114,9 +131,9 @@ async function logCmd(ctx, s) {
   const sim = need(ctx, s);
   await sim._beat().catch(() => {});
   sim.cursor = sim.log.length;
-  if (ctx.flags.json) return JSON.stringify(sim.log, null, 1);
   const n = Number(ctx.args[1]);
-  if (n) { const e = sim.log[n - 1]; if (!e) throw new Error(`No entry #${n} (there are ${sim.log.length})`); return sim.line(e, true); }
+  if (n) { const e = sim.log[n - 1]; if (!e) throw new Error(`No entry #${n} (there are ${sim.log.length})`); return ctx.flags.json ? JSON.stringify(e, null, 1) : sim.line(e, true); }
+  if (ctx.flags.json) return JSON.stringify(sim.log, null, 1);
   if (!sim.log.length) return `nothing held yet (${sim.counts.passed} reads passed through${sim.counts.beacons ? `, ${sim.counts.beacons} analytics beacons held` : ''})`;
   const rows = sim.log.slice(ctx.flags.all ? 0 : -15);
   return rows.map((e) => sim.line(e)).join('\n') + (sim.log.length > rows.length ? `\n(${sim.log.length - rows.length} earlier: --all)` : '') + '\nfull request and answer of one entry: pilot sim log N' + (sim.counts.beacons ? `\n${sim.counts.beacons} analytics beacons held (${[...sim.beacons.entries()].slice(0, 4).map(([k, v]) => `${k} ×${v}`).join(', ')})` : '');
@@ -137,7 +154,8 @@ async function ruleCmd(ctx, s) {
   const r = sim.addRule(ctx.args[1], ctx.flags);
   await sim._refresh();
   const L = [`rule #${r.id}  ${r.text}  →  ${ruleSummary(r)}`];
-  if (r.send) L.push('WARNING  matching requests now reach the real server, including ones that change data. Remove it with: pilot sim unrule ' + r.id);
+  if (r.send) L.push('WARNING  matching requests now reach the real server, including ones that change data. Remove it with: pilot sim unrule ' + r.id,
+    '         once one has been sent, `pilot sim off` leaves browser storage as it is; if everything sent only reads, end with `pilot sim off --restore`');
   if (r.needsResponse) L.push('         for a read, the server answers and the answer is changed on its way to the page; a request that changes data is still never sent');
   L.push('         takes effect on the next matching request: repeat the action, or `pilot reload` for something the page asks for when it loads');
   return L.join('\n');

@@ -208,6 +208,13 @@ export function codeValues(text, field, tally = new Map()) {
     for (const c of body.matchAll(/case\s*(["'`])((?:(?!\1)[^\\\n]){1,48})\1\s*:/g)) add(c[2], 'switch');
   }
   for (const m of text.matchAll(new RegExp(`\\[([^\\[\\]]{1,300})\\]\\.(?:includes|indexOf)\\(\\s*[\\w$.?[\\]"']{0,80}?${acc}\\s*[,)]`, 'g'))) for (const c of m[1].matchAll(/(["'`])((?:(?!\1)[^\\\n]){1,48})\1/g)) add(c[2], 'one of a list');
+  // The same with the list in a constant (`const l=["CARD","BANK_ACCOUNT"], …, l.includes(e.type)`), as bundlers write it.
+  // Minified names repeat across modules, so the list is the nearest definition before the use, at most 4000 characters up.
+  for (const m of text.matchAll(new RegExp(`(?<![\\w$.])([A-Za-z_$][\\w$]{0,40})\\.(?:includes|indexOf)\\(\\s*[\\w$.?[\\]"']{0,80}?${acc}\\s*[,)]`, 'g'))) {
+    const before = text.slice(Math.max(0, m.index - 4000), m.index), name = esc(m[1]);
+    const defs = [...before.matchAll(new RegExp(`(?<![\\w$.])${name}\\s*=\\s*\\[([^\\[\\]]{1,300})\\]`, 'g'))];
+    if (defs.length) for (const c of defs[defs.length - 1][1].matchAll(/(["'`])((?:(?!\1)[^\\\n]){1,48})\1/g)) add(c[2], 'one of a list');
+  }
   for (const m of text.matchAll(new RegExp(`${acc}\\s*(?:\\?\\?|\\|\\|)\\s*${lit}`, 'g'))) add(m[2], 'default');
   return tally;
 }

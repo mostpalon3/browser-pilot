@@ -5,7 +5,7 @@
 #   test/sim.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; PILOT="$ROOT/bin/pilot"; TMP="$(mktemp -d)"; SP=8947
-export BROWSER_PILOT_HOME="$TMP/home" BROWSER_PILOT_PORT="${BROWSER_PILOT_PORT:-17587}"
+export BROWSER_PILOT_HOME="$TMP/home" BROWSER_PILOT_PORT="${BROWSER_PILOT_PORT:-17587}" BROWSER_PILOT_NO_CONTEXT=1
 BROWSER="${BROWSER_BIN:-/Applications/Brave Browser.app/Contents/MacOS/Brave Browser}"
 [ -x "$BROWSER" ] || { echo "Set BROWSER_BIN to a Chromium-based browser that accepts --load-extension"; exit 2; }
 cleanup() { "$PILOT" stop >/dev/null 2>&1 || true; kill "${SITE_PID:-}" "${BR_PID:-}" 2>/dev/null || true; rm -rf "$TMP"; }
@@ -82,5 +82,39 @@ out=$("$PILOT" click '#pay' 2>&1); sleep 0.5
 check "… and keeps refusing until it is reloaded"           "writes=$(sent) $("$PILOT" eval 'document.querySelector("[data-bp-overlay]") ? "banner" : "none"' 2>&1)" '^writes=0 banner$'
 "$PILOT" reload >/dev/null 2>&1; "$PILOT" click '#pay' >/dev/null 2>&1; sleep 0.6
 check "control: without the simulation the same click does reach the server" "writes=$(sent)" '^writes=[1-9]'
+
+# ---- 6. requests let through on purpose, and what is not the page's doing
+out=$("$PILOT" sim values accountType 2>&1);                check "values in a list kept in a constant are found"  "$out" '"CARD" +×1 +one of a list'
+"$PILOT" eval "localStorage.setItem('bp-test', 'before'); 1" >/dev/null 2>&1
+out=$("$PILOT" sim on 2>&1);                               check "sim on says the tab stays the target"           "$out" "target +this tab stays pilot's target"
+"$PILOT" open "$B/index.html" --keep-target >/dev/null 2>&1      # another tab comes to the front, as when the user opens one
+check "… and commands stay on it while another tab is active" "$("$PILOT" eval 'location.pathname' 2>&1)" '^/shop.html$'
+"$PILOT" close --all >/dev/null 2>&1
+"$PILOT" sim rule 're:/quotes/estimate$' --body '{"total":42}' >/dev/null 2>&1; w0=$(sent)
+check "a rule's answer reaches a cross-origin request (its preflight is left alone)" "$("$PILOT" eval 'quote()' 2>&1)" '^200$'
+check "… and that request was not sent"                     "writes=$(( $(sent) - w0 ))" '^writes=0$'
+"$PILOT" sim unrule all >/dev/null 2>&1
+out=$("$PILOT" sim rule 're:/quotes/estimate$' --send-to-server 2>&1)
+check "a send-to-server rule says what happens to storage"  "$out" 'pilot sim off --restore'
+"$PILOT" eval "quote().then(() => localStorage.setItem('bp-test', 'changed'))" >/dev/null 2>&1; sleep 0.5
+out=$("$PILOT" sim log --all 2>&1)
+check "a long address keeps its end in the log"             "$out" 'POST localhost:[0-9]+/api/members/m+…m*\+11\+1/quotes/estimate'
+check "… the request is sent on purpose"                    "$out" 'SENT to the server · rule [0-9]+'
+check "… and no CORS preflight is logged"                   "preflights=$(echo "$out" | grep -c 'OPTIONS' || true)" '^preflights=0$'
+check "one entry as JSON"                                   "$("$PILOT" sim log 1 --json 2>&1 | head -1)" '^\{$'
+"$PILOT" eval "fetch('/api/held-test', { method: 'POST', body: 'x' }); console.error('Failed to load resource: net::ERR_BLOCKED_BY_CLIENT (https://ads.example.test/x)'); console.error('checkout broke'); 1" >/dev/null 2>&1; sleep 0.8
+out=$("$PILOT" sim log --all 2>&1)
+check "a real page error after a held write is shown"       "$out" 'page error right after: checkout broke'
+check "… one from the browser's content blocker is not"     "blocked=$(echo "$out" | grep -c 'ERR_BLOCKED_BY_CLIENT' || true)" '^blocked=0$'
+out=$("$PILOT" sim off 2>&1)
+check "after a send, off leaves storage and says how not to" "$out" '1 request\(s\) were sent to the server on purpose.*pilot sim off --restore'
+check "… so what the page stored stays"                     "$("$PILOT" eval "localStorage.getItem('bp-test')" 2>&1)" 'changed'
+check "… and the target follows the active tab again"       "$("$PILOT" status 2>&1 | grep -c '^pinned' || true)" '^0$'
+"$PILOT" eval "localStorage.setItem('bp-test', 'before'); 1" >/dev/null 2>&1
+"$PILOT" sim on >/dev/null 2>&1; "$PILOT" sim rule 're:/quotes/estimate$' --send-to-server >/dev/null 2>&1
+"$PILOT" eval "quote().then(() => localStorage.setItem('bp-test', 'changed'))" >/dev/null 2>&1; sleep 0.5
+out=$("$PILOT" sim off --restore 2>&1)
+check "off --restore puts storage back after a send"        "$out" 'restored [1-9][0-9]* storage keys? and'
+check "… to what it was before"                             "$("$PILOT" eval "localStorage.getItem('bp-test')" 2>&1)" 'before'
 "$PILOT" detach >/dev/null 2>&1 || true
 [ $fail = 0 ] && echo "ALL PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

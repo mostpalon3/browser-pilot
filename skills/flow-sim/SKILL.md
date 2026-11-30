@@ -28,7 +28,11 @@ While it is on for a tab:
   reloaded. A page that believes a payment went through cannot act on it for real.
 
 It does not hold: links and other GETs (a "Log out" link is a real navigation, do not click it), CORS preflights
-(OPTIONS, no body, no cookies), and what other tabs do.
+(OPTIONS, no body, no cookies; rules leave them alone unless a rule names `OPTIONS`), and what other tabs do.
+
+**It stays on its tab.** `pilot sim on` pins that tab as pilot's target until `pilot sim off`: when the user opens
+or switches to another tab, commands still go to the simulated one, never to a tab where a click is real. Reach
+another tab only with `--tab`, and check `pilot sim status` there before anything that writes.
 
 **What it cannot do:** produce what only the server has. A next page that the server renders after a form post,
 and data the server refuses to this account (403), do not exist in the browser. You get the client's UI for that
@@ -36,6 +40,8 @@ case, with the data shaped from evidence, never the real data. Say so when it ma
 
 ## The loop
 
+0. `pilot context` lists earlier simulation sessions of this project and the notes left about them. A flow that was
+   worked out before is replayed with `pilot sim on --rules DIR/rules.json` instead of being found again.
 1. Open the page where the blocked step is. `pilot sim on` (add `--from SITE_OR_KIT` to load recorded API
    answers; captures of the same site inside the project's `.pilot/` are found by themselves). If it says it
    knows nothing yet, `pilot reload` once: it learns from the requests the page makes while loading.
@@ -64,6 +70,10 @@ case, with the data shaped from evidence, never the real data. Say so when it ma
    - `pilot sim values status` lists the literal values the site's own code compares `.status` with
      (`"succeeded"`, `"requires_action"` …). Pick from that list.
    - `pilot sim log 3` shows the full request and answer of entry 3.
+   - When the page read nothing of the answer, or every field of an echo, the client checks something deeper. Find
+     the code that handles the response: search the kit's `code/`, or the page's scripts, for the endpoint's last
+     path segment and read what it does with the answer (`d.addCreditCardResponse.header.statusCode === "0000"`).
+     Answer exactly that, nothing invented beyond it.
    - Then shape the answer and repeat the step:
 
      ```bash
@@ -136,7 +146,9 @@ Both write into the kit's `states/` (see `STATES.md`), and `pilot scaffold` turn
   says ON for that tab. Every click then ends with `sim #…` lines; a write button whose click reports none, while
   the page visibly did something, means stop and look (`pilot sim log`, `pilot sim status`).
 - **`--send-to-server` lets a request really go out.** Never add it for a request that changes data unless the
-  user named that request and said it may be sent.
+  user named that request and said it may be sent. Once one has gone out, `pilot sim off` leaves browser storage
+  as the page changed it; when everything sent only read (a search, a price, a delivery date), end with
+  `pilot sim off --restore`.
 - **Type test values.** Nothing typed is sent while it is on, and card numbers and passwords are kept out of the
   log, but do not ask the user for real card details: `4242 4242 4242 4242` does the same job.
 - **Do not simulate a 401 on the user's session casually.** Many apps react by deleting their own token.
@@ -144,9 +156,16 @@ Both write into the kit's `states/` (see `STATES.md`), and `pilot scaffold` turn
 - **Label what is simulated.** `sim/SIM.md` and `STATES.md` say which answers were placeholders. When you build
   the backend, implement `recorded` and `sibling`/`selection` shapes; for a placeholder, find the shape in the
   client code (`pilot sim values`, the kit's `code/`) or ask the user, and say which it was.
+- **A confirmation dialog is part of the flow.** If a click reports `the page asked (confirm): … → Cancel, the
+  default`, the app asked before sending and got "no". Under `pilot sim on` the request it guards is held anyway:
+  `pilot dialog accept`, then click again.
+- **Get the answer right before a step that cannot be repeated.** Many apps clear a cart or a form after a submit
+  fails. Before pressing the button, find out what the client expects (step 4); after a failure, check whether
+  the state you need is still there before trying again.
 - **Finish with `pilot sim off`.** It puts back the storage and cookies the page changed while it believed the
   answers, and reloads the tab onto real data. `--keep` leaves the simulated screen up instead; the page then
-  refuses writes until it is reloaded.
+  refuses writes until it is reloaded. When the user wants to keep looking at the screen, leave the simulation on
+  and say so: the tab refuses writes on its own once it ends.
 - The browser-pilot rules still hold: captured data is private, and the codebase's own rule files win.
 
 ## Limits to tell the user about

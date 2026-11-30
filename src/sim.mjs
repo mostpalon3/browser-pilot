@@ -22,6 +22,10 @@ const PAY = /card|cvc|cvv|^number$|exp(iry|_?month|_?year)?$|ssn|account_?number
 const UPKEEP = /(^|\/)(oauth2?|token|refresh|renew|csrf|xsrf|session|auth|login|keep-?alive)(\/|$|[?_-])/i;
 const hdr = (h, name) => { for (const k of Object.keys(h || {})) if (k.toLowerCase() === name) return h[k]; return undefined; };
 const short = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+// An address is shortened in the middle: its last segments name the endpoint, so they stay.
+const midShort = (s, n) => (s.length > n ? s.slice(0, Math.ceil(n * 0.4)) + '…' + s.slice(s.length - (n - 1 - Math.ceil(n * 0.4))) : s);
+// The browser's own content blocker (an ad blocker, Brave Shields) refused a resource: not something the answer caused.
+const BLOCKED = /net::ERR_BLOCKED_BY_CLIENT/;
 const one = (v) => String(v).split('\n')[0];
 
 /** Request bodies go into a log on disk: card numbers and the like never do. */
@@ -77,11 +81,13 @@ export class Sim {
 
   _shimSource() { return SHIM.replace('__BP_KEY__', KEY).replace('__BP_CFG__', JSON.stringify({ beat: DEAD_MS, ws: this.opts.ws, trace: !!this.opts.trace, gates: this._gates() })); }
   _gates() { return this.rules.filter((r) => r.delay || r.hold).map((r) => ({ id: r.id, m: r.method, re: r.gate, has: r.has, ms: r.hold ? 0 : r.delay })); }
-  async _shim(sid, holder) {
+  /** now: also run it in the document that is there. A frame still waiting to start has none yet: evaluating there
+   *  never returns, and the frame would stay paused (its own requests never made) until the call timed out. */
+  async _shim(sid, holder, { now = true } = {}) {
     const src = this._shimSource(), opt = sid ? { sessionId: sid } : {};
     if (holder.scriptId) await this.s.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: holder.scriptId }, opt).catch(() => {});
     holder.scriptId = (await this.s.send('Page.addScriptToEvaluateOnNewDocument', { source: src }, opt)).identifier;
-    await this.s.send('Runtime.evaluate', { expression: src, returnByValue: true }, opt).catch(() => {});
+    if (now) await this.s.send('Runtime.evaluate', { expression: src, returnByValue: true }, { ...opt, timeout: 5000 }).catch(() => {});
     holder.shim = true;
   }
   /** Cross-site frames and workers are separate targets: each gets the same interception before it runs a line of code. */
@@ -94,8 +100,9 @@ export class Sim {
       try { await send('Fetch.enable', { patterns: this._patterns() }); child.covered = true; } catch (e) { child.error = one(e.message); }
       if (child.type === 'iframe' || child.type === 'page') {
         await send('Network.setBypassServiceWorker', { bypass: true }).catch(() => {});
-        if (this.opts.shim) { await send('Page.enable').catch(() => {}); await this._shim(sid, child).catch(() => {}); }
-      } else if (this.opts.shim) { await send('Runtime.evaluate', { expression: this._shimSource() }).then(() => { child.shim = true; }, () => {}); }
+        // a frame that is waiting to start gets the shim with its first document, before any of its code runs
+        if (this.opts.shim) { await send('Page.enable').catch(() => {}); await this._shim(sid, child, { now: !p.waitingForDebugger }).catch(() => {}); }
+      } else if (this.opts.shim) { await this.s.send('Runtime.evaluate', { expression: this._shimSource() }, { sessionId: sid, timeout: 5000 }).then(() => { child.shim = true; }, () => {}); }
       await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }).catch(() => {});
     } finally { await send('Runtime.runIfWaitingForDebugger').catch(() => {}); }
   }
@@ -141,7 +148,7 @@ export class Sim {
     }
   }
 
-  async stop({ keep = false, reason = '' } = {}) {
+  async stop({ keep = false, reason = '', restore = false } = {}) {
     if (!this.active) return { restored: null };
     const s = this.s, out = { restored: null, reason };
     clearInterval(this.timer);
@@ -155,8 +162,10 @@ export class Sim {
     for (const [k, v] of [...this.pending]) if (!READ.test(v.method)) await v.send('Fetch.failRequest', { requestId: k.split('|')[0], errorReason: 'Aborted' }).catch(() => {});
     this.pending.clear();
     if (!keep) {
-      if (this.saved && !this.counts.sent) out.restored = await this._restore().catch((e) => ({ error: one(e.message) }));
-      else if (this.counts.sent) out.restored = { skipped: `${this.counts.sent} request(s) were sent to the server on purpose, so browser storage was left as it is` };
+      // A request sent on purpose may have changed something real, and the page may have stored what came back: by
+      // default that storage is kept. --restore is for when everything sent only read (a search, a price, a quote).
+      if (this.saved && (!this.counts.sent || restore)) out.restored = await this._restore().catch((e) => ({ error: one(e.message) }));
+      else if (this.counts.sent) out.restored = { skipped: `${this.counts.sent} request(s) were sent to the server on purpose, so browser storage was left as it is (when they only read, \`pilot sim off --restore\` puts it back)` };
       // reload while interception is still on: the old page cannot send anything on its way out
       const loaded = s.waitEvent('Page.loadEventFired', () => true, 20000).catch(() => null);
       const here = await s.eval('location.href').catch(() => '');
@@ -279,7 +288,9 @@ export class Sim {
     this.rules.push(r);
     return r;
   }
-  _match(cx) { for (let i = this.rules.length - 1; i >= 0; i--) { const r = this.rules[i]; if ((!r.method || r.method === cx.method) && r.test(cx.u, cx.op)) return r; } return null; }
+  // A CORS preflight (OPTIONS) belongs to the request it clears, not to the rule written for that request: it carries no
+  // body and no cookies, always passes, and is matched only by a rule that names OPTIONS itself.
+  _match(cx) { for (let i = this.rules.length - 1; i >= 0; i--) { const r = this.rules[i]; if (cx.method === 'OPTIONS' && r.method !== 'OPTIONS') continue; if ((!r.method || r.method === cx.method) && r.test(cx.u, cx.op)) return r; } return null; }
   ruleText(r) {
     const f = r.flags, bits = [];
     for (const [k, v] of Object.entries(f)) { if (k === 'name') continue; for (const x of Array.isArray(v) ? v : [v]) bits.push(x === true ? `--${k}` : `--${k} ${/^[\w./:=@-]+$/.test(String(x)) ? x : `'${String(x).replace(/'/g, `'\\''`)}'`}`); }
@@ -502,9 +513,9 @@ export class Sim {
   }
 
   // ---- reporting --------------------------------------------------------------------------------------------------
-  errorsAfter(e) { return this.s.console.filter((l) => l.t >= e.t - 50 && l.t < e.t + 4000 && /error|exception/.test(l.level)).map((l) => short(one(l.text), 160)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 3); }
+  errorsAfter(e) { return this.s.console.filter((l) => l.t >= e.t - 50 && l.t < e.t + 4000 && /error|exception/.test(l.level) && !BLOCKED.test(l.text)).map((l) => short(one(l.text), 160)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 3); }
   line(e, full = false) {
-    const what = e.method === 'WS' ? `${e.type} frame → ${short(e.url, 70)}` : `${e.method ? e.method + ' ' : ''}${e.host && e.host !== this.host ? e.host : ''}${short(e.path || '', 90)}${e.op ? ` (${e.op})` : ''}`;
+    const what = e.method === 'WS' ? `${e.type} frame → ${midShort(e.url, 70)}` : `${e.method ? e.method + ' ' : ''}${e.host && e.host !== this.host ? e.host : ''}${full ? (e.path || '') : midShort(e.path || '', 90)}${e.op ? ` (${e.op})` : ''}`;
     const L = [`sim #${e.n}  ${what}${e.where && e.where !== 'page' ? `  [from ${/^[aeiou]/.test(e.where) ? 'an' : 'a'} ${e.where.replace('_', ' ')}]` : ''}`, `          ${e.action}${e.status ? ` → ${e.status}` : ''} · ${e.source}`];
     if (e.note) L.push(`          note: ${e.note}`);
     const found = Object.entries(e.reads).filter(([, k]) => k !== 'missing').map(([p]) => p), missing = Object.entries(e.reads).filter(([, k]) => k === 'missing').map(([p]) => p);

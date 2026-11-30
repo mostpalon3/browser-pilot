@@ -1,6 +1,6 @@
 ---
 name: browser-pilot
-description: Clone and drive pages in the browser the user is already signed into (Brave, Chrome, Edge, Arc) through a local extension bridge, with no account sign-in and no separate browser window. Use when asked to clone, copy, replicate, port or rebuild a web page, component, flow or whole app (UI, API, behaviour, accessibility) into the current codebase; to capture a reference app's network traffic or API shapes; to check how closely a rebuild matches the original; or to click, type, read or screenshot in the user's real tab, especially when Claude in Chrome is not connected or Playwright cannot log in.
+description: Clone and drive pages in the browser the user is already signed into (Brave, Chrome, Edge, Arc) through a local extension bridge, with no account sign-in and no separate browser window. Use when asked to clone, copy, replicate, port or rebuild a web page, component, flow or whole app (UI, API, behaviour, accessibility) into the current codebase; to capture a reference app's network traffic or API shapes; to check how closely a rebuild matches the original; or to drive that browser by itself: open any number of tabs of its own (in the background, in the signed-in session), click, type, upload, read and screenshot in them, follow tabs that a click opens, and close them again, especially when Claude in Chrome is not connected or Playwright cannot log in.
 ---
 
 # Browser Pilot
@@ -12,6 +12,28 @@ measured design, API recordings, original sources) so that nothing has to be est
 Run it as `pilot …` (or `~/.claude/skills/browser-pilot/bin/pilot …` if it is not on PATH).
 `pilot help` lists everything, `pilot help COMMAND` (or `pilot COMMAND --help`) explains one command without
 running it; details are in `references/commands.md`.
+
+## Start from what is already known
+
+```bash
+pilot context          # what pilot has captured, checked, noted and acted on in this project
+```
+
+Run this first in every session. It needs no browser and is a few hundred tokens: it replaces looking through
+`.pilot/` and re-reading capture documents to find out where things stand. Then spend tokens only on what is new:
+
+- **Do not capture again what is listed and recent.** Read the kit it names. `pilot clone --reuse` hands back the kit
+  of the page in the tab instead of capturing it again. Capture afresh when the page has changed, or when the kit
+  lacks what you need (API recordings: `--reload`).
+- **Act on known controls directly.** `pilot context page` lists the controls pilot has acted on in the current page,
+  each with a locator (`#pay`, `input[name="q"]`, `text=Archive all`). Use the locator. Take a snapshot only when a
+  control is not listed or its locator no longer matches.
+- **After an action, look at what changed, not at everything.** `pilot snap --diff` prints only the lines that are
+  new, changed or gone since the last snapshot of that tab.
+- **Leave a note for the next session** when something cost effort to find out and is in no file: a gotcha, a
+  decision the user made, what is left to do. `pilot context note "…" [--about /path]`. Not for what a kit records.
+- The saved context is as private as a capture and stays in `.pilot/`. `pilot context --delete` removes it when the
+  user asks; captures are separate files and stay.
 
 ## Before anything: is a browser connected?
 
@@ -123,6 +145,38 @@ and prepares a replacement map. Do not commit a kit, and do not mention kit file
 
 ## Driving the browser
 
+### Tabs of your own
+
+You are not limited to the tab the user is looking at. Open what the work needs, drive it, close it:
+
+```bash
+pilot open https://app.example.com/orders --bg --name orders   # a tab of your own, in the background; prints its handle (t3)
+pilot open URL1 URL2 URL3 --bg                                 # several at once, one handle each
+pilot snap --tab orders                                        # every command takes --tab HANDLE or NAME
+pilot tabs --mine                                              # what you have open
+pilot close orders                                             # or, when the work is done: pilot close --all
+```
+
+- **Work in tabs of your own.** Use the user's tab only when the task is about the page they are looking at (clone
+  it, read it, act in it because they asked). For anything you look up, compare or try out, `pilot open --bg`: the
+  tab has the same signed-in session, and the user's focus and their page stay where they are.
+- **Say which tab.** With more than one tab open, pass `--tab` on every command, or `export PILOT_TAB=t3` in a shell
+  that works on one tab (give each subagent its own). The unnamed target is a single shared pin: do not rely on it
+  across parallel work.
+- **A click that opens a new tab says so** (`opened a new tab t4: …`). The new tab is yours; carry on there with
+  `--tab t4`. The command you ran stays with the old tab.
+- **Close what you opened** when the task is done. `pilot close --all` closes your tabs and never the user's.
+  `pilot close` refuses a tab you did not open; `--force` is only for when the user asked for that tab to be closed.
+- **Dialogs.** An alert is closed for you and its text reported. A question (`confirm`, `prompt`) is answered Cancel
+  and reported. Whether to say yes is a decision like any other submit; when yes is in order, `pilot dialog accept`
+  (or `pilot dialog accept "text"`), then repeat the action.
+- **Files.** `pilot upload [REF] FILE…` puts files into a file input; REF may be the button that opens the chooser.
+  Never try to click through the system file picker.
+- **When the user has to act themselves** (a CAPTCHA, a second factor, a password): `pilot focus TAB` brings the tab
+  to the front. Say what you need, and wait.
+
+### Acting in a page
+
 ```bash
 pilot snap                      # what is on the page, with refs: e12 button "Sign in"
 pilot click e12                 # or: pilot click "text=Sign in"  /  pilot click "#submit"
@@ -142,8 +196,8 @@ default 5000). A covered or disabled target fails with what is in the way instea
 with a ref or `"text=Save >> nth=1"`. A pointer drawn in the page shows the person watching where each action lands
 (`pilot pointer off` to hide it; it is never in a capture or screenshot).
 
-JavaScript dialogs never block: an `alert` is closed, a `confirm` or `prompt` is dismissed unless `pilot dialog accept
-[TEXT]` was given first, and each is reported in the action's output. A move to **another site** is reported as a
+A JavaScript dialog an action sets off never blocks: an `alert` is closed, a `confirm` or `prompt` is answered Cancel
+unless `pilot dialog accept [TEXT]` was given first, and each is reported in the action's output. A move to **another site** is reported as a
 `WARNING` line: read it, because every later command acts there.
 
 Actions answer with what they changed: `appeared: div 240×180 at 1078,50 · "Practo Profile …"`, `new text`,
@@ -168,6 +222,11 @@ own session, so treat it like using their keyboard:
 ## When something is off
 
 - "No browser is connected": extension not loaded in that profile, or its toggle is off. `pilot setup`.
+- "… was not opened by pilot": the tab is one of the user's own. Leave it open unless they asked for it to be closed.
+- "A confirm dialog is open in this tab": it came up while nobody was driving, so it was left for the user. Answer it
+  with `pilot dialog accept` or `pilot dialog dismiss`; every other command on that tab waits for that.
+- `pilot open` notes an "older build" of the extension: tabs still open and close, but tabs that a click opens are
+  not handed over, and the list of your tabs is lost when the daemon restarts. Ask the user to reload the extension.
 - The tab does not have to be on screen. Background tabs, minimised or covered windows and tabs the browser unloaded
   to save memory are all handled: pilot makes the page run as if visible while it works, without showing it. Only if
   the output notes that the browser "refused to treat this tab as visible" ask the user to click the tab once.

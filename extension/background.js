@@ -23,6 +23,11 @@ async function failClosed() {
   const expression = `(() => { const S = globalThis[${JSON.stringify(key)}]; if (S) { S.on = false; S.ended = 'the pilot daemon stopped'; } })()`;
   for (const [tabId, sessions] of fetchOn) for (const sid of sessions) chrome.debugger.sendCommand(target(tabId, sid || undefined), 'Runtime.evaluate', { expression }).catch(() => {});
 }
+// The tabs pilot opened itself (pilot open, or a tab opened from one it was driving). Kept for the browser session, which
+// is how long a tab id means anything: a restarted daemon or worker still knows which tabs are its own to close.
+let owned = new Map(), ownedLoad = null;
+const loadOwned = () => (ownedLoad = ownedLoad || chrome.storage.session.get(['owned']).then((st) => { owned = new Map(Object.entries(st.owned || {}).map(([k, v]) => [Number(k), v])); }, () => {}));
+const saveOwned = () => chrome.storage.session.set({ owned: Object.fromEntries(owned) }).catch(() => {});
 let cfg = null, base = '', auth = '', browserId = '', connected = false, connecting = false, enabled = true;
 let lastFocus = 0, lastError = '', evQueue = [], evTimer = null, dropTimer = null;
 
@@ -130,19 +135,6 @@ async function exec(c) {
       const [ns, fn] = c.api.split('.');
       return await chrome[ns][fn](...(c.args || []));
     }
-    // Put a tab into this window's "Pilot" tab group (made on first use), so the tabs the agent opened are easy to
-    // tell from the person's own. ungroup takes it out again.
-    case 'group': {
-      if (!chrome.tabGroups || !chrome.tabs.group) return { ok: false, why: 'this browser has no tab groups' };
-      const tab = await chrome.tabs.get(c.tabId);
-      if (c.ungroup) { if (tab.groupId >= 0) await chrome.tabs.ungroup(c.tabId); return { ok: true }; }
-      const title = c.title || 'Pilot';
-      const have = (await chrome.tabGroups.query({ windowId: tab.windowId })).find((g) => g.title === title);
-      if (have) { if (tab.groupId !== have.id) await chrome.tabs.group({ tabIds: [c.tabId], groupId: have.id }); return { ok: true, groupId: have.id }; }
-      const groupId = await chrome.tabs.group({ tabIds: [c.tabId], createProperties: { windowId: tab.windowId } });
-      await chrome.tabGroups.update(groupId, { title, color: c.color || 'orange' });
-      return { ok: true, groupId, created: true };
-    }
     case 'detach': {
       for (const id of c.tabId == null ? [...attached] : [c.tabId]) await detach(id);
       return true;
@@ -152,6 +144,41 @@ async function exec(c) {
       const buf = await r.arrayBuffer();
       if (buf.byteLength > (c.max || 40e6)) throw new Error('too large: ' + buf.byteLength);
       return { status: r.status, mime: r.headers.get('content-type') || '', url: r.url, b64: b64(buf) };
+    }
+    case 'own': {
+      await loadOwned();
+      if (c.op === 'add') { owned.set(c.tabId, c.meta || {}); await saveOwned(); return true; }
+      if (c.op === 'remove') { const had = owned.delete(c.tabId); if (had) await saveOwned(); return had; }
+      // the pinned target outlives a daemon restart the same way: else the next command would land on whatever tab is in front
+      if (c.op === 'pin') { await chrome.storage.session.set({ pin: c.tabId ?? null }); return true; }
+      if (c.op === 'pinned') { const { pin } = await chrome.storage.session.get(['pin']); return pin != null && (await chrome.tabs.get(pin).catch(() => null)) ? pin : null; }
+      const live = new Set((await chrome.tabs.query({})).map((t) => t.id));   // list: forget the ones whose tab is gone
+      let changed = false;
+      for (const id of [...owned.keys()]) if (!live.has(id)) { owned.delete(id); changed = true; }
+      if (changed) await saveOwned();
+      return [...owned].map(([tabId, meta]) => ({ ...meta, tabId }));
+    }
+    // Put tabs into their window's "Pilot" tab group (made on first use), so the tabs the agent opened are easy to tell
+    // from the person's own. Takes one tab (tabId) or several (tabIds); ungroup takes them out again.
+    case 'group': {
+      if (!chrome.tabGroups || !chrome.tabs.group) return { ok: false, why: 'this browser has no tab groups' };
+      const title = c.title || 'Pilot', byWin = new Map();
+      for (const id of c.tabIds || (c.tabId != null ? [c.tabId] : [])) {
+        const t = await chrome.tabs.get(id).catch(() => null);
+        if (t) { if (!byWin.has(t.windowId)) byWin.set(t.windowId, []); byWin.get(t.windowId).push(t); }
+      }
+      if (!byWin.size) return { ok: false, why: 'no such tab' };
+      if (c.ungroup) { const ids = [...byWin.values()].flat().filter((t) => t.groupId >= 0).map((t) => t.id); if (ids.length) await chrome.tabs.ungroup(ids); return { ok: true }; }
+      let groupId = null, created = false;
+      for (const [windowId, tabs] of byWin) {
+        const have = (await chrome.tabGroups.query({ windowId })).find((g) => g.title === title);
+        const ids = tabs.filter((t) => !have || t.groupId !== have.id).map((t) => t.id);
+        if (have) { if (ids.length) await chrome.tabs.group({ tabIds: ids, groupId: have.id }); groupId = have.id; continue; }
+        groupId = await chrome.tabs.group({ tabIds: ids, createProperties: { windowId } });
+        await chrome.tabGroups.update(groupId, { title, color: c.color || 'orange' });
+        created = true;
+      }
+      return { ok: true, groupId, created };
     }
     case 'info': return await info();
     default: throw new Error('unknown command ' + c.type);
@@ -202,7 +229,18 @@ chrome.debugger.onDetach.addListener((src, reason) => {
   attached.delete(src.tabId);
   pushEvent({ tabId: src.tabId, method: 'Pilot.detached', params: { reason } });
 });
-chrome.tabs.onRemoved.addListener((tabId) => { attached.delete(tabId); fetchOn.delete(tabId); });
+chrome.tabs.onRemoved.addListener((tabId) => {
+  attached.delete(tabId); fetchOn.delete(tabId);
+  loadOwned().then(() => { if (owned.delete(tabId)) saveOwned(); });
+});
+// While pilot is attached to a tab, say when a tab is created: a page it is driving may have opened it (a link with
+// target=_blank, window.open, a sign-in popup), and the daemon then carries on there. The browser's own idea of the
+// "opener" is the tab in front, not the page that opened it, so the daemon matches this with what the page reports.
+// Nothing is sent while pilot is attached to nothing.
+chrome.tabs.onCreated.addListener((tab) => {
+  if (!connected || !attached.size) return;
+  pushEvent({ tabId: tab.openerTabId ?? -1, method: 'Pilot.tabOpened', params: { tabId: tab.id, windowId: tab.windowId, opener: tab.openerTabId ?? null } });
+});
 
 // "Whichever browser I'm using": remember when a window of this browser last had focus.
 function focused() { lastFocus = Date.now(); chrome.storage.local.set({ lastFocus }); connect(); }
@@ -227,6 +265,7 @@ async function boot() {
   const st = await chrome.storage.local.get(['enabled']);
   enabled = st.enabled !== false;
   chrome.alarms.create('bp-wake', { periodInMinutes: 0.5 }); // resurrects the worker if the browser ever stops it
+  loadOwned();
   connect();
 }
 chrome.alarms.onAlarm.addListener(() => connect());

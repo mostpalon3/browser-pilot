@@ -61,29 +61,54 @@ WHOLE SITE
 
 SIMULATE (screens that cannot be reached for real: after a payment or submit, behind a plan, loading/empty/error)
   pilot sim on [--from KIT] [--reload]   nothing that changes data leaves this tab: each such request is answered in the
-                                   browser from recorded data, labelled with its source; the page's reads are traced
+                                   browser from recorded data, labelled with its source; the page's reads are traced;
+                                   the tab stays pilot's target until sim off, whichever tab is in front
   pilot sim log [N] | status       what was held, how it was answered, what the page read or looked for in vain
   pilot sim rule 'POST /api/pay' --set status=succeeded     shape an answer (--status --body --from-call --echo --set
   pilot sim rule 'GET /api/me' --set plan=pro                --del --empty --merge --hold --delay --fail --trace --once)
   pilot sim flags | values FIELD   fields that gate UI in real answers / the values the site's code compares a field with
   pilot sim state KIT NAME         save what appeared as a state of a kit  ·  pilot site add SITE --current --as /route
   pilot sim variants SITE|KIT      each route's loading / empty / error state  ·  pilot explore KIT --writes
-  pilot sim off [--keep]           back to the live app (storage restored, tab reloaded)
+  pilot sim off [--keep|--restore] back to the live app (storage restored, tab reloaded)
+
+SAVED CONTEXT (what pilot already knows about this project, kept on disk for every later session)
+  pilot context                    the briefing: captures and their check results, notes, pages acted on, what was done
+                                   last. Run it first in a new session instead of exploring .pilot/ by hand.
+  pilot context page [URL]         one page: its kits, and the controls pilot has acted on there with a locator each,
+                                   so they can be used without a snapshot
+  pilot context note "TEXT" [--about /path]   remember something for later sessions  ·  forget N
+  pilot context --delete [--all]   delete the saved context of this project (--all: of every project). Captures stay.
+  pilot context off | on | where   stop / resume saving, show the file   ·   --projects  every project with context
+  pilot clone --reuse              hand back the kit of this page instead of capturing it again
+  pilot snap --diff                only what changed since the last snapshot of this tab
+
+TABS OF ITS OWN (open, drive and close as many as the work needs; the user's own tabs are left alone)
+  pilot open URL [URL...]          open each in a tab of pilot's own and attach to it; the first becomes the target.
+      --bg                         in the background, without taking the user's focus (works there as if visible)
+      --name checkout              a name to address it by   --window  in a new window   --keep-target   --no-group
+  pilot tabs [--mine]              every tab; pilot's own carry a handle (t1, t2, ...) and their name
+  pilot close [TAB...] | --all     close tabs pilot opened (--all: every one of them). A tab it did not open is the
+                                   user's and is only closed with --force.
+  pilot use TAB | focus [TAB]      make a tab the target / bring it to the front for the user
+  A tab opened by a click (target=_blank, window.open, a sign-in popup) becomes pilot's own and is reported.
 
 DRIVE
-  pilot tabs | use TAB | open URL [--bg] | goto URL | back | forward | reload | close [TAB]
+  pilot goto URL | back | forward | reload
   pilot snap [--viewport]          interactive elements + text with refs (e1, e2, ...)
   pilot click REF | hover REF | type REF TEXT [--enter] [--clear] | fill REF TEXT | press KEY | select REF VALUE
-  pilot check REF | uncheck REF | upload REF FILE... | drag REF TO_REF | drag REF --by DX,DY
+  pilot check REF | uncheck REF | upload [REF] FILE... | drag REF TO_REF | drag REF --by DX,DY
                                    Every action waits until its target is there, enabled, at rest and not covered by
                                    something else (--timeout 5000; --force skips the covered/disabled checks), then
                                    reports what it changed: what appeared, moved, new text, what went away, and any
-                                   move to another site. upload works on a file input or on the button that opens the
-                                   chooser. drag handles sliders, sortable lists and HTML5 drag and drop.
-  pilot dialog [accept [TEXT] | dismiss | log]   alert/confirm/prompt never block: alerts are closed, confirm and
-                                   prompt are dismissed unless "pilot dialog accept" was given first; each is reported.
+                                   move to another site. upload works on a file input, its label, or the button that
+                                   opens the chooser (no REF: the page's only file input). drag handles sliders,
+                                   sortable lists and HTML5 drag and drop.
+  pilot dialog [accept [TEXT] | dismiss | default | log] [--always]   a dialog an action sets off never blocks: an
+                                   alert is closed, a confirm or prompt is answered Cancel unless "pilot dialog accept"
+                                   came first; each is reported. One that comes up while nobody is driving is left for
+                                   the user, and commands on that tab stop until it is answered.
   pilot resize W [H] | reset       lay the page out at another size (the window is not touched)
-  pilot group [TAB] | group off    tabs pilot opens sit in a "Pilot" tab group; this adds (or takes out) another tab
+  pilot group [TAB] | group off    pilot's own tabs sit in a "Pilot" tab group; this adds (or takes out) another tab
   pilot pointer on|off             a pointer drawn in the page shows where each action lands (on by default; it is
                                    never part of a capture or screenshot, and fades when idle)
   pilot expect REF [--gone] [--text STR] [--timeout MS]   assert that something is (not) on screen; fails otherwise
@@ -91,7 +116,8 @@ DRIVE
   pilot shot [--full] [--ref R] [-o FILE] | text | html [SELECTOR] | eval JS [--isolated]
   pilot console [--filter RE] [--level error] | net [--bodies] | cookies | guard on|off | detach | stop
 
-Target: the active tab of the browser you used last. Override with --tab ID|text and --browser NAME.
+Target: the tab pilot opened or pinned last, else the active tab of the browser you used last.
+Override with --tab t3|NAME|ID|text and --browser NAME, or set PILOT_TAB / PILOT_BROWSER for a whole shell.
 REF can be a snapshot ref (e12), a CSS selector, or a locator: text=Visible label · role=button[name="Save"] ·
 label=Email · placeholder=Search · testid=submit · alt=Logo · title=Close. When several elements match, the first is
 used and the others are listed; pick another with "text=Save >> nth=1".`;
@@ -158,7 +184,7 @@ async function ensureDaemon() {
 async function rpc(args) {
   await ensureDaemon();
   let final = null;
-  await request('/rpc', { method: 'POST', body: { argv: args, cwd: process.cwd() }, onLine: (m) => { if (m.log !== undefined) process.stderr.write(m.log + '\n'); else final = m; } });
+  await request('/rpc', { method: 'POST', body: { argv: args, cwd: process.cwd(), env: { tab: process.env.PILOT_TAB || undefined, browser: process.env.PILOT_BROWSER || undefined } }, onLine: (m) => { if (m.log !== undefined) process.stderr.write(m.log + '\n'); else final = m; } });
   if (!final) throw new Error('The daemon closed the connection before answering. See ' + LOG);
   if (!final.ok) { process.stderr.write('error: ' + final.error + '\n'); if (final.stack) process.stderr.write(final.stack + '\n'); process.exit(1); }
   if (final.out !== undefined && final.out !== null) process.stdout.write((typeof final.out === 'string' ? final.out : JSON.stringify(final.out, null, 2)) + '\n');

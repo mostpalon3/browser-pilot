@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inbox</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 32px; color: #16161d; }
+  input, button { font: inherit; margin: 6px 8px 6px 0; padding: 6px 10px; }
+  #out { margin-top: 16px; padding: 12px; border: 1px solid #c9c9d6; min-height: 24px; }
+</style>
+</head>
+<body>
+<h1>Inbox</h1>
+<form onsubmit="return false">
+  <label>Search <input name="q" type="text" placeholder="Search mail"></label>
+  <label>Password <input name="pw" type="password"></label>
+  <!-- a steady id; an id that a framework generated; and two controls that nothing tells apart -->
+  <button id="add" type="button" onclick="addItem()">Add item</button>
+  <button id=":r7:" type="button" onclick="out('archived')">Archive all</button>
+  <button class="del" type="button" onclick="out('deleted one')">Delete</button>
+  <button class="del" type="button" onclick="out('deleted two')">Delete</button>
+</form>
+<ul id="list"><li>First message</li></ul>
+<p id="out"></p>
+<script>
+  function out(t) { document.getElementById('out').textContent = t; }
+  let n = 1;
+  function addItem() { const li = document.createElement('li'); li.textContent = 'Message ' + (++n); document.getElementById('list').appendChild(li); out('added'); }
+</script>
+</body>
+</html>

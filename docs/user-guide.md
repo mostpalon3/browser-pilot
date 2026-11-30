@@ -1,0 +1,368 @@
+# User guide
+
+How Browser Pilot is meant to be used, and the ideas behind its commands. For exact syntax see the
+[command reference](../references/commands.md); for every file in a kit see
+[clone kit anatomy](../references/cloning.md).
+
+- [Concepts](#concepts)
+- [Workflow A: clone a page or a component](#workflow-a-clone-a-page-or-a-component)
+- [Workflow B: scaffold a whole site](#workflow-b-scaffold-a-whole-site)
+- [Workflow C: screens that cannot be reached for real](#workflow-c-screens-that-cannot-be-reached-for-real)
+- [Driving the browser: tabs of its own](#driving-the-browser-tabs-of-its-own)
+- [Saved context: picking up where the last session stopped](#saved-context-picking-up-where-the-last-session-stopped)
+- [Flows, hidden states and several pages](#flows-hidden-states-and-several-pages)
+- [Handling captured data](#handling-captured-data)
+- [Working through Claude Code](#working-through-claude-code)
+
+## Concepts
+
+**Target tab.** Commands act on one tab: the pinned tab (the one `pilot open` made last, or the one chosen with
+`pilot use`), otherwise the active tab of the browser you focused most recently. `--tab` and `--browser` override
+this for one command, and the environment variables `PILOT_TAB` and `PILOT_BROWSER` for a whole shell. The tab does
+not have to be on screen; background tabs, minimised windows and tabs the browser unloaded to save memory all work.
+
+**Pilot's own tabs.** Tabs that pilot opened itself, as opposed to yours. Each has a handle (`t1`, `t2` …) and
+optionally a name. Pilot closes its own tabs freely and never closes one of yours unless told to with `--force`.
+
+**Ref.** `pilot snap` lists what is on the page and gives each element a ref such as `e12`. Commands that take an
+element accept a ref, a CSS selector (`#save`) or visible text (`text=Sign in`). Refs belong to the latest
+snapshot; take a new one after the page changes.
+
+**Clone kit.** The folder `pilot clone` writes for one page or one component. Everything in it is read from the
+browser: the rendered DOM, the computed styles, the responses the page received. Nothing in a kit is estimated
+from a screenshot.
+
+**Target codebase and the stack rule.** A clone is planned for the codebase around the directory you run the
+command in: its framework, styling system, component layout, icon system, data layer and rule files
+(`pilot target` shows what was detected). The source site's own framework is used only when you ask for it with
+`--source-stack`. Where the codebase's rule files (`AGENTS.md`, `CLAUDE.md`) disagree with a kit or with generated
+code, the rule files win.
+
+**Site capture.** The folder `pilot site` writes for a whole site: one kit per route template, the link graph, and
+the API endpoints by route.
+
+**State.** Something a page shows that is not its default view: an open menu or dialog, a confirmation after a
+simulated request, or a loading, empty or error variant. States live in a kit's `states/` folder, and `STATES.md`
+there says how each one was reached.
+
+**Write guard and simulation.** Two levels of protection for a tab, both of which stop requests that change data
+from leaving the browser:
+
+| | `pilot guard on` | `pilot sim on` |
+|---|---|---|
+| Purpose | Look around an app safely | Get past a step and see what comes next |
+| Answer given to a held request | `200 {}` | Shaped from evidence, labelled with its source |
+| Covers frames of other sites, workers, WebSocket frames | No | Yes |
+| Traces what the page reads from an answer | No | Yes |
+| If the tool stops unexpectedly | Held writes are refused, then the tab is released and behaves normally again | Held writes are refused, and the page keeps refusing writes until it is reloaded |
+
+**Where output goes.** Inside a project, captures are written under `.pilot/` at the project root (`clones/`,
+`sites/`, `sim/`). That folder carries its own `.gitignore` that ignores everything in it. Outside a project,
+kits go to `./clones/`. `--out DIR` chooses another place.
+
+## Workflow A: clone a page or a component
+
+### Capture
+
+```bash
+pilot clone --reload                 # the page in the target tab
+pilot pick                           # click a component in the browser; prints its ref
+pilot clone --ref e12                # that component only (or --selector ".pricing-card")
+pilot clone --viewports 390,768      # also capture these widths
+pilot clone --responsive             # also sample the site's own breakpoints
+```
+
+### What a kit contains
+
+| Folder | Contents |
+|---|---|
+| `PORT.md` | The plan for building this page in the target codebase: route file, components to reuse, token matches, API routes present and missing. Start here. |
+| `mirror/` | The page as rendered, as static files. The kit measures and reports how close this copy is to the live page for every capture. |
+| `sections/` | The page split into sections, each with a screenshot, its markup, the CSS rules that apply to it, the same styles as utility classes, and a measured outline. |
+| `design/` | Colours, type scale, spacing, radii, shadows, breakpoints, CSS variables, icons, animations. |
+| `structure/` | The accessibility tree, repeated patterns extracted as data, every interactive element with its handlers and state styles, the framework's component tree, routes. |
+| `api/`, `replay/` | With `--reload`: every API call with request and response shapes, and an archive that runs the original app offline (`pilot serve KIT --replay`). |
+| `code/` | The shipped scripts and, where the site publishes source maps, its original source files. |
+| `scaffold/` | Every element with exactly the declarations that reproduce it: the input of `pilot scaffold`. |
+
+During development the static mirror measured 98 to 100% pixel-identical to the live page on the public sites it
+was tried against (example.com, Hacker News, react.dev, vuejs.org and GitHub at 100%; tailwindcss.com at 99.3%;
+stripe.com at 98.0%). Animated, canvas and embedded content legitimately differs between two renders; each kit's
+`BRIEF.md` lists such caveats.
+
+### Build and check
+
+Build section by section with the codebase's existing components, tokens and data layer, taking sizes, colours,
+text and API shapes from the kit. Then measure:
+
+```bash
+pilot verify KIT http://localhost:3000/the/page     # pixels, per-element differences, accessibility tree
+pilot verify KIT URL --section 3                    # one section
+pilot contract KIT                                  # recorded GET responses against your backend
+pilot serve KIT                                     # look at the mirror with the recorded API behind it
+```
+
+`verify` passes at 97% identical pixels with no listed differences (`--threshold` changes the bar).
+
+## Workflow B: scaffold a whole site
+
+```bash
+pilot site --states            # 1. capture every route
+pilot scaffold SITE            # 2. generate code for all of them
+pilot site verify SITE         # 3. measure each generated route against its capture
+```
+
+**Capture.** The crawl runs in a background tab behind the write guard. It follows links from the start page, the
+site's router table and `sitemap.xml`. Pages that differ only in their data become one route template
+(`/users/123` becomes `/users/:id`). The default limit is 30 routes (`--max`); `--include` and `--exclude` filter
+by path; `pilot site add SITE URL…` adds pages the crawl could not find. Each route reports two numbers: **mirror**
+(the static copy against the live page) and **scaffold** (the page rebuilt from per-element styles alone, which is
+the ceiling for generated code).
+
+**Scaffold.** Code is generated, not retyped by a model. For every element the browser is asked for its computed
+style, that is compared with a clean element of the same tag, and only the difference is written.
+
+| Target codebase | What is written |
+|---|---|
+| Next.js (App or Pages Router), React | A route file per route, a component per page section in the codebase's component layout, shared sections once. Tailwind classes when the codebase uses Tailwind, generated CSS classes otherwise. TypeScript when the codebase is. |
+| Anything else, or no codebase | Exact static HTML and one CSS file, to port from. |
+
+Existing files that an earlier scaffold did not write are never overwritten; they are listed as conflicts
+(`--force` replaces them, `--dry-run` lists what would be written).
+
+The generated pages also behave. Menus, dropdowns, dialogs and tab panels found at capture are mounted where they
+open and wired to their control, so they open on click or hover and close on Escape. Parameterised routes answer
+the addresses seen on the original and 404 for the rest (`--open-routes`: any address). And the scaffold deals with
+the codebase it lands in: it switches Tailwind on where it was only installed, takes the app's own `button { … }`
+rules back inside generated pages, and stops layout wrappers from squeezing them.
+
+**Verify and finish.** `COVERAGE.md` has a row per route. Pixels, elements and accessibility are measured. The
+remaining work is what a generator cannot do: moving the captured values behind the API, wiring behaviour, and
+bringing the code in line with the codebase's conventions. The `site-scaffold` skill describes that work in order.
+
+## Workflow C: screens that cannot be reached for real
+
+Use this for what comes after a payment or a submit that must not happen, for UI behind a plan, role or feature
+flag, and for loading, empty and error states.
+
+```bash
+pilot sim on                 # for the target tab
+pilot click "#pay"           # act as usual; each action ends with a report of what was held
+pilot sim off                # back to the live app
+```
+
+While the simulation is on, its tab stays pilot's target. You can open and use other tabs; pilot's commands still go
+to the simulated one until `pilot sim off`.
+
+### How an answer is chosen
+
+A held request is answered from the strongest evidence available. Every answer is labelled with its source.
+
+| Source | What it is | Can an API be built from it? |
+|---|---|---|
+| `recorded` | The server's own earlier answer to the same call | Yes |
+| `sibling` | A recorded resource of the same kind (`GET /orders/7` for `POST /orders`), with the request's fields copied in and a new id | Fields yes; values are borrowed |
+| `selection` | Exactly the fields a GraphQL operation asks for; values from recorded objects, otherwise null | Fields yes; values partly |
+| `rule N` | An answer you defined | As good as your evidence |
+| `echo`, `empty`, `default` | A placeholder | No. Find evidence first |
+
+The simulation learns real answers from the tab's own traffic and from earlier captures of the same site in the
+project. If it reports that it knows nothing yet, run `pilot reload` once.
+
+### When the page does not move on
+
+The answer was not what the client expects. The report says what the page looked for:
+
+```
+sim #3  POST /api/payments
+          not sent, answered here → 200 · sibling: shaped like GET /api/payments/:id, 2 fields taken from the request, new id
+          the page read: status, id
+          looked for, not in the answer: receipt
+```
+
+- `pilot sim values status` lists the literal values the site's own code compares `.status` with.
+- `pilot sim log 3` shows the full request and answer of entry 3.
+- `pilot sim rule 'POST /api/payments' --set status=succeeded` changes the answer; repeat the step.
+- `pilot sim rule 'POST /api/payments' --status 402 --body '{"error":"card_declined"}'` gives the failure path.
+- Some applications send reads as `POST` (searches, prices, delivery dates). They are held like writes. Once you
+  are sure one only reads, let it through: `pilot sim rule 'POST /api/search' --send-to-server`. Storage is then
+  left as it is at the end unless you finish with `pilot sim off --restore`.
+
+### Gated UI
+
+```bash
+pilot sim flags                                   # fields in real answers that look like plan, role or feature switches
+pilot sim rule 'GET /api/me' --set plan=pro       # the server answers; the answer is changed on its way to the page
+pilot reload
+```
+
+If the unlocked screen then asks the server for data and the log says `refused by the server → 403`, that data
+does not exist for this account. The simulation shows the client's UI for that case; it cannot produce the data.
+
+### Capturing what you reached
+
+| What is showing | Command |
+|---|---|
+| A new screen | `pilot clone`, or `pilot site add SITE --current --as /route` to make it a route of a site capture |
+| Something added to the page (toast, dialog, inline confirmation) | `pilot sim state KIT NAME` |
+| An in-between state such as "Paying…" | `pilot sim rule 'POST /api/payments' --hold`, click, capture, `pilot sim release` |
+| The loading, empty and error state of every route | `pilot sim variants SITE` |
+| What every submit, save and delete control leads to | `pilot explore KIT --writes` (with `pilot sim on`) |
+
+A kit captured under simulation carries `sim/SIM.md`, listing every simulated answer behind it and its source.
+
+## Driving the browser: tabs of its own
+
+Browser Pilot does not need you to open pages for it. It opens the tabs the work needs in your signed-in browser,
+drives them, and closes them when it is done.
+
+```bash
+pilot open https://app.example.com/orders --bg --name orders    # a tab of its own, in the background
+pilot open URL1 URL2 URL3 --bg                                  # several at once: t2, t3, t4
+pilot snap --tab orders                                         # address a tab by name or handle
+pilot click "text=Export" --tab orders
+pilot tabs --mine                                               # what it has open
+pilot close --all                                               # close everything it opened
+```
+
+**Which tabs are its own.** A tab is pilot's own when `pilot open` made it, when a capture made it to work in, or
+when a page pilot was driving opened it. Everything else is yours. `pilot tabs` shows the difference, and where the
+browser has tab groups, pilot's tabs sit together in a group named "Pilot".
+
+**Closing.** `pilot close` and `pilot close --all` only close pilot's own tabs. Asked to close one of yours, it
+refuses and says so; `--force` overrides that, and is meant for when you asked for that tab to be closed.
+
+**Background work.** With `--bg` a tab opens without taking your focus, and is driven there as if it were visible.
+`pilot focus TAB` brings a tab to the front when you need to look at it or do something in it yourself, such as
+solving a CAPTCHA.
+
+**Tabs that a click opens.** When an action opens a new tab or window (a link with `target=_blank`, `window.open`,
+a sign-in popup), the action's output says so and gives the new tab's handle. The new tab is pilot's own.
+
+```
+clicked e7 link "Open invoice"
+opened a new tab t4: "Invoice 1042" https://app.example.com/invoices/1042
+  it is pilot's own: carry on there with --tab t4, close it with `pilot close t4`
+```
+
+**Dialogs.** An `alert`, `confirm` or `prompt` stops a page until it is answered, so pilot answers the ones its own
+commands cause, and reports them:
+
+| Dialog | Default answer | To answer differently |
+|---|---|---|
+| `alert` | Closed | |
+| "Leave this page?" | Leave | |
+| `confirm` | Cancel | `pilot dialog accept`, then repeat the action |
+| `prompt` | Cancel | `pilot dialog accept "text"`, then repeat the action |
+
+A dialog that comes up while no command is running is treated as yours and stays on screen. The next command on
+that tab reports it instead of hanging, and `pilot dialog accept` or `pilot dialog dismiss` answers it.
+
+**Files.** `pilot upload [REF] FILE…` puts files into a file input, as if they had been picked in the file dialog.
+REF may also be the button that opens the chooser: the chooser is caught and never shows.
+
+**Several agents at once.** Each command names its tab with `--tab`, or a shell sets `PILOT_TAB=t3` once. Commands
+on different tabs run at the same time without interfering.
+
+## Saved context: picking up where the last session stopped
+
+A new Claude session knows nothing of the last one. Without help it finds out where things stand by listing
+`.pilot/`, opening capture documents and taking snapshots again, and all of that is paid for in tokens. Pilot keeps
+that knowledge on disk and hands it back in one short answer.
+
+```bash
+pilot context                    # the briefing, at the start of a session
+pilot context page               # what is known about the page in the tab
+pilot context note "Checkout only enables Pay after the terms box is ticked" --about /checkout
+pilot context --delete           # remove what was saved for this project
+```
+
+```
+context  /work/shop-clone
+site     .pilot/sites/app-example-com-261126-1410   https://app.example.com   captured 3 h ago · 12 routes, 2 more found but not captured
+           scaffolded (SCAFFOLD.md) · checked 40 min ago: 9/12 routes pass (COVERAGE.md)
+           failing: /orders/:id 91.2% · /settings 88.0% · /invoices 96.1%
+kits     2 page or component kits, newest first
+  .pilot/clones/app-example-com-checkout-261126-1502   /checkout "Checkout"   2 h ago · mirror 100% · 3 API endpoints
+pages    2 pages with controls pilot has acted on before: act on them by their locator, without a snapshot
+notes
+   1  [/checkout] Checkout only enables Pay after the terms box is ticked   (2 h ago)
+recent   what was done last, newest first
+  40 min ago  site verify .pilot/sites/app-example-com-261126-1410  →  coverage 9/12 routes pass against http://localhost:3000
+```
+
+**Two kinds of content.**
+
+| | Where it comes from | Can it be out of date? |
+|---|---|---|
+| Captures and their check results | Read from the capture folders each time the briefing is asked for | No. Delete a kit and it is gone from the briefing. Every line carries its age, so an old capture is visible as old. |
+| Notes, known controls, the log of what was done | Saved in `<project>/.pilot/context/context.json` | A control's locator can stop matching when the page changes. It is then forgotten the first time it fails. |
+
+**What saves tokens, and by how much.** These are measurements, on a fixture project and on one public demo
+application. Your pages will differ.
+
+| Instead of | Pilot offers | Measured |
+|---|---|---|
+| Opening `SITE.md`, `COVERAGE.md`, `SCAFFOLD.md` and a kit's `BRIEF.md` to see where a project stands | `pilot context` | 0.8 KB against 10.3 KB |
+| Capturing a page that was captured already | `pilot clone --reuse` | No capture, six lines of output |
+| A full snapshot after every action | `pilot snap --diff` | 207 bytes against 584 after typing into one field of a sign-in form |
+| A snapshot to find a control that was used before | The locator from `pilot context page` | No snapshot: 0 bytes against 584 to 2,390 |
+
+None of these replaces information that is needed: a kit is still read when a page is built, and a snapshot is
+still taken when a page is new. `pilot snap --diff` shows the whole page whenever the page is new or the diff would
+be the longer of the two.
+
+**What is saved about a page.** Only controls pilot acted on, and only when something steady identifies them: an
+id, a test id, a `name`, a label, or text that matches that control alone. The page is recorded by origin and path
+without its query string. Text typed into a page is never saved.
+
+**Switching it off and deleting it.** `pilot context off` stops saving for a project. `pilot context --delete`
+removes what was saved; `--delete --all` does so for every project. Captures are separate files and are not
+touched by either.
+
+## Flows, hidden states and several pages
+
+```bash
+pilot record start … pilot record stop   # a flow: steps, screens, what appeared, API calls per step → FLOW.md
+pilot explore KIT                        # menus, tabs, dialogs, focus panels, carousels, form messages, behind a write guard
+pilot state save KIT NAME                # save what the last click / hover / typing opened, with that action as its trigger
+pilot crawl --max 8                      # several linked pages, cloned so the copies link to each other
+```
+
+`explore` and `crawl` switch the write guard on themselves and never click controls labelled delete, pay, send or
+log out.
+
+## Handling captured data
+
+A kit contains what the signed-in page showed: names, account details, response bodies. Cookies, authorisation
+headers and password or token fields are redacted from `api/`; page content and API responses are not.
+
+```bash
+pilot scrub KIT --find            # list emails, phone numbers, ids, addresses, tokens; write scrub-map.json
+pilot scrub KIT --map FILE        # replace every mapped string across the kit
+```
+
+Rules that apply to every use of a kit:
+
+- Keep the shapes, invent the values. Captured names, ids, addresses and tokens do not go into code, seeds,
+  fixtures, tests or documentation.
+- Do not commit a kit. Scrub a site capture **before** scaffolding, because the scaffold copies page text into
+  source files.
+- `pilot clone --with-storage` puts the session's storage and cookie values into the kit. That file is as
+  sensitive as a login.
+
+See [Security and privacy](security.md#data-at-rest) for the full picture.
+
+## Working through Claude Code
+
+Three skills are installed. Claude chooses one from what you ask for; you can also name one.
+
+| Skill | Covers | A request that triggers it |
+|---|---|---|
+| `browser-pilot` | One page, one component, checking a rebuild, driving the browser | "Clone this page into the app." "What is different from the original?" |
+| `site-scaffold` | Every route of a site, generated as code | "Scaffold the whole site that is open in my browser." |
+| `flow-sim` | Screens that cannot be reached for real | "Show me what happens after payment without paying." |
+
+The skills carry rules for the model: write in the codebase's stack, never estimate what the kit measured, treat
+captured data as private, ask before anything that submits, buys, sends or deletes. Those rules are guidance to
+the model. The technical controls are described in [Security and privacy](security.md).

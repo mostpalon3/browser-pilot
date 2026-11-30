@@ -32,6 +32,7 @@ export function startKitServer(kitDir, { port = 0, replay = false, live = false 
 }
 
 export { keepAwake } from './control.mjs';
+import { kitOf, ago } from './context.mjs';
 
 /** Open a URL in a throwaway background tab sized like the original capture, run fn, close it. */
 export async function withTempTab(bridge, browser, url, { vw, vh } = {}, fn) {
@@ -473,8 +474,20 @@ function parseViewports(v) { return v && v !== true ? String(v).split(',').map((
 
 export const commands = {
   async clone(ctx) {
-    const t = await ctx.target();
     const f = ctx.flags;
+    if (!f.ref && !f.selector && !f.out) {
+      // A whole-page kit of exactly this address may be here already. --reuse hands it back instead of capturing again.
+      const here = await ctx.target({ passive: true }), old = kitOf(ctx.cwd, here.tab.url);
+      if (old && f.reuse) {
+        return [`reused  ${old.dir}`, `        captured ${ago(old.captured)}, not captured again (pilot clone without --reuse captures afresh)`,
+          `page    ${old.title}  ${old.url}`, `mirror  ${old.mirror == null ? 'not measured' : (old.mirror * 100).toFixed(2) + '% pixel-identical to the live page when it was captured'}`,
+          old.endpoints ? `api     ${old.endpoints} endpoint${old.endpoints === 1 ? '' : 's'} (api/API.md)` : 'api     none recorded (capture with --reload to record them)',
+          `next    read ${path.join(old.dir, old.port ? 'PORT.md' : 'BRIEF.md')}`].join('\n');
+      }
+      if (old) ctx.log(`note: a kit of this page captured ${ago(old.captured)} is at ${old.dir} (pilot clone --reuse hands that one back instead of capturing again)`);
+      else if (f.reuse) ctx.log('no earlier kit of this page here: capturing it');
+    }
+    const t = await ctx.target();
     let root = null;
     if (f.ref || f.selector) {
       root = String(f.ref || f.selector);

@@ -1,28 +1,54 @@
 # pilot command reference
 
-Every command acts on the **target tab**: the pinned tab (`pilot use`), else the active tab of the browser the
-user focused most recently. Global options: `--tab ID|text` (id from `pilot tabs`, or part of a title/URL),
-`--browser NAME|b1`.
+Every command acts on the **target tab**: the pinned tab (the one `pilot open` made last, or `pilot use`), else the
+active tab of the browser the user focused most recently. Global options: `--tab t3|NAME|ID|text` (the handle or name
+of one of pilot's own tabs, an id from `pilot tabs`, or part of a title/URL), `--browser NAME|b1`.
 
-`REF` is a snapshot ref (`e12`), a CSS selector (`#save`, `.card:nth-of-type(2)`), or `text=Visible label`.
+`PILOT_TAB` and `PILOT_BROWSER` in the environment give the same defaults to every command of a shell, so several
+agents can each work in a tab of their own without sharing one pinned target.
+
+`REF` is a snapshot ref (`e12`), a CSS selector (`#save`, `.card:nth-of-type(2)`), or a locator such as `text=Visible label` or `role=button[name="Save"]` (all of them under [Drive](#drive)).
 
 ## Setup and state
 
 | Command | Does |
 |---|---|
-| `pilot setup` | Creates the pairing key, links the skill and the `pilot` command, prints the extension install steps. |
+| `pilot setup` | Creates the pairing key, links the three skills and the `pilot` command, prints the extension install steps. |
 | `pilot status` | Daemon, connected browsers, each one's active tab, attached tabs. |
-| `pilot tabs [--all]` | Tabs of every connected browser. |
-| `pilot use TAB` / `pilot use active` | Pin a tab as the target / follow the active tab again. |
+| `pilot tabs [--mine] [--all]` | Tabs of every connected browser. Pilot's own carry a handle (`t3`), their name and how they came about; `--mine` lists only those. `--all` includes internal browser pages. |
+| `pilot use TAB` / `pilot use active` | Pin a tab as the target / follow the active tab again. The pin outlives a restart of the daemon. |
 | `pilot detach` | Release every tab (the browser's debugging bar goes away). |
 | `pilot stop` | Stop the daemon, release tabs, stop kit servers. |
 | `pilot connect PORT` | Also drive a browser started with `--remote-debugging-port=PORT` (no extension needed). |
+
+## Saved context
+
+What pilot knows about a project is kept on disk, so a later session does not have to find it out again. Captures and
+their check results are read from the capture folders themselves; notes, the controls pilot has acted on and a short
+log of what was done are saved in `<project>/.pilot/context/context.json` (outside a project: in pilot's home folder).
+
+| Command | Does |
+|---|---|
+| `pilot context` | The briefing: site captures (routes, scaffolded or not, last check per route), kits (age, fidelity, last check), flows, simulation sessions, pages with known controls, notes, and what was done last. Needs no browser. `--all` lifts the limits on each list; `--json` gives the data. |
+| `pilot context page [URL]` | One page (default: the target tab's): its kits, the controls pilot has acted on there with a locator each, and the notes about it. |
+| `pilot context note "TEXT" [--about /path\|URL]` | Save a note for later sessions. |
+| `pilot context forget N\|all` | Remove a note. |
+| `pilot context --delete` | Delete the saved context of this project. `--all`: of every project. Captures are files of their own and are not touched. |
+| `pilot context off` / `on` | Stop / resume saving for this project. `BROWSER_PILOT_NO_CONTEXT=1` in the daemon's environment switches it off everywhere. |
+| `pilot context where` | The file, and whether saving is on. |
+| `pilot context --projects` | Every project pilot has saved context for. |
+
+Saved for a control: the page (origin and path, no query string), what was done (`click`, `type`), its role and label,
+and a locator: its id, a test id, its `name`, its label or its text, whichever is steady and matches it alone. A
+control that nothing tells apart is not saved. What is typed is never saved. A saved locator that no longer matches is
+forgotten the first time it fails.
 
 ## Clone
 
 | Command | Does |
 |---|---|
-| `pilot clone` | Capture the target tab into a kit. Prints the kit folder. |
+| `pilot clone` | Capture the target tab into a kit. Prints the kit folder. Notes it when a kit of the same address is already there. |
+| `  --reuse` | Hand back the newest kit of this address instead of capturing again; capture if there is none. |
 | `  --reload` | Reload first and record all network traffic (API bodies, replay archive). |
 | `  --ref e12` / `--selector CSS` | Clone a single element as a component kit. |
 | `  --viewports 390,768` | Extra widths: `screens/wN.png`, `design/outline-wN.txt`, `layout-wN.json`. |
@@ -69,22 +95,22 @@ user focused most recently. Global options: `--tab ID|text` (id from `pilot tabs
 
 | Command | Does |
 |---|---|
-| `pilot sim on` | For the target tab: requests that change data (POST/PUT/PATCH/DELETE, GraphQL mutations, form posts, beacons; from the page, frames of other sites and workers) are answered in the browser and never sent. WebSocket frames are held except keep-alives and subscriptions. Reads pass, except ones carrying an id invented here. Learns real answers from the tab's own traffic. |
+| `pilot sim on` | For the target tab: requests that change data (POST/PUT/PATCH/DELETE, GraphQL mutations, form posts, beacons; from the page, frames of other sites and workers) are answered in the browser and never sent. WebSocket frames are held except keep-alives and subscriptions. Reads pass, except ones carrying an id invented here. Learns real answers from the tab's own traffic. The tab is pinned as the target until `pilot sim off`, so commands stay on it when another tab is opened or chosen. |
 | `  --from DIR` | Also load recorded answers from a kit, a site capture or a recorded flow (repeatable). Captures of the same site under the project's `.pilot/` are loaded by themselves (`--no-auto` to skip). |
 | `  --reload` | Reload under the simulation first, so it learns the page's own requests and every frame is covered from its first line. |
 | `  --rules FILE` | Start with the `rules.json` a previous simulation saved. |
 | `  --no-shim` `--no-trace` `--ws pass` `--no-restore` `--ttl MIN` | No in-page part at all / no read tracing / let socket frames through / leave browser storage alone at the end / idle limit (default 60). |
-| `pilot sim off [--keep]` | End it: put back localStorage, sessionStorage and deleted cookies, reload the tab onto the live app, write `SIM.md`. `--keep` leaves the simulated screen up; the page then refuses writes until reloaded. |
-| `pilot sim status` / `pilot sim log [N] [--all] [--json]` | What is covered and counted / each held or changed request with its source, the fields the page read or missed, and page errors right after. `N`: the full request and answer of one entry. |
-| `pilot sim rule 'MATCH' …` | Shape answers. MATCH: `POST /api/pay`, `/api/orders/*`, a full URL with `*`, `op:GraphQLName`, `re:REGEX`. Later rules win. |
+| `pilot sim off [--keep\|--restore]` | End it: put back localStorage, sessionStorage and deleted cookies, reload the tab onto the live app, write `SIM.md`, and give back the target (the tab pinned before `sim on`, else the active tab). After a `--send-to-server` rule has sent something, storage is left as it is; `--restore` puts it back anyway, for when what was sent only read. `--keep` leaves the simulated screen up; the page then refuses writes until reloaded. |
+| `pilot sim status` / `pilot sim log [N] [--all] [--json]` | What is covered and counted / each held or changed request with its source, the fields the page read or missed, and page errors right after. `N`: the full request and answer of one entry, with the full address (`--json`: that entry as JSON). Errors from the browser's own content blocker (`net::ERR_BLOCKED_BY_CLIENT`) are not counted as page errors. |
+| `pilot sim rule 'MATCH' …` | Shape answers. MATCH: `POST /api/pay`, `/api/orders/*`, a full URL with `*`, `op:GraphQLName`, `re:REGEX`, any of them after a method (`POST re:/orders$`). Later rules win. A CORS preflight (`OPTIONS`) is matched only by a rule that names `OPTIONS`; otherwise it passes untouched. |
 | `  --status N` `--body JSON\|@FILE` `--from-call FILE` `--echo` | Answer here: a status, a body (may use `$id $uuid $int $now $req.a.b $path.-1`), a recorded call from a kit's `api/calls/`, or the request body plus an id. |
 | `  --set a.b=V` `--del a.b` `--empty [a.b]` `--merge JSON` | Change the answer: the automatic one for a write, the server's own for a read. `--set` and `--del` repeat; `items[].x` reaches every element. |
 | `  --hold` / `--delay MS` | Keep the request waiting until `pilot sim release` / for a time (a write waits inside the page, before it is sent). |
 | `  --fail` `--trace` `--once` | Network error / only trace what the page reads of the real answer / apply to one request. |
-| `  --send-to-server` | Let matching requests reach the real server, writes included. Only on the user's explicit word. |
+| `  --send-to-server` | Let matching requests reach the real server, writes included. Only on the user's explicit word. Once one is sent, `pilot sim off` leaves browser storage as it is unless given `--restore`. |
 | `pilot sim rules` / `unrule N\|all` / `release [N]` | List / remove rules; release held requests. |
 | `pilot sim flags [KIT]` | Fields in real answers that look like plan, role, permission or feature switches, with the values the site's code compares them with. |
-| `pilot sim values FIELD [KIT]` | The literal values the site's code compares `.FIELD` with (`===`, `switch`, `[…].includes`). |
+| `pilot sim values FIELD [KIT]` | The literal values the site's code compares `.FIELD` with (`===`, `switch`, `[…].includes`, and a list kept in a constant: `l = […]; l.includes(x.FIELD)`). |
 | `pilot sim state KIT [NAME]` / `pilot sim mark` | Save what appeared since the last mark as a state of KIT (`states/NAME/`, with the answers it rests on) / set the mark. |
 | `pilot sim variants KIT\|SITE` | For each route, in a background tab: hold back, empty or fail each of the page's own data requests and save what the page shows. `--kinds loading,empty,error` `--max 4` `--only /route` `--all`. |
 | `pilot explore KIT --writes` | With `pilot sim on`: click every submit / save / pay / delete control, save what follows, start the page over each time. |
@@ -101,24 +127,49 @@ user focused most recently. Global options: `--tab ID|text` (id from `pilot tabs
 | `pilot crawl [--max 8] [--depth 2] [--samples 2] [--deep]` | Clone linked same-origin pages in a background tab, read-only. Writes `SITE.md`, `sitemap.json`, one kit per page, and rewrites links so the copies link to each other. |
 | `pilot guard on [--allow REGEX]` / `off` / `status` | Write guard for the target tab: GET/HEAD/OPTIONS and GraphQL queries pass; everything else gets a local `200 {}` and is logged with its body. |
 
+## Tabs of its own
+
+Pilot opens as many tabs as the work needs, drives them, and closes them again. A tab is **pilot's own** when
+`pilot open` made it, when a capture made it to work in, or when a page pilot was driving opened it (a link with
+`target=_blank`, `window.open`, a sign-in popup). Every other tab is the user's and is never closed without
+`--force`.
+
+| Command | Does |
+|---|---|
+| `pilot open URL [URL…]` | Open each address in a tab of pilot's own, attach to it and wait for it to load. The first becomes the target. Prints one handle per tab (`t1`, `t2` …). An address without a scheme gets `https://`; `localhost` and loopback addresses get `http://`. |
+| `  --bg` | Open in the background: the user's focus stays where it is, and the tab is driven there as if it were visible. |
+| `  --name NAME` | A name to address the tab by, for one address. |
+| `  --window` | Put the tabs into a new window. |
+| `  --keep-target` `--no-group` | Leave the current target as it is / do not put the tabs into the "Pilot" tab group. |
+| `pilot close [TAB…]` | Close tabs pilot opened: the target, or the ones named by handle, name or id. A tab pilot did not open is refused. |
+| `  --all` | Every tab pilot opened, in every connected browser (`--browser` narrows it). A tab that a running capture, recording or simulation is using is left open (`--force` closes it too). |
+| `  --force` | Also close a tab pilot did not open: one of the user's own. Only on their word. |
+| `pilot focus [TAB]` | Bring a tab and its window to the front, for when the user has to look at it or do something in it. |
+
+Pilot's own tabs are shown as one tab group named "Pilot" where the browser has tab groups. The list is kept by the
+extension for the browser session, so it survives a restart of the daemon; it is forgotten when the browser quits or
+the extension is reloaded, and the tabs then count as the user's.
+
 ## Drive
 
 | Command | Does |
 |---|---|
-| `pilot open URL [--bg]` | New tab (becomes the target). |
-| `pilot goto URL`, `back`, `forward`, `reload`, `close [TAB]` | Navigation. |
+| `pilot goto URL`, `back`, `forward`, `reload` | Navigation in the target tab. |
 | `pilot snap [--viewport] [--max N] [--all]` | Roles, names, values and text with refs. |
-| `pilot click REF [--double]`, `hover REF` | Real mouse input at the element. Waits for the element to appear (`--timeout MS`, default 5000). Reports if it is covered, where the page ended up, and what the action changed on screen (`appeared: …`, `new text`, `gone`, or `nothing visible changed`). |
+| `pilot snap --diff` | Only what is new (`+`), changed (`~`) or gone (`-`) since the last snapshot of this tab. The whole page is shown instead when it is a new page, or when the diff would be longer than the page. |
+| `pilot click REF [--double] [--right]`, `hover REF` | Real mouse input at the element. Waits for the element to appear (`--timeout MS`, default 5000). Reports if it is covered, where the page ended up, and what the action changed on screen (`appeared: …`, `new text`, `gone`, or `nothing visible changed`). |
 | `pilot fill REF TEXT`, `pilot check REF`, `pilot uncheck REF` | Replace a field's value; set a checkbox, radio or ARIA switch (a no-op when it already is). |
-| `pilot upload REF FILE...` | Give files to a file input (found directly, inside REF, or through its label), or to the chooser that clicking REF opens. The chooser never shows. |
 | `pilot drag REF TO_REF`, `pilot drag REF --by DX,DY` | Press, move, release: sliders, sortable lists, HTML5 drag and drop. |
-| `pilot dialog [accept [TEXT] [--always] \| dismiss \| log]` | How `confirm` / `prompt` are answered (default: dismissed; `alert` is always closed). Every dialog is reported by the action that caused it. |
 | `pilot resize W [H] [--mobile]`, `pilot resize reset` | Lay the page out at another size without touching the window. |
+| `pilot group [TAB]`, `pilot group off` | Put another tab into the "Pilot" tab group, or take the target out of it. |
 | `pilot pointer on\|off` | The pointer drawn in the page at each action (on by default; `BROWSER_PILOT_POINTER=0` turns it off for good). Never part of a capture. |
 | `pilot expect REF [--gone] [--text STR] [--timeout MS]` | Assert that the target is on screen (or, with `--gone`, is not), optionally containing STR. The command fails otherwise. |
 | `pilot type REF TEXT [--clear] [--enter] [--slow]` | Focus, optionally clear, type. |
 | `pilot press KEY` | `Enter`, `Escape`, `Tab`, `ArrowDown`, `a`, `Meta+k`, `Shift+Tab` … |
 | `pilot select REF VALUE` | Choose an option of a `<select>` by value or label. |
+| `pilot upload [REF] FILE…` | Put files into a file input, as if they had been chosen in the file picker; the chooser never shows. REF is the input (found directly, inside REF, or through its label), or a button or drop zone: the chooser that clicking it opens is caught, and when none opens, the one file input next to it is used. Without REF, the page's only file input. |
+| `pilot dialog` (or `pilot dialog log`) | The JavaScript dialogs this tab raised since pilot attached, and how the next one will be answered. |
+| `pilot dialog accept [TEXT]` / `dismiss` | Answer the dialog that is open, or else the next one this tab raises (`TEXT` is the input for a prompt). `--always`: every dialog from now on; `pilot dialog default` goes back. |
 | `pilot scroll down\|up\|top\|bottom\|PX\|REF` | Scroll the page (or its main scrolling element). |
 | `pilot wait MS\|idle\|SELECTOR\|text=…  [--timeout MS]` | Wait for time, quiet, or something to appear. |
 | `pilot shot [--full] [--ref R] [--hires] [-o FILE]` | Screenshot (CSS-pixel resolution unless `--hires`). |
@@ -130,9 +181,19 @@ REF is a snapshot ref (`e12`), a CSS selector, or a locator: `text=Label`, `role
 
 While `pilot sim` is on for the tab, `click`, `type --enter`, `press`, `goto`, `reload`, `back` and `forward` end with one block per request that was held or changed.
 
+Every drive command also reports what the page set off besides changing itself:
+
+- **A new tab or window.** `opened a new tab t4: …` The tab is pilot's own; carry on there with `--tab t4`.
+- **A JavaScript dialog.** A dialog stops the page until it is answered, so one that a command caused is answered at
+  once and reported: an alert is closed, leaving a page with unsaved changes is allowed, and a question (`confirm`,
+  `prompt`) is answered with Cancel unless `pilot dialog accept` chose otherwise. A dialog that comes up while no
+  command is running is the user's: it stays on screen, and the next command on that tab says so instead of hanging.
+
 ## Files and safety
 
 - `~/.browser-pilot/config.json`: port and pairing key (mode 600). `daemon.log` next to it.
+- Which tabs are pilot's own, and which tab is pinned, is kept in the extension's session storage: tab ids only, gone
+  when the browser quits.
 - The daemon listens on 127.0.0.1 only. The extension proves it knows the key with an HMAC handshake and verifies
   the daemon the same way; the key itself is never sent. Web pages cannot call the daemon (no CORS, token required,
   host checked).

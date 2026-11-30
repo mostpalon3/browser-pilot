@@ -184,6 +184,23 @@
   };
 
   function describe(el) { const r = roleOf(el) || el.localName, n = nameOf(el, 50); return bp.ref(el) + ' ' + r + (n ? ' ' + q(n) : ''); }
+  /**
+   * A way to find this element again without a snapshot: its id, a test id, its name, its label, its text.
+   * Only when that is both steady (not a generated value) and matches this element alone; otherwise null.
+   */
+  function locator(el) {
+    const steady = (v) => !!v && v.length <= 60 && !/\d{4,}|[0-9a-f]{8,}|^:|:$|^(ember|react|radix|headlessui|mui|rc|el)[-_:]?\d/i.test(v);
+    const only = (sel) => { try { const m = doc.querySelectorAll(sel); return m.length === 1 && m[0] === el; } catch (e) { return false; } };
+    const quoted = (v) => '"' + v.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+    if (steady(el.id) && only('#' + CSS.escape(el.id))) return '#' + CSS.escape(el.id);
+    for (const a of ['data-testid', 'data-test', 'data-cy', 'data-qa', 'name', 'aria-label', 'placeholder']) {
+      const v = el.getAttribute(a);
+      if (steady(v)) { const sel = el.localName + '[' + a + '=' + quoted(v) + ']'; if (only(sel)) return sel; }
+    }
+    const n = nameOf(el, 60);
+    if (n && n.length >= 2 && !/\d{4,}/.test(n)) { try { const m = allByText(n); if (m.length === 1 && m[0] === el) return 'text=' + n; } catch (e) {} }
+    return null;
+  }
   bp.describe = (t, h) => describe(bp.resolve(t, h));
 
   /** Scroll the target into view and return a clickable viewport point. */
@@ -208,7 +225,8 @@
     // a styled checkbox or radio sits under its own label: a click there still reaches it
     const own = !pt && top && el.labels && [...el.labels].some((l) => l === top || l.contains(top));
     return { ...(pt || first), desc: describe(el), obscuredBy: pt || own ? null : top ? describe(top) : 'nothing', disabled: !!off, box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
-      also, tag: el.localName, type: el.type || '', checked: el.localName === 'input' && /^(checkbox|radio)$/.test(el.type) ? el.checked : /^(checkbox|radio|switch|menuitemcheckbox|menuitemradio)$/.test(el.getAttribute('role') || '') ? el.getAttribute('aria-checked') === 'true' : null };
+      also, tag: el.localName, type: el.type || '', checked: el.localName === 'input' && /^(checkbox|radio)$/.test(el.type) ? el.checked : /^(checkbox|radio|switch|menuitemcheckbox|menuitemradio)$/.test(el.getAttribute('role') || '') ? el.getAttribute('aria-checked') === 'true' : null,
+      loc: locator(el), role: roleOf(el) || el.localName, name: nameOf(el, 60) };
   };
 
   bp.focus = (target, hint, clear) => {
@@ -230,16 +248,33 @@
     return describe(el) + ' = ' + q(norm(opt.textContent));
   };
 
-  /** The file input a target stands for: itself, one inside it, or the one its label names. Marked so the daemon can find the node. */
+  /**
+   * The <input type=file> a target stands for: the input itself, one inside it, or the one its label points at; with
+   * no target, the page's only one. When the target has none of its own (a button that opens the chooser) the answer
+   * is found:false, with `near`: the one file input next to it, if there is exactly one. The daemon then catches the
+   * chooser the target opens, and falls back to `near` only when none opens. __bp._file is the input to fill.
+   */
   bp.fileInput = (target, hint) => {
-    const el = bp.resolve(target, hint), isFile = (x) => x && x.localName === 'input' && x.type === 'file';
-    const f = isFile(el) ? el : el.querySelector('input[type=file]') || (el.closest('label') && isFile(el.closest('label').control) ? el.closest('label').control : null) || (el.htmlFor && isFile(doc.getElementById(el.htmlFor)) ? doc.getElementById(el.htmlFor) : null);
-    for (const x of doc.querySelectorAll('[data-bp-file]')) x.removeAttribute('data-bp-file');
-    if (!f) return { found: false, desc: describe(el) };
-    f.setAttribute('data-bp-file', '1');
-    return { found: true, desc: describe(f), multiple: f.multiple, accept: f.accept || '' };
+    const isFile = (e) => !!e && e.localName === 'input' && e.type === 'file';
+    bp._file = null; bp._near = null;
+    if (!target) {
+      const all = doc.querySelectorAll('input[type=file]');
+      if (all.length !== 1) throw new Error(all.length ? `This page has ${all.length} file inputs: say which one (pilot upload REF FILE).` : 'This page has no file input. If it only creates one after a click, give the control that opens the chooser: pilot upload REF FILE');
+      bp._file = all[0];
+    } else {
+      const t = bp.resolve(target, hint), lab = t.closest ? t.closest('label') : null;
+      bp._file = isFile(t) ? t : t.querySelector('input[type=file]') || (lab && (isFile(lab.control) ? lab.control : lab.querySelector('input[type=file]'))) || null;
+      if (!bp._file) {
+        for (let p = t.parentElement, i = 0; !bp._near && p && i < 3; p = p.parentElement, i++) { const c = p.querySelectorAll('input[type=file]'); if (c.length === 1) bp._near = c[0]; }
+        return { found: false, desc: describe(t), near: bp._near ? describe(bp._near) : null, nearMultiple: !!(bp._near && bp._near.multiple) };
+      }
+    }
+    return { found: true, desc: describe(bp._file), multiple: !!bp._file.multiple, accept: bp._file.accept || '' };
   };
-  bp.fileDone = () => { const f = doc.querySelector('[data-bp-file]'); if (!f) return null; f.removeAttribute('data-bp-file'); return { n: f.files.length, names: [...f.files].map((x) => x.name) }; };
+  /** Use the file input next to the target (see fileInput). */
+  bp.fileNear = () => { bp._file = bp._near; bp._near = null; return !!bp._file; };
+  /** What the input holds now that the files are set. */
+  bp.fileDone = () => { const f = bp._file; bp._file = null; return f ? { n: f.files.length, names: [...f.files].map((x) => x.name) } : null; };
   /** What a control holds now (after typing, checking, choosing), and whether the browser calls it valid. */
   bp.valueOf = (target, hint) => {
     const el = bp.resolve(target, hint);
@@ -342,7 +377,7 @@
     walk(doc.body || doc.documentElement, 0);
     const i = bp.info();
     const head = `page ${q(cut(i.title, 80))} ${i.url}\nviewport ${i.vw}x${i.vh}, scrolled ${i.scrollY}/${Math.max(0, i.docH - i.vh)}`;
-    return { text: head + '\n' + lines.join('\n') + (more ? `\n… ${more} more lines (use --max N, --viewport, or scroll)` : ''), hints };
+    return { text: head + '\n' + lines.join('\n') + (more ? `\n… ${more} more lines (use --max N, --viewport, or scroll)` : ''), hints, doc: Math.round(performance.timeOrigin) };
   };
 
   // ---- scrolling / lazy content -----------------------------------------------------------------------------

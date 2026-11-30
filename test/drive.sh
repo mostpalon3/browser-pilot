@@ -38,11 +38,11 @@ out=$("$PILOT" upload "#cv" a.txt b.txt 2>&1 || true);      check "upload refuse
 out=$("$PILOT" drag "#knob" --by 140,0 2>&1);               check "drag moves a slider"                            "$out" 'new text: "50"'
 out=$("$PILOT" drag "#c1" "#done" 2>&1);                    check "drag does HTML5 drag and drop"                  "$out" 'HTML5 drag and drop'
 check "… and the item really moved"                         "$("$PILOT" eval 'done.children.length + "/" + todo.children.length')" '^1/0$'
-out=$("$PILOT" click "#al" 2>&1);                           check "an alert is closed and reported"                "$out" 'dialog \(alert\): "Saved!" → closed'
-out=$("$PILOT" click "#cf" 2>&1);                           check "a confirm is dismissed by default"              "$out" 'dismissed .*pilot dialog accept'
+out=$("$PILOT" click "#al" 2>&1);                           check "an alert is closed and reported"                "$out" 'the page said \(alert\): "Saved!"  \[closed\]'
+out=$("$PILOT" click "#cf" 2>&1);                           check "a confirm is dismissed by default"              "$out" '\(confirm\): "Delete your account\?" → Cancel, the default.*pilot dialog accept'
 check "… so the page keeps the account"                     "$("$PILOT" eval 'dlg.textContent')" 'kept'
 "$PILOT" dialog accept >/dev/null 2>&1
-out=$("$PILOT" click "#cf" 2>&1);                           check "dialog accept answers the next one yes"         "$out" 'accepted'
+out=$("$PILOT" click "#cf" 2>&1);                           check "dialog accept answers the next one yes"         "$out" '\(confirm\): "Delete your account\?" → OK'
 "$PILOT" dialog accept Ravi >/dev/null 2>&1
 out=$("$PILOT" click "#pr" 2>&1);                           check "a prompt is answered with the given text"       "$out" 'name: Ravi'
 out=$("$PILOT" fill "label=Email" abc 2>&1);                check "fill reports the value and that it is invalid"  "$out" 'now "abc", invalid'
