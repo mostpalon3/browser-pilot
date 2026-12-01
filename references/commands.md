@@ -63,7 +63,9 @@ forgotten the first time it fails.
 | `pilot pick` | Wait for the user to click an element in the browser; prints its ref and selector. |
 | `pilot target [DIR] [--json]` | Stack, routes, shared components, icon system, API routes and house rules of a codebase. |
 | `pilot map KIT [DIR]` | Write `KIT/PORT.md` for that codebase (done automatically by `clone`). |
-| `pilot verify KIT [URL]` | Compare a rebuild with the kit. `--section N`, `--selector CSS`, `--width N`, `--threshold 0.97`, `--out DIR`. With a URL it also checks behaviour: each hidden state in `KIT/states/` is triggered on the rebuild (click or hover, as recorded) and must show the same content; `--no-states` skips this. |
+| `pilot query KIT QUERY... [--max 8] [--tree] [--budget 6000] [--json]` | Ask the kit about a few elements instead of reading its files. Each `QUERY` is a text (`"Sign in"`: the innermost elements holding it), a tag (`h1`), `tag:text` (`a:Pricing`), or an attribute selector (`a[href*=pricing]`, `[type=email]`); `text=…` and `tag=…` force a reading, `\|` separates alternatives. Per element: its own declarations, the text style it inherits (family, size/line-height, weight, colour), its place on the page, the parent that draws its box when it has none, and its `hover`/`min-NNN` variants. Elements with identical styles are printed once. `--tree` adds the element's subtree up to `--budget` characters. Reads the kit on disk; needs no browser. |
+| `pilot query KIT --summary` | The page in a screenful: size, sections with their vertical extent, the type scale, the most used colours, radii and breakpoints. |
+| `pilot verify KIT [URL]` | Compare a rebuild with the kit. `--clip Y0,Y1` (a band of the page, in page pixels, on both sides: for a rebuild of the top or of one part of a long page), `--section N`, `--selector CSS`, `--width N`, `--threshold 0.97`, `--out DIR`. A rebuild much shorter than the original gets a `note` line with the `--clip` to use. Text is matched by its words and placed by where they are drawn, so a rebuild with fewer or more wrapper elements is not reported as different; the box around a text (background, border, padding) is compared with whichever element draws it on each side. With a URL it also checks behaviour: each hidden state in `KIT/states/` is triggered on the rebuild (click or hover, as recorded) and must show the same content; `--no-states` skips this. |
 | `pilot contract KIT [BASE] [--prefix /api]` | Request every recorded GET from a running backend and diff JSON shapes. |
 | `pilot serve KIT [--replay] [--live] [--port N]` | Serve the mirror + recorded API (default port 4173), or replay the original app (4174). `pilot serve stop`. |
 | `pilot scrub KIT\|SITE --find` | List personal strings in a kit or a whole site capture and write `scrub-map.json`. The signed-in account's own details come first, read exactly from the recorded "who am I" answers; then emails, phones, tokens, ids and addresses by pattern. Long numbers that are constants or timestamps are left out (`--all` lists them). |
@@ -85,7 +87,7 @@ forgotten the first time it fails.
 | `  --into DIR` | Another codebase. |
 | `  --dry-run` / `--force` | List what would be written / replace existing files that a scaffold did not write. |
 | `  --open-routes` | Parameterised pages (`/doctor/:id`) answer any address. By default they answer the addresses seen on the original and 404 for the rest. |
-| `  --static [--out DIR]` | Plain HTML + one CSS file instead (also what happens without a React codebase). |
+| `  --static [--out DIR]` | Plain HTML + one CSS file instead (also what happens without a React codebase). Written to be edited by hand: class names say what the element is (`nav__link`, `nav__button-sign-in`, `pricing__title`; a rule shared by many elements keeps only what they have in common, e.g. `button`), and a colour used by two or more rules is a variable in `:root` (`--color-1` is the most used). `--hashed-classes` gives the short hashed names (`c8269f1c`) instead. |
 | `  --only /a,/b` `--max-nodes 220` | Some routes only / how big a component may get before it is split. |
 | `pilot site verify SITE [BASE]` | Render each scaffolded route (dev server at BASE, default the codebase's dev URL; a static scaffold is served automatically) and compare it with its kit. Writes `COVERAGE.md`. `--only /a`. |
 | `pilot site status SITE` | The last coverage result. |
@@ -155,10 +157,10 @@ the extension is reloaded, and the tabs then count as the user's.
 | Command | Does |
 |---|---|
 | `pilot goto URL`, `back`, `forward`, `reload` | Navigation in the target tab. |
-| `pilot snap [--viewport] [--max N] [--all]` | Roles, names, values and text with refs. |
+| `pilot snap [--viewport] [--max N] [--all]` | Roles, names, values and text with refs. The content of an `<iframe>` of the page's own origin is listed under its `iframe` line with refs of its own, and its controls are found by the same locators; a frame of another site is one line. |
 | `pilot snap --diff` | Only what is new (`+`), changed (`~`) or gone (`-`) since the last snapshot of this tab. The whole page is shown instead when it is a new page, or when the diff would be longer than the page. |
 | `pilot click REF [--double] [--right]`, `hover REF` | Real mouse input at the element. Waits for the element to appear (`--timeout MS`, default 5000). Reports if it is covered, where the page ended up, and what the action changed on screen (`appeared: …`, `new text`, `gone`, or `nothing visible changed`). |
-| `pilot fill REF TEXT`, `pilot check REF`, `pilot uncheck REF` | Replace a field's value; set a checkbox, radio or ARIA switch (a no-op when it already is). |
+| `pilot fill REF TEXT`, `pilot check REF`, `pilot uncheck REF` | Replace a field's value; set a checkbox, radio or ARIA switch (a no-op when it already is). A date, time, month, week, colour or slider field is not typed into: its value is set directly (`pilot fill label="Start date" 2027-03-15`, `pilot fill role=slider 5`) and the page gets the `input` and `change` events. A value the field does not take is refused with the form it takes, and the field is left as it was. |
 | `pilot drag REF TO_REF`, `pilot drag REF --by DX,DY` | Press, move, release: sliders, sortable lists, HTML5 drag and drop. |
 | `pilot resize W [H] [--mobile]`, `pilot resize reset` | Lay the page out at another size without touching the window. |
 | `pilot group [TAB]`, `pilot group off` | Put another tab into the "Pilot" tab group, or take the target out of it. |

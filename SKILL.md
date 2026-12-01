@@ -85,7 +85,9 @@ to `.pilot/clones/`, a folder that ignores itself in git: they hold data from a 
   `pilot site verify`). It captures all routes and generates the code for all of them.
 - **One page, generated instead of hand-written**: every kit carries `scaffold/ir.json` (each element with the
   exact declarations that reproduce it). `pilot scaffold KIT` turns it into a route file and components in this
-  codebase's stack; the clone output's `scaffold` line says how close that code can get. Capture with
+  codebase's stack; the clone output's `scaffold` line says how close that code can get. Where plain HTML and CSS
+  is wanted, `pilot scaffold KIT --static` writes it with class names that say what each element is and repeated
+  colours as variables: edit that, do not retype the page from the kit's data. Capture with
   `--responsive` to include breakpoint variants. Then continue at step 4, and treat the generated code as a
   starting point to bring in line with the codebase's rules, not as finished work.
 
@@ -105,8 +107,18 @@ a screen from the code or from similar apps when it can be shown.
 3. `screens/full.png`, then per section `sections/NN-name/`: `screenshot.png`, `fragment.html` (exact markup and
    text), `tailwind.txt` or `styles.css`, `outline.txt` (every box and style, measured).
 
+**Ask the kit, do not read it through.** For the styles of particular elements use `pilot query`, which answers
+in a few hundred characters; do not open `scaffold/ir.json`, `design/layout.json` or a whole `outline.txt` to find
+them (each is tens of thousands of tokens on a real page).
+
+```bash
+pilot query KIT --summary                    # the page in a screenful: sections, type scale, colours, breakpoints
+pilot query KIT "Sign in" h1                 # exact declarations, inherited text style, position, hover variants
+pilot query KIT "a[href*=pricing]" nav --tree   # an attribute selector; an element with what is inside it
+```
+
 Never estimate a size, colour or font by eye, and never guess an API shape: both are in the kit
-(`design/tokens.md`, `api/API.md`, `api/calls/`). `references/cloning.md` describes every file.
+(`pilot query`, `design/tokens.md`, `api/API.md`, `api/calls/`). `references/cloning.md` describes every file.
 
 ### 3. Build
 
@@ -128,6 +140,9 @@ pilot contract KIT                                  # every recorded GET vs your
 
 `verify` says what is wrong in numbers (`font-size 40px → 44px`, `section.cards: padding 70 32 → 40 32`, which
 element first shifts everything below it, which buttons are really divs). Fix in the order listed and re-run.
+When only part of a long page was rebuilt, compare that part: `pilot verify KIT URL --clip 0,1320` (a band of the
+page in page pixels; the report's `note` line gives the numbers), or `--section N`, or `--selector CSS`. Text is
+matched by its words and where they are drawn, so the rebuild does not have to repeat the original's wrappers.
 Follow the codebase's own rules about when such checks run: if it reserves browser passes for the end of a
 feature, run them there, not after every edit.
 
@@ -184,11 +199,18 @@ pilot hover "text=For Providers"            # menus that open under the pointer
 pilot type e7 "hello" --enter   # fill REF TEXT replaces what the field holds; type REF "" --clear empties it
 pilot click 'role=button[name="Save"]'      # locators: text=  role=  label=  placeholder=  testid=  alt=  title=
 pilot check "label=Remember me"             # check / uncheck: checkboxes, radios, ARIA switches
+pilot select "label=Country" Netherlands    # a <select>, by label or value
+pilot fill "label=Start date" 2027-03-15    # date, time, colour and slider fields take their value directly
 pilot upload "label=Resume" cv.pdf          # a file input, or the button that opens the file chooser
 pilot drag e5 e9                            # also: pilot drag e5 --by 140,0  (sliders, sortable lists, HTML5 drag and drop)
 pilot expect "text=Welcome back"            # assert: on screen within 5 s, or the command fails (--gone, --text STR)
 pilot shot --full -o page.png   # also: text, html, eval, console, net, cookies, wait, scroll, press, select
 ```
+
+A form inside an `<iframe>` of the page's own origin, and a field inside a shadow root, are listed by `pilot snap`
+and found by the same refs and locators as the rest of the page. A frame of another site is one `iframe` line and
+cannot be reached. A custom dropdown (a `combobox` with a `listbox`) is operated like a person would: `pilot type`
+into it, then `pilot click 'role=option[name="…"]'`, or `pilot press ArrowDown` and `pilot press Enter`.
 
 Every action waits until its target is there, **enabled, at rest and not covered by something else** (`--timeout MS`,
 default 5000). A covered or disabled target fails with what is in the way instead of clicking whatever sits on top;

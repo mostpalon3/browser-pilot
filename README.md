@@ -29,10 +29,26 @@ into code with measured, checkable fidelity. It consists of three Claude Code sk
 
 | Capability | Skill | Commands | Result |
 |---|---|---|---|
-| **Clone a page or a component** | `browser-pilot` | `pilot clone`, `pilot verify`, `pilot contract` | A *clone kit*: an exact static copy, sections with measured styles, design tokens, the accessibility tree, recorded API calls, and a plan for building the page in your codebase's own stack. A rebuild is then checked against it in numbers. |
+| **Clone a page or a component** | `browser-pilot` | `pilot clone`, `pilot query`, `pilot verify`, `pilot contract` | A *clone kit*: an exact static copy, sections with measured styles, design tokens, the accessibility tree, recorded API calls, and a plan for building the page in your codebase's own stack. `pilot query` returns the exact styles of just the elements asked for, so the kit does not have to be read through. A rebuild, or one band of it, is then checked against the kit in numbers. |
 | **Scaffold a whole site** | `site-scaffold` | `pilot site`, `pilot scaffold`, `pilot site verify` | Every route captured, then generated as route files and components from the styles the browser computed, with a coverage report per route. |
 | **See screens that cannot be reached for real** | `flow-sim` | `pilot sim on`, `pilot sim rule`, `pilot sim off` | What comes after a payment or a submit, UI behind a plan or role, loading, empty and error states, with nothing that changes data leaving the tab. |
-| **Drive the browser by itself** | `browser-pilot` | `pilot open`, `pilot click`, `pilot close --all` | Tabs of its own in your signed-in browser, as many as the work needs: opened in the background, driven, and closed again. Tabs that a click opens are followed, JavaScript dialogs are answered, files are uploaded. Your own tabs are never closed unless you say so. |
+| **Drive the browser by itself** | `browser-pilot` | `pilot open`, `pilot click`, `pilot close --all` | Tabs of its own in your signed-in browser, as many as the work needs: opened in the background, driven, and closed again. Tabs that a click opens are followed, JavaScript dialogs are answered, files are uploaded, and long forms are filled in, including fields inside a same-origin iframe or a shadow root, date and slider fields, and custom dropdowns. Your own tabs are never closed unless you say so. |
+
+### Measured against Claude in Chrome
+
+Two runs, each on one page with one run per tool, so a strong hint and not proof:
+
+- **Filling in a four-step form** (the fixture of `test/forms.sh`: nested fieldsets, a form in an iframe, a field in
+  a shadow root, a dialog form, a file, a date and a slider), then reaching its confirmation a second time without
+  the server receiving the submit. Both tools completed both parts, and the server held exactly one request with
+  exactly the typed values in each case. Browser Pilot used 99 commands and no screenshots; it held the second
+  submit in the browser's network layer. Claude in Chrome used 206 browser operations in 43 tool calls and looked
+  at 21 screenshots; it reached the iframe and shadow-root fields by screen position, and stopped the second submit
+  by replacing the page's `fetch`, which works for a page that submits with `fetch` and is lost on a reload.
+- **Cloning one public pricing page** to hand-editable HTML and CSS, in an evaluation by a reader of this
+  repository: both rebuilds were visually indistinguishable from the original; Browser Pilot was slightly more
+  exact and used more context. `pilot query`, readable `scaffold --static` output and `verify --clip` are the
+  changes made in answer to that run, and have not been measured against it again.
 
 ### Clones are written in your stack
 
@@ -82,7 +98,7 @@ sim #3  POST /api/payments
 |---|---|---|---|---|
 | Uses your real, signed-in profile | yes | no (new browser, login often impossible) | yes | **yes** |
 | Needs the same Claude account in the browser | yes | no | no | **no** |
-| Brave, Chrome, Edge, Arc, several profiles at once | Chrome | separate browser | one tab | **any Chromium browser, several profiles** |
+| Brave, Chrome, Edge, Arc, several profiles at once | Chrome and Edge are supported; Claude Code also detects the extension in Brave, Arc, Vivaldi and Opera ([Anthropic's documentation](https://code.claude.com/docs/en/chrome)) | separate browser | one tab | **any Chromium browser, several profiles** |
 | Survives reloads and navigation | yes | yes | no | **yes** |
 | Works on strict-CSP sites | yes | yes | no | **yes** |
 | Waits until a click can land (visible, enabled, at rest, not covered) | no | yes | no | **yes** |
@@ -91,7 +107,9 @@ sim #3  POST /api/payments
 | Shows a pointer where it acts | yes | no | no | **yes** |
 | Says what each action changed on screen | screenshot | no | no | **yes** |
 | Captures behaviour: menus, carousels, form messages | no | no | no | **yes, and replays them in the rebuild** |
-| How a page gets cloned | the model looks at screenshots and retypes | same | n/a | **the browser's own data is extracted** |
+| How a page gets cloned | the model measures elements with its JavaScript tool, a few at a time, and writes the page | same | n/a | **the browser's own data is extracted into a kit on disk, and queried** |
+| Holds or answers a request before it leaves the browser | no (requests can be listed, not held; a page script can be patched until the next reload) | route interception, in its own browser | no | **yes: `pilot sim`, `pilot guard`** |
+| Fields inside a same-origin iframe or a shadow root | by screen position (not in its page tree, in the run described below) | yes | no | **listed with refs and found by label** |
 | Knows if the clone is right | by eye | by eye | n/a | **pixel, per-element, accessibility and behaviour diff** |
 
 The last two rows are the point. A browser already knows every computed style, every CSS rule, every response

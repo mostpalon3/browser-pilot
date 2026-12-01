@@ -24,13 +24,15 @@ Check counts are the numbers of `ok` lines a passing run prints.
 | Suite | Checks | What it proves |
 |---|---|---|
 | `test/smoke.sh` | 7 | Snapshot refs, a clone whose mirror is at least 99.5% pixel-identical, API recording, `verify` passing on the mirror, accessibility comparison, a component clone, the codebase profiler. |
-| `test/scaffold.sh` | 14 | A three-route site is captured, generated as static files and as Next.js + Tailwind + TypeScript, existing files are not overwritten, shared sections are written once, repeated cards become one template, breakpoints and theme tokens are used. |
+| `test/scaffold.sh` | 19 | A three-route site is captured, generated as static files (with readable class names, colour variables, and `--hashed-classes` for the short names) and as Next.js + Tailwind + TypeScript, existing files are not overwritten, shared sections are written once, repeated cards become one template, breakpoints and theme tokens are used. |
 | `test/sim.sh` | 50 | Under simulation no write reaches a server that records everything it receives, including from a cross-site frame, over a WebSocket and after the daemon is killed; answers carry their source; gated UI, held states, variants and storage restore work. A rule's answer reaches a cross-origin request with its CORS preflight left alone; commands stay on the simulated tab while another tab is in front; storage after `--send-to-server` is kept, or restored with `--restore`; values in a constant list are found; long addresses keep their end; content-blocker refusals are not reported as page errors. |
+| `test/forms.sh` | 45 | A four-step form is driven to its confirmation and the server received exactly the typed values: nested fieldsets, a group a radio reveals, a select that fills another, validation messages, added and removed rows, a listbox that is not a `<select>` by mouse and by keyboard, a date and a slider (and the refusal of a value they do not take), a form inside a same-origin iframe, a field in a shadow root, a dialog with its own form, a file, a contenteditable, going back and forward. Under `pilot sim on` the same submit shows the confirmation and the server receives nothing. |
+| `test/verify.sh` | 21 | `verify` calls a much shorter rebuild partial and gives the `--clip` to use; the clipped band passes; a button without the original's inner span is not a difference and a wrong colour on it still is. `query` finds elements by text, tag and attribute, with inherited text style, the parent's box and position, in under 1.5 KB for one element. |
 | `test/hidden.sh` | 9 | Capturing and driving a background tab and a minimised window. Opens a visible browser window. |
 | `test/context.sh` | 42 | A control pilot acted on is remembered by a steady locator and one that nothing tells apart is not; typed text, a password and a query string are not in the store; notes; `snap --diff` is shorter than the snapshot; `clone --reuse` does not capture again; a check result and the last commands show in the briefing; a new daemon acts on a remembered control without a snapshot; a locator that stops matching is forgotten; `off` stops saving; `--delete` removes the store and leaves the capture. |
 | `test/tabs.sh` | 49 | Pilot opens tabs of its own (one, several, named, in a new window), drives four at once, picks up tabs opened by a link and by `window.open` from a background tab, does not take over a tab it did not cause, answers alert, confirm and prompt, fills file inputs, refuses to close a tab it did not open, still knows its tabs and its target after the daemon restarts, and captures a page that raises dialogs while loading. |
 
-All four run against a fixture site in a throwaway browser profile. They do not prove behaviour on any particular
+All of them run against a fixture site in a throwaway browser profile. They do not prove behaviour on any particular
 real application.
 
 ## Not yet exercised
@@ -38,6 +40,12 @@ real application.
 These paths exist in the code and have not been run against the situation they are for:
 
 - a real payment provider's embedded frame (the test uses a fixture frame on another origin);
+- frames nested inside frames, and a frame that navigates while it is being driven (the test drives one frame, one
+  level deep);
+- `pilot fill` on time, month, week and colour fields (the test sets a date and a slider);
+- `pilot query` on a site capture's route kits and on kits captured with `--lite` (the test uses one page kit);
+- readable class names on a multi-route static scaffold with hidden states (the tests check a three-route site
+  for names and colour variables, and `test/rebuild.sh` checks that states still open);
 - an application controlled by a service worker, under simulation;
 - persisted GraphQL queries on a real Apollo application (the probe that asks the client to resend the query text);
 - frames and workers when the browser is connected with `pilot connect` instead of the extension;
@@ -104,7 +112,13 @@ These paths exist in the code and have not been run against the situation they a
   that read `dataTransfer`. Dragging files in from the desktop is not; use `pilot upload` for those.
 - **`pilot upload` needs a file input behind the control.** A control that creates its input on click is handled
   (the chooser it opens is caught); pages that use the file-system picker API instead of an input are not covered.
-- **Content inside a frame from another site** is not listed by `pilot snap` and cannot be addressed by a ref.
+- **Content inside a frame from another site** is not listed by `pilot snap` and cannot be addressed by a ref. A
+  frame of the page's own origin is listed and driven like the page itself.
+- **Inside a same-origin frame, less is reported.** What an action made appear there is reported as new text, not
+  as an element with its box; `pilot text`, `pilot html`, `pilot clone` and `pilot explore` do not read into
+  frames; a ref of a control in a frame is not carried over a page change (take a snapshot again).
+- **Date, time, colour and slider fields are set, not operated.** `pilot fill` writes the value and fires `input`
+  and `change`. A page that listens for key presses or pointer moves on such a field does not hear them.
 
 ## Saved context
 

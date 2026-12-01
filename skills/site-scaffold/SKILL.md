@@ -152,7 +152,7 @@ The target is the codebase around the current directory (`--into DIR` for anothe
 | Codebase | What is written |
 |---|---|
 | Next.js (App or Pages Router), React | One route file per route, one component per page section in the codebase's component layout, shared sections written once. Tailwind classes when the codebase uses Tailwind, otherwise generated CSS classes. TypeScript when the codebase is. |
-| Anything else, or no codebase | Exact static HTML + one CSS file per site under `SITE/scaffold/site/`, to port from. |
+| Anything else, or no codebase | Exact static HTML + one CSS file per site under `SITE/scaffold/site/`, to port from or edit by hand: class names say what an element is (`nav__link`, `footer__item`), a colour used by several rules is a variable in `:root`. `--hashed-classes` gives short hashed names instead. |
 
 What the scaffold does about the codebase it lands in, so that the first run already looks right:
 

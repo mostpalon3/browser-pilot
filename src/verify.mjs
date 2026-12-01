@@ -18,9 +18,17 @@ export function compareLayout(ref, got, { tol = 2 } = {}) {
   for (const g of got.items) if (g.text) { const k = key(g.text); if (!pool.has(k)) pool.set(k, []); pool.get(k).push(g); }
   const used = new Set(), pairs = [], missing = [];
   const refText = ref.items.filter((i) => i.text);
+  // Text is placed by where its words are drawn (tb), when the kit recorded that: the element holding the words may
+  // be a bare span on one side and a padded button on the other, and the words still sit in the same place.
+  const byWords = ref.items.some((i) => i.tb) && got.items.some((i) => i.tb);
+  const T = (i) => (byWords && i.tb) || i.box;
+  const boxy = (s) => !!s && (s.bg !== undefined || s.bd !== undefined || s.sh !== undefined || s.bgi !== undefined);
+  const inside = (o, i) => o[0] <= i[0] + 2 && o[1] <= i[1] + 2 && o[0] + o[2] >= i[0] + i[2] - 2 && o[1] + o[3] >= i[1] + i[3] - 2;
+  const far = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) + Math.abs(a[3] - b[3]);
+  const heldRef = new Set(), heldGot = new Set();   // wrapper boxes already compared with a text element of the other side
   for (const r of refText) {
     let best = null, bd = Infinity;
-    for (const g of pool.get(key(r.text)) || []) { if (used.has(g)) continue; const d = Math.abs(g.box[0] - r.box[0]) + Math.abs(g.box[1] - r.box[1]); if (d < bd) { bd = d; best = g; } }
+    for (const g of pool.get(key(r.text)) || []) { if (used.has(g)) continue; const d = Math.abs(T(g)[0] - T(r)[0]) + Math.abs(T(g)[1] - T(r)[1]); if (d < bd) { bd = d; best = g; } }
     if (best) { used.add(best); pairs.push([r, best]); } else missing.push(r);
   }
   let extra = got.items.filter((i) => i.text && !used.has(i));
@@ -28,23 +36,23 @@ export function compareLayout(ref, got, { tol = 2 } = {}) {
   const changed = [];
   for (const r of missing.slice()) {
     const head = key(r.text).slice(0, 14);
-    const g = extra.find((x) => key(x.text).slice(0, 14) === head) || extra.find((x) => x.tag === r.tag && Math.abs(x.box[0] - r.box[0]) < 8 && Math.abs(x.box[1] - r.box[1]) < 8);
+    const g = extra.find((x) => key(x.text).slice(0, 14) === head) || extra.find((x) => x.tag === r.tag && Math.abs(T(x)[0] - T(r)[0]) < 8 && Math.abs(T(x)[1] - T(r)[1]) < 8);
     if (!g) continue;
     changed.push([r, g]); pairs.push([r, g]);
     missing.splice(missing.indexOf(r), 1); extra = extra.filter((x) => x !== g);
   }
-  pairs.sort((a, b) => a[0].box[1] - b[0].box[1] || a[0].box[0] - b[0].box[0]);
+  pairs.sort((a, b) => T(a[0])[1] - T(b[0])[1] || T(a[0])[0] - T(b[0])[0]);
 
   // vertical drift: where does the rebuild start sitting higher/lower than the original?
   const drift = [];
   let cur = 0, prev = null;
   for (const [r, g] of pairs) {
-    const dy = g.box[1] - r.box[1];
+    const dy = T(g)[1] - T(r)[1];
     if (Math.abs(dy - cur) > tol) {
       // confirm it is a real shift (the next elements agree), not one stray element
-      const after = pairs.filter(([r2]) => r2.box[1] > r.box[1]).slice(0, 4);
-      const agree = after.filter(([r2, g2]) => Math.abs(g2.box[1] - r2.box[1] - dy) <= tol).length;
-      if (!after.length || agree >= Math.ceil(after.length / 2)) { drift.push({ y: r.box[1], by: dy - cur, total: dy, at: r, above: prev }); cur = dy; }
+      const after = pairs.filter(([r2]) => T(r2)[1] > T(r)[1]).slice(0, 4);
+      const agree = after.filter(([r2, g2]) => Math.abs(T(g2)[1] - T(r2)[1] - dy) <= tol).length;
+      if (!after.length || agree >= Math.ceil(after.length / 2)) { drift.push({ y: T(r)[1], by: dy - cur, total: dy, at: r, above: prev }); cur = dy; }
     }
     r._dy = dy - cur; prev = [r, g];
   }
@@ -66,12 +74,25 @@ export function compareLayout(ref, got, { tol = 2 } = {}) {
     if (a.tt !== b.tt) str('transform', 'tt', 3);
     if (a.td !== b.td) str('decoration', 'td', 2);
     if (a.ta !== b.ta && /center|right|end/.test(a.ta + b.ta)) str('align', 'ta', 2);
-    boxProps(a, b, L);
-    const dw = g.box[2] - r.box[2], dh = g.box[3] - r.box[3], dx = g.box[0] - r.box[0];
-    if (Math.abs(dx) > tol) L.push({ t: `x ${g.box[0]} → ${r.box[0]} (${dx > 0 ? '+' : ''}${dx}px)`, w: Math.min(8, Math.abs(dx) / 2) });
+    // The box around the words (background, border, padding). When only one side's text element carries it, the other
+    // side has it on a wrapper: that wrapper is looked up by position and compared, instead of reporting the whole
+    // box as different on an element that is merely nested differently.
+    const rb = T(r), gb = T(g), sx = gb[0] - rb[0], sy = gb[1] - rb[1];
+    let boxR = r, boxG = g;
+    if (byWords && boxy(a) !== boxy(b)) {
+      if (boxy(b)) { const want = [g.box[0] - sx, g.box[1] - sy, g.box[2], g.box[3]]; const w = ref.items.filter((i) => i !== r && !heldRef.has(i) && boxy(i.s) && inside(i.box, rb) && far(i.box, want) <= Math.max(12, (want[2] + want[3]) * 0.12)).sort((x, y) => far(x.box, want) - far(y.box, want))[0]; if (w) { boxR = w; heldRef.add(w); } }
+      else { const want = [r.box[0] + sx, r.box[1] + sy, r.box[2], r.box[3]]; const w = got.items.filter((i) => i !== g && !heldGot.has(i) && boxy(i.s) && inside(i.box, gb) && far(i.box, want) <= Math.max(12, (want[2] + want[3]) * 0.12)).sort((x, y) => far(x.box, want) - far(y.box, want))[0]; if (w) { boxG = w; heldGot.add(w); } }
+    }
+    boxProps(boxR.s || {}, boxG.s || {}, L);
+    if (boxR !== r || boxG !== g) { const dbw = boxG.box[2] - boxR.box[2], dbh = boxG.box[3] - boxR.box[3]; if (Math.abs(dbw) > tol || Math.abs(dbh) > tol) L.push({ t: `box ${boxG.box[2]}×${boxG.box[3]} → ${boxR.box[2]}×${boxR.box[3]}`, w: Math.min(6, (Math.abs(dbw) + Math.abs(dbh)) / 3) }); }
+    const same = boxR === r && boxG === g && !(byWords && (!r.tb || !g.tb));   // the two elements are the same kind of thing: their own sizes compare
+    const dw = (byWords ? gb[2] - rb[2] : g.box[2] - r.box[2]), dh = (byWords ? gb[3] - rb[3] : g.box[3] - r.box[3]), dx = gb[0] - rb[0];
+    if (Math.abs(dx) > tol) L.push({ t: `x ${gb[0]} → ${rb[0]} (${dx > 0 ? '+' : ''}${dx}px)`, w: Math.min(8, Math.abs(dx) / 2) });
     if (Math.abs(r._dy) > tol) L.push({ t: `y off by ${r._dy > 0 ? '+' : ''}${r._dy}px relative to neighbours`, w: Math.min(8, Math.abs(r._dy) / 2) });
-    if (Math.abs(dw) > Math.max(tol, r.box[2] * 0.02)) L.push({ t: `width ${g.box[2]} → ${r.box[2]}`, w: Math.min(6, Math.abs(dw) / 4) });
-    if (Math.abs(dh) > tol) L.push({ t: `height ${g.box[3]} → ${r.box[3]}`, w: Math.min(6, Math.abs(dh) / 2) });
+    if (Math.abs(dw) > Math.max(tol, rb[2] * 0.02)) L.push({ t: `width ${gb[2]} → ${rb[2]}`, w: Math.min(6, Math.abs(dw) / 4) });
+    if (Math.abs(dh) > tol) L.push({ t: `height ${gb[3]} → ${rb[3]}`, w: Math.min(6, Math.abs(dh) / 2) });
+    // with the words in place, a text element that also draws a box still has to be the size of the original's
+    if (byWords && same && boxy(a) && boxy(b)) { const ew = g.box[2] - r.box[2], eh = g.box[3] - r.box[3]; if (Math.abs(ew) > tol || Math.abs(eh) > tol) L.push({ t: `box ${g.box[2]}×${g.box[3]} → ${r.box[2]}×${r.box[3]}`, w: Math.min(6, (Math.abs(ew) + Math.abs(eh)) / 3) }); }
     add(r, g, L);
   }
 
@@ -82,8 +103,8 @@ export function compareLayout(ref, got, { tol = 2 } = {}) {
     // <html>/<body> are left out: how a rebuild paints the page background (body, a wrapper, a layout) is its own
     // business and the pixel comparison judges the result; pairing them by geometry mismatches short pages.
     const page = (i) => i.tag === 'body' || i.tag === 'html';
-    const cands = got.items.filter((i) => i.k === kind && !i.text && !page(i)), taken = new Set();
-    for (const r of ref.items.filter((i) => i.k === kind && !i.text && !page(i))) {
+    const cands = got.items.filter((i) => i.k === kind && !i.text && !page(i) && !heldGot.has(i)), taken = new Set();
+    for (const r of ref.items.filter((i) => i.k === kind && !i.text && !page(i) && !heldRef.has(i))) {
       const d0 = driftAt(r.box[1]);
       let best = null, bd = Infinity;
       for (const g of cands) {
@@ -232,7 +253,7 @@ export function formatReport(px, cmp, { threshold, files, ax }) {
 export const commands = {
   async verify(ctx) {
     const f = ctx.flags;
-    if (!ctx.args[0]) throw new Error('Usage: pilot verify KIT [URL] [--section N] [--selector CSS] [--threshold 0.97]');
+    if (!ctx.args[0]) throw new Error('Usage: pilot verify KIT [URL] [--clip Y0,Y1] [--section N] [--selector CSS] [--threshold 0.97]');
     const dir = path.resolve(ctx.cwd, ctx.args[0]);
     if (!fs.existsSync(path.join(dir, 'kit.json'))) throw new Error(`Not a clone kit (no kit.json): ${dir}`);
     const kit = JSON.parse(fs.readFileSync(path.join(dir, 'kit.json'), 'utf8'));
@@ -256,6 +277,19 @@ export const commands = {
       const [sx, sy, sw, sh] = sec.box;
       refLayout = { items: layout.items.filter((i) => { const cx = i.box[0] + i.box[2] / 2, cy = i.box[1] + i.box[3] / 2; return cx >= sx && cx <= sx + sw && cy >= sy && cy <= sy + sh; }).map((i) => ({ ...i, box: [i.box[0] - sx, i.box[1] - sy, i.box[2], i.box[3]] })) };
     } else refImg = png.decode(fs.readFileSync(path.join(dir, 'screens', 'full.png')));
+    // --clip Y0,Y1: only that band of the page, on both sides. For a rebuild of the top of a long page, or one part of it.
+    let clip = null;
+    if (f.clip && f.clip !== true) {
+      if (sec || (f.selector && f.selector !== true)) throw new Error('--clip compares a band of the whole page; leave out --section and --selector.');
+      const m = /^(\d+)\s*[,:-]\s*(\d+)$/.exec(String(f.clip).trim());
+      if (!m || +m[2] <= +m[1]) throw new Error('--clip takes the top and bottom of the band in page pixels, e.g. --clip 0,1320');
+      clip = [+m[1], Math.min(+m[2], refImg.h)];
+      if (clip[0] >= refImg.h) throw new Error(`--clip starts at y=${clip[0]}, below the end of the original (${refImg.h}px).`);
+      const band = (lay) => ({ ...lay, items: lay.items.filter((i) => { const cy = i.box[1] + i.box[3] / 2; return cy >= clip[0] && cy < clip[1] && i.tag !== 'body' && i.tag !== 'html'; }).map((i) => ({ ...i, box: [i.box[0], i.box[1] - clip[0], i.box[2], i.box[3]], ...(i.tb ? { tb: [i.tb[0], i.tb[1] - clip[0], i.tb[2], i.tb[3]] } : {}) })) });
+      clip.band = band;
+      refImg = png.crop(refImg, 0, clip[0], refImg.w, clip[1] - clip[0]);
+      refLayout = band(refLayout);
+    }
 
     let url = ctx.args[1], srv = null;
     try {
@@ -290,6 +324,11 @@ export const commands = {
           if (!root) lay.items = lay.items.filter((i) => i.box[1] < sec.box[3] + 200);
           return { shot, lay };
         }
+        if (clip) {
+          const lay = await s.call('layout', {}), h = Math.max(1, Math.min(clip[1], lay.docH || clip[1]) - clip[0]);
+          const shot = await screenshot(s, { clip: [0, clip[0], lay.docW || vw, h], decoded: true });
+          return { shot, lay: clip.band(lay), docH: lay.docH };
+        }
         const whole = { shot: await screenshot(s, { full: true, decoded: true }), lay: await s.call('layout', {}), ax: await axTree(s).catch(() => null) };
         await release();
         // behaviour is only asked of a rebuild (a URL was given); the kit's own static mirror has no scripts to open anything
@@ -310,6 +349,15 @@ export const commands = {
       if (got.ax) fs.writeFileSync(path.join(out, 'a11y.txt'), got.ax.text + '\n');
       const rep = formatReport(px, cmp, { threshold, ax, files: [path.join(out, 'clone.png'), path.join(out, 'diff.png'), path.join(out, 'report.json')] });
       let text = rep.text;
+      // A rebuild much shorter than the original is usually a rebuild of part of the page. Without saying so, the
+      // report reads as a failure of what was built; with --clip the same rebuild is judged on what it contains.
+      // how far down the rebuild's content goes: a short page is still photographed a full window high
+      const refH = px.sizeA[1], gotH = Math.max(1, ...((got.lay && got.lay.items) || []).filter((i) => i.tag !== 'body' && i.tag !== 'html').map((i) => i.box[1] + i.box[3]));
+      if (!sec && !clip && !width && !(f.selector && f.selector !== true) && ctx.args[1] && gotH < refH * 0.6) {
+        const upTo = Math.max(1, gotH);
+        text = text.replace(/^(pixels .*)$/m, `$1\nnote    the rebuild's content ends at y=${gotH} and the original is ${refH}px tall. If only the top of the page was rebuilt, everything below that is counted as missing here. Compare just what was built: pilot verify ${ctx.args[0]} ${ctx.args[1]} --clip 0,${upTo}   (or --section N, --selector CSS)`);
+      }
+      if (clip) text = text.replace(/^(pixels .*)$/m, `$1\nclip    y ${clip[0]}–${clip[1]} of the page on both sides${got.docH && got.docH < clip[1] ? ` · the rebuild ends at y=${got.docH}` : ''}`);
       const sts = got.states && got.states.total ? got.states : null;
       if (sts) {
         try { const rj = path.join(out, 'report.json'), cur = JSON.parse(fs.readFileSync(rj, 'utf8')); cur.states = sts; fs.writeFileSync(rj, JSON.stringify(cur, null, 1)); } catch {}
@@ -318,7 +366,7 @@ export const commands = {
         text = lines.join('\n');
         if (sts.ok < sts.total) text = text.replace(/^result  PASS.*$/m, `result  ALMOST: the page matches at rest, but ${sts.total - sts.ok} hidden state${sts.total - sts.ok === 1 ? ' does' : 's do'} not open as in the original (listed above)`);
       }
-      return `verify  ${url}${sec ? `  vs section ${sec.name}` : ''}\n` + text;
+      return `verify  ${url}${sec ? `  vs section ${sec.name}` : clip ? `  band y ${clip[0]}–${clip[1]}` : ''}\n` + text;
     } finally { if (srv) srv.child.kill(); }
   },
 };

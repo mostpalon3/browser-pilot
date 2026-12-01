@@ -89,6 +89,11 @@ The extension accepts six kinds of command from the daemon and nothing else: a D
 one of a fixed list of `tabs.*` and `windows.*` calls, a download of a URL, detach, keeping the list of pilot's own
 tabs, and putting tabs into the "Pilot" tab group. It has no content scripts.
 
+Within a tab, the drive commands (`snap`, `click`, `type`, `fill` and the others) read and act on the page and on
+the iframes of the page's own origin inside it: what a person using that tab could see and fill in. The content of
+a frame from another site is not read by them. Nothing about this is new access for the extension: the debugger
+permission above already covers the whole tab.
+
 While pilot is attached to at least one tab, the extension tells the daemon when a tab is created: its id, its
 window and the tab the browser considers its opener, not its address. The daemon uses this to find tabs that a page
 it is driving opened, and discards the rest. Nothing is reported while pilot is attached to nothing.

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { shared } from './assets.mjs';
 import { settle } from './control.mjs';
-import { walk, rewriteUrls, usage, atRules, tailwindFor, CssBook, scopedPreflight, collapse, print, count, normalize, canvasCss } from './emit.mjs';
+import { walk, rewriteUrls, usage, atRules, tailwindFor, CssBook, nameHints, scopedPreflight, collapse, print, count, normalize, canvasCss } from './emit.mjs';
 import { shownComponent, statesScript } from './states-runtime.mjs';
 import { resolveProject, profile, pilotDir, accountValues } from './target.mjs';
 import { pathTemplate } from './net.mjs';
@@ -338,6 +338,7 @@ function htmlFix(tree) {
 function staticPage(k, { book, css, title, lang, head = '' }) {
   htmlFix(k.ir.tree);
   const bg = canvasCss(k.ir);
+  if (book.readable) nameHints(k.ir.tree);
   walk(k.ir.tree, (n) => { if (n.d) n._cls = book.classFor(n); });
   const body = print(k.ir.tree, { jsx: false }, 0).join('\n');
   return `<!doctype html>\n<html lang="${lang || 'en'}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${String(title || '').replace(/</g, '&lt;')}</title>\n${css}${bg ? `\n<style>${bg}</style>` : ''}${head ? '\n' + head : ''}\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
@@ -624,7 +625,9 @@ export async function scaffold(ctx) {
   if (t.kind === 'static') {
     outRoot = path.resolve(ctx.cwd, flags.out && flags.out !== true ? flags.out : path.join(src, 'scaffold', 'site'));
     book = new AssetBook(path.join(outRoot, 'assets'), '/assets');
-    const css = new CssBook(), faces = new Set(), frames = new Set();
+    // Hand-editable output: class names that say what the element is and repeated colours as variables. The short
+    // hashed names (--hashed-classes) are what the kit's own preview uses.
+    const css = new CssBook('c', { readable: !flags['hashed-classes'] }), faces = new Set(), frames = new Set();
     // With --only the other routes are still read: site.css is one file for all of them (their fonts, keyframes and,
     // without Tailwind, their classes), so it is built from every route. Only the chosen routes are written.
     const loaded = all.map((r) => loadRoute(r, book, link));
@@ -654,6 +657,7 @@ export async function scaffold(ctx) {
       if (kp) for (const u of [...(r.siblings || []), ...((site && site.notVisited) || []).filter((x) => x.template === r.template).map((x) => x.url)].slice(0, 12)) { try { const f2 = fileAt(new URL(u).pathname); if (!files.has(f2)) put(f2, html); } catch {} }
       report.routes.push({ template: r.template, url: r.url, file, nodes: k.ir.stats.nodes, components: [], kit: r.dir, stats: k.ir.stats, carousels: cars.map((c) => ({ id: c.id, wired: c.wired, why: c.why, real: c.real, per: c.per, step: c.step, loop: c.loop, autoplay: c.autoplay, arrows: (c.hasNext ? 1 : 0) + (c.hasPrev ? 1 : 0), dots: c.dotsWired || 0 })), states: stateReport(L.states, plan) });
     }
+    if (css.readable) for (const [f, text] of files) if (f.endsWith('.html')) files.set(f, css.rename(text));
     if (anyStates) put(path.join(outRoot, 'states.js'), statesScript());
     put(path.join(outRoot, 'site.css'), shared.PREFLIGHT + '\n' + [...faces].join('\n') + '\n' + [...frames].join('\n') + '\n' + css.text());
     if (t.note) report.notes.push(t.note);

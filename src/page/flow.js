@@ -7,7 +7,8 @@
   const DENY = /log\s?-?out|sign\s?-?out|delete|remove|destroy|erase|\bpay\b|\bbuy\b|purchase|checkout|\border\b|submit|\bsend\b|confirm|unsubscribe|cancel|\bsave\b|publish|\bpost\b|share|follow|\blike\b|subscribe|accept|decline|reject|reset|upgrade|download|export|import|invite|deactivate|disconnect|revoke|approve|transfer|withdraw|\bapply\b|\bbook\b|reserve|add to (cart|bag)|place|install|enable|disable|archive|merge|deploy|\brun\b|start|stop|restart|generate|create|\bnew\b|upload|sync/i;
   // Never clicked by us, even while requests are simulated: these end or damage the session in the browser itself.
   const HARD = /log\s?-?out|sign\s?-?out|switch (account|user|profile|workspace)|(delete|close|deactivate|remove) (my |your |this )?account|deactivate|revoke|disconnect|clear (all|data|cache|history|storage)|factory|wipe/i;
-  const lines = () => (doc.body.innerText || '').split('\n').map(norm).filter((l) => l.length > 1);
+  // the page's text, and that of its same-origin frames (a form inside one answers there: "Address saved")
+  const lines = () => { let s = ''; for (const d of (bp.allDocs ? bp.allDocs() : [doc])) s += ((d.body && d.body.innerText) || '') + '\n'; return s.split('\n').map(norm).filter((l) => l.length > 1); };
 
   /** writes: the controls the normal pass refuses (submit, save, pay, delete …). Only used while `pilot sim` is on. */
   bp.toggles = (max = 40, o = {}) => {
@@ -120,13 +121,13 @@
 
   // What one action changed on screen, without disturbing a comparison that is already running (explore, sim).
   let held = null;
-  bp.diffBegin = () => { held = { visSet: bp.visSet, textSet: bp.textSet, visUrl: bp.visUrl, stateRoots: bp.stateRoots }; bp.markVisible(); return true; };
+  bp.diffBegin = () => { held = { visSet: bp.visSet, visList: bp.visList, visText: bp.visText, visBox: bp.visBox, textSet: bp.textSet, visUrl: bp.visUrl, stateRoots: bp.stateRoots }; bp.markVisible(); return true; };
   /** keep: leave the "before" of this action in place, so `pilot state save` can still tell what the action revealed. */
   bp.diffEnd = (keep) => {
     if (!held) return null;
     let ch = null; try { ch = bp.changes(); } catch (e) {}
     if (keep) { const roots = bp.stateRoots; held = null; bp.stateRoots = roots; return ch && { count: ch.count, navigated: ch.navigated, dialog: ch.dialog, moved: ch.moved.slice(0, 2), roots: ch.roots.slice(0, 3).map((r) => ({ tag: r.tag, role: r.role, box: r.box, text: cut(r.text, 90), nodes: r.nodes })), added: ch.added.slice(0, 6), removed: ch.removed.slice(0, 4) }; }
-    bp.visSet = held.visSet; bp.textSet = held.textSet; bp.visUrl = held.visUrl; bp.stateRoots = held.stateRoots; held = null;
+    bp.visSet = held.visSet; bp.visList = held.visList; bp.visText = held.visText; bp.visBox = held.visBox; bp.textSet = held.textSet; bp.visUrl = held.visUrl; bp.stateRoots = held.stateRoots; held = null;
     return ch && { count: ch.count, navigated: ch.navigated, dialog: ch.dialog, moved: ch.moved.slice(0, 2), roots: ch.roots.slice(0, 3).map((r) => ({ tag: r.tag, role: r.role, box: r.box, text: cut(r.text, 90), nodes: r.nodes })), added: ch.added.slice(0, 6), removed: ch.removed.slice(0, 4) };
   };
 

@@ -16,7 +16,7 @@ browser session. Nothing is inferred by a model.
 | `design/tokens.md` (+ `.json`) | Colours by usage, font stacks, the type scale actually used, spacing scale, radii, shadows, breakpoints, container widths, transitions, CSS custom properties. | Theme decisions. |
 | `design/outline.txt` | Whole-page layout tree, one line per meaningful element: `tag.class [x,y w×h] "text" flex gap:24 p:14 32 bg:#fff font:Inter_16/24_500_#111 …`. | Exact measurements anywhere on the page. |
 | `design/used.css`, `states.css` | Only the CSS that applies to this page; only the hover/focus/active/expanded rules. | Behavioural styling. |
-| `design/layout.json` | Box and text style of every element. | `pilot verify` compares a rebuild against it. |
+| `design/layout.json` | Box and text style of every element; for a text also `tb`, the box of the words themselves. | `pilot verify` compares a rebuild against it. Text is placed by `tb`, so a rebuild may nest it differently. `pilot query` takes positions from it. |
 | `design/icons/` | Each distinct inline SVG icon as a file (sprite `<use>` references resolved), with `icons.json` (label, size, colour, uses). | Feeding the codebase's icon system. |
 | `design/animations.json` | Running CSS/Web animations with keyframes; elements that are revealed on scroll with their hidden and shown states. | Motion. |
 | `structure/a11y.txt` (+ `.json`) | The browser's accessibility tree: `button "Sign in"`, `heading[2] "Features"`, states. | Semantics a rebuild must reproduce; `verify` checks it. |
@@ -29,7 +29,7 @@ browser session. Nothing is inferred by a model.
 | `code/scripts/`, `scripts.json`, `intel.json` | The shipped bundles; routes, endpoints, GraphQL operations, storage keys and env names found inside them. | Finding logic. |
 | `code/sources/`, `SOURCES.md`, `dependencies.json` | When the site publishes source maps: its original source tree and the npm packages it was built from. | The real implementation. |
 | `states/` | Written by `pilot explore KIT`: one folder per hidden UI state (what appeared, its markup, styles, screenshot). | Menus, tabs, dialogs. |
-| `scaffold/ir.json` | Every element of the page (hidden ones too) with exactly the declarations that reproduce it on top of a plain reset: computed values with percentages, `auto`, `fr` and `calc()` kept, breakpoint variants, hover/focus rules, pseudo-elements, inline SVG. `preview/` is that data rendered as static HTML; `preview.png` / `preview-diff.png` compare it with the live page. | Input of `pilot scaffold`. The fidelity number is the ceiling for generated code. |
+| `scaffold/ir.json` | Read it through `pilot query KIT …`, not by opening it. Every element of the page (hidden ones too) with exactly the declarations that reproduce it on top of a plain reset: computed values with percentages, `auto`, `fr` and `calc()` kept, breakpoint variants, hover/focus rules, pseudo-elements, inline SVG. `preview/` is that data rendered as static HTML; `preview.png` / `preview-diff.png` compare it with the live page. | Input of `pilot scaffold`. The fidelity number is the ceiling for generated code. |
 | `serve.mjs` | `node serve.mjs` serves the mirror and answers recorded API paths; `--replay` replays the app. No dependencies. | Running the kit anywhere. |
 
 ## Simulated captures

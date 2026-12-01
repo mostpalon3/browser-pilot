@@ -14,7 +14,25 @@
 
   try { new MutationObserver((l) => { bp.mut += l.length; }).observe(doc.documentElement, { subtree: true, childList: true, attributes: true, characterData: true }); } catch (e) {}
 
-  const shown = (el) => !el.checkVisibility || el.checkVisibility({ checkVisibilityCSS: true, visibilityProperty: true });
+  // ---- frames of the same site -------------------------------------------------------------------------------
+  // An <iframe> of the page's own origin is part of what the user sees and fills in (an address form, a payment
+  // step of the same app). Its document can be read from here, so its controls are listed, found and acted on like
+  // the page's own. A frame of another site cannot be read from the page and stays a single "iframe" line.
+  const frameDoc = (f) => { try { const d = f.contentDocument; return d && d.documentElement && d.defaultView ? d : null; } catch (e) { return null; } };
+  const frameOf = (el) => { try { const w = el.ownerDocument.defaultView; return w && w !== window ? w.frameElement : null; } catch (e) { return null; } };
+  const vis1 = (el) => !el.checkVisibility || el.checkVisibility({ checkVisibilityCSS: true, visibilityProperty: true });
+  /** Every document that can be read: this one, then each shown same-origin frame's (nested ones too). */
+  const allDocs = (d = doc, out = [], depth = 0) => { out.push(d); if (depth < 4) for (const f of d.querySelectorAll('iframe,frame')) { const fd = frameDoc(f); if (fd && shownIn(f)) allDocs(fd, out, depth + 1); } return out; };
+  const shownIn = (el) => { for (let e = el; e; e = frameOf(e)) if (!vis1(e)) return false; return true; };
+  const shown = (el) => (el.ownerDocument === doc ? vis1(el) : shownIn(el));
+  /** An element's box in the top page's viewport, whichever frame it is in. */
+  const topRect = (el) => {
+    const r = el.getBoundingClientRect();
+    let x = r.left, y = r.top;
+    for (let f = frameOf(el); f; f = frameOf(f)) { const fr = f.getBoundingClientRect(); x += fr.left + f.clientLeft; y += fr.top + f.clientTop; }
+    return { left: x, top: y, width: r.width, height: r.height, right: x + r.width, bottom: y + r.height };
+  };
+  bp.frameDoc = frameDoc; bp.allDocs = allDocs; bp.topRect = topRect;
   const kids = (el) => (el.shadowRoot ? [...el.shadowRoot.children, ...el.children] : el.children);
   bp.shown = shown; bp.kids = kids;
   const pageRect = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left + scrollX), Math.round(r.top + scrollY), Math.round(r.width), Math.round(r.height)]; };
@@ -45,6 +63,7 @@
     try { el = root.querySelector(sel); } catch (e) { throw new Error('Invalid selector: ' + sel); }
     if (el) return el;
     for (const h of root.querySelectorAll('*')) if (h.shadowRoot) { el = deepQuery(sel, h.shadowRoot); if (el) return el; }
+    if (root === doc) for (const d of allDocs().slice(1)) { el = deepQuery(sel, d); if (el) return el; }
     return null;
   }
 
@@ -67,7 +86,7 @@
   }
   function nameOf(el, max = 80) {
     let n = el.getAttribute('aria-label');
-    if (!n) { const ids = el.getAttribute('aria-labelledby'); if (ids) n = ids.split(/\s+/).map((i) => { const e = doc.getElementById(i); return e ? e.textContent : ''; }).join(' '); }
+    if (!n) { const ids = el.getAttribute('aria-labelledby'); if (ids) n = ids.split(/\s+/).map((i) => { const e = (el.ownerDocument || doc).getElementById(i); return e ? e.textContent : ''; }).join(' '); }
     const t = el.localName;
     if (!n && (t === 'input' || t === 'select' || t === 'textarea')) {
       if (el.labels && el.labels.length) n = el.labels[0].textContent;
@@ -106,26 +125,28 @@
   /** Every shown element a text query can mean, best first: exact matches before partial ones, controls before plain text. */
   function allByText(text) {
     const want = norm(text).toLowerCase();
-    const w = doc.createTreeWalker(doc.body || doc.documentElement, NodeFilter.SHOW_TEXT);
     const exact = [], partial = [], seen = new Set();
     const lift = (el) => { for (let e = el, i = 0; e && i < 5; e = e.parentElement, i++) if (isActive(e)) return e; return el; };
     const add = (list, el) => { if (!seen.has(el)) { seen.add(el); list.push(el); } };
-    for (let n = w.nextNode(); n; n = w.nextNode()) {
-      const p = n.parentElement;
-      if (!p || !shown(p) || /^(script|style|noscript)$/.test(p.localName)) continue;
-      const own = norm(n.data).toLowerCase();
-      if (!own) continue;
-      if (own === want || norm(p.innerText || '').toLowerCase() === want) add(exact, lift(p));
-      else if (own.includes(want)) add(partial, lift(p));
-    }
-    for (const el of doc.querySelectorAll('input,textarea,select,[aria-label],[title],img[alt]')) {
-      const v = norm(el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('alt') || el.getAttribute('title') || el.value).toLowerCase();
-      if (v && shown(el)) { if (v === want) add(exact, el); else if (v.includes(want)) add(partial, el); }
+    for (const D of allDocs()) {
+      const w = D.createTreeWalker(D.body || D.documentElement, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) {
+        const p = n.parentElement;
+        if (!p || !shown(p) || /^(script|style|noscript)$/.test(p.localName)) continue;
+        const own = norm(n.data).toLowerCase();
+        if (!own) continue;
+        if (own === want || norm(p.innerText || '').toLowerCase() === want) add(exact, lift(p));
+        else if (own.includes(want)) add(partial, lift(p));
+      }
+      for (const el of D.querySelectorAll('input,textarea,select,[aria-label],[title],img[alt]')) {
+        const v = norm(el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('alt') || el.getAttribute('title') || el.value).toLowerCase();
+        if (v && shown(el)) { if (v === want) add(exact, el); else if (v.includes(want)) add(partial, el); }
+      }
     }
     const rank = (list) => [...list.filter((e) => isActive(e)), ...list.filter((e) => !isActive(e))];
     return exact.length ? rank(exact) : rank(partial);
   }
-  const everything = (root = doc, out = []) => { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) everything(el.shadowRoot, out); } return out; };
+  const everything = (root = doc, out = []) => { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) everything(el.shadowRoot, out); else if (el.localName === 'iframe' || el.localName === 'frame') { const fd = frameDoc(el); if (fd && shownIn(el)) everything(fd, out); } } return out; };
   /** role=button[name="Save"] · role=tab[name=/over/i] · role=checkbox (name is the accessible name; exact unless a regex) */
   function allByRole(q0) {
     const m = /^([\w-]+)\s*(?:\[\s*name\s*=\s*(?:"([^"]*)"|'([^']*)'|\/(.+)\/(i?)|([^\]]*))\s*\])?$/.exec(q0.trim());
@@ -139,11 +160,17 @@
     const want = norm(text).toLowerCase(), out = new Set();
     const ok = (v) => { v = norm(v || '').toLowerCase().replace(/\s*\*$/, ''); return v === want ? 2 : v.includes(want) ? 1 : 0; };
     const hits = [];
-    for (const l of doc.querySelectorAll('label')) { const k = ok(l.innerText || l.textContent); if (!k) continue; const c = l.control || l.querySelector('input,textarea,select,[contenteditable],[role=textbox],[role=combobox]'); if (c) hits.push([k, c]); }
-    for (const el of doc.querySelectorAll('input,textarea,select,[contenteditable],[role=textbox],[role=combobox],[role=checkbox],[role=radio],[role=switch],[role=slider]')) {
-      const lb = el.getAttribute('aria-labelledby');
-      const k = Math.max(ok(el.getAttribute('aria-label')), lb ? ok(lb.split(/\s+/).map((id) => (doc.getElementById(id) || {}).textContent || '').join(' ')) : 0);
-      if (k) hits.push([k, el]);
+    // a control in a shadow root is labelled there (aria-label) or by the page around its host; frames have their own labels
+    const roots = [];
+    for (const D of allDocs()) { roots.push(D); for (const el of D.querySelectorAll('*')) if (el.shadowRoot) roots.push(el.shadowRoot); }
+    for (const R of roots) {
+      const D = R.ownerDocument || R;
+      for (const l of R.querySelectorAll('label')) { const k = ok(l.innerText || l.textContent); if (!k) continue; const c = l.control || l.querySelector('input,textarea,select,[contenteditable],[role=textbox],[role=combobox]'); if (c) hits.push([k, c]); }
+      for (const el of R.querySelectorAll('input,textarea,select,[contenteditable],[role=textbox],[role=combobox],[role=checkbox],[role=radio],[role=switch],[role=slider]')) {
+        const lb = el.getAttribute('aria-labelledby');
+        const k = Math.max(ok(el.getAttribute('aria-label')), lb ? ok(lb.split(/\s+/).map((id) => ((R.getElementById ? R.getElementById(id) : null) || D.getElementById(id) || {}).textContent || '').join(' ')) : 0);
+        if (k) hits.push([k, el]);
+      }
     }
     const best = Math.max(0, ...hits.map((h) => h[0]));
     for (const [k, el] of hits) if (k === best && (shown(el) || el.type === 'file' || el.type === 'checkbox' || el.type === 'radio')) out.add(el);
@@ -209,15 +236,26 @@
     const el = bp.resolve(target, hint), also = bp.lastMatch;
     if (!shown(el)) throw new Error(`${describe(el)} is not visible`);
     el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-    const r = el.getBoundingClientRect();
+    const r = topRect(el);
     if (r.width < 1 || r.height < 1) throw new Error(`${describe(el)} has no size (hidden?)`);
+    // what is on top at a point of the page, looking into shadow roots and same-origin frames
+    const hitAt = (x, y) => {
+      let D = doc, hit = null;
+      for (let i = 0; i < 6; i++) {
+        hit = D.elementFromPoint(x, y);
+        while (hit && hit.shadowRoot && hit.shadowRoot.elementFromPoint(x, y) && hit.shadowRoot.elementFromPoint(x, y) !== hit) hit = hit.shadowRoot.elementFromPoint(x, y);
+        const fd = hit && (hit.localName === 'iframe' || hit.localName === 'frame') ? frameDoc(hit) : null;
+        if (!fd) break;
+        const fr = hit.getBoundingClientRect(); x -= fr.left + hit.clientLeft; y -= fr.top + hit.clientTop; D = fd;
+      }
+      return hit;
+    };
     const off = el.matches(':disabled') || (el.closest('[aria-disabled="true"]') && !el.closest('[aria-disabled="false"]'));
     const spots = [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75], [0.1, 0.1]];
     let pt = null, top = null;
     for (const [fx, fy] of spots) {
       const x = Math.min(innerWidth - 1, Math.max(0, r.left + r.width * fx)), y = Math.min(innerHeight - 1, Math.max(0, r.top + r.height * fy));
-      let hit = doc.elementFromPoint(x, y);
-      while (hit && hit.shadowRoot && hit.shadowRoot.elementFromPoint(x, y) && hit.shadowRoot.elementFromPoint(x, y) !== hit) hit = hit.shadowRoot.elementFromPoint(x, y);
+      const hit = hitAt(x, y);
       if (!top) top = hit;
       if (hit && (hit === el || el.contains(hit) || hit.contains(el))) { pt = { x, y }; break; }
     }
@@ -232,8 +270,28 @@
   bp.focus = (target, hint, clear) => {
     const el = bp.resolve(target, hint);
     el.focus();
-    if (clear) { if (el.select) el.select(); else doc.execCommand('selectAll'); }
+    if (clear) { if (el.select) el.select(); else (el.ownerDocument || doc).execCommand('selectAll'); }
     return { desc: describe(el), editable: el.isContentEditable || /^(input|textarea)$/.test(el.localName), hasText: !!(el.value || (el.isContentEditable && el.textContent)) };
+  };
+
+  /**
+   * Fields that do not take typed characters: a date or time (the browser shows its own segmented editor, in the
+   * user's locale), a colour, a slider. Their value is set the way the page's own script would read it, with the
+   * events a person's change fires. null for every other field (those are typed into). A value the field does not
+   * accept is refused with the format it takes, and the field is left as it was.
+   */
+  bp.setDirect = (target, hint, value) => {
+    const el = bp.resolve(target, hint);
+    if (el.localName !== 'input' || !/^(date|time|datetime-local|month|week|color|range)$/.test(el.type)) return null;
+    if (el.disabled || el.readOnly) throw new Error(describe(el) + ' is ' + (el.disabled ? 'disabled' : 'read-only'));
+    const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value'), prev = el.value, want = String(value);
+    const takes = { date: 'a date as YYYY-MM-DD', time: 'a time as HH:MM', 'datetime-local': 'a date and time as YYYY-MM-DDTHH:MM', month: 'a month as YYYY-MM', week: 'a week as YYYY-Www', color: 'a colour as #rrggbb', range: `a number from ${el.min || 0} to ${el.max || 100}${el.step && el.step !== 'any' && el.step !== '1' ? ' in steps of ' + el.step : ''}` }[el.type];
+    el.focus();
+    d.set.call(el, want);
+    const ok = want === '' ? el.value === '' || el.type === 'range' || el.type === 'color' : el.type === 'range' ? Number(el.value) === Number(want) : el.value.toLowerCase() === want.toLowerCase();
+    if (!ok) { d.set.call(el, prev); throw new Error(`${describe(el)} takes ${takes}; "${want}" is not that${el.type === 'range' && Number.isFinite(Number(want)) ? ' (out of range or between steps)' : ''}. The field was left as it was.`); }
+    el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+    return { desc: describe(el), value: el.value, kind: el.type };
   };
 
   bp.selectOption = (target, hint, value) => {
@@ -344,7 +402,7 @@
     const walk = (el, depth) => {
       const tag = el.localName;
       if (SKIP.has(tag) || el.getAttribute('aria-hidden') === 'true' || el.hasAttribute('data-bp-overlay') || !shown(el)) return;
-      const r = el.getBoundingClientRect();
+      const r = el.ownerDocument === doc ? el.getBoundingClientRect() : topRect(el);
       const inVp = r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw;
       const want = !o.viewport || inVp;
       const role = roleOf(el);
@@ -362,7 +420,7 @@
           for (const a of ['aria-expanded', 'aria-selected', 'aria-checked', 'aria-pressed', 'aria-current']) { const v = el.getAttribute(a); if (v && v !== 'false') x += ` [${a.slice(5)}${v === 'true' ? '' : '=' + v}]`; }
           if (el.disabled || el.getAttribute('aria-disabled') === 'true') x += ' [disabled]';
           push(depth, `${ref} ${role || 'clickable'}${name ? ' ' + q(name) : ''}${x}`);
-          hints[ref] = { sel: cssPath(el), text: nameOf(el, 40) };
+          if (el.ownerDocument === doc) hints[ref] = { sel: cssPath(el), text: nameOf(el, 40) };
         }
         if (!container) return;
         nd = depth + 1;
@@ -370,8 +428,14 @@
         if (want || el.querySelector('*')) { const l = el.getAttribute('aria-label'); push(depth, role + (l ? ' ' + q(cut(norm(l), 50)) : '')); nd = depth + 1; }
       } else if (role === 'heading') { if (want) push(depth, `${tag} ${q(cut(norm(el.innerText), 120))}`); return; }
       else if (tag === 'img' || (tag === 'svg' && role === 'img')) { const a = norm(el.getAttribute('alt') || el.getAttribute('aria-label')); if (a && want) push(depth, 'img ' + q(cut(a, 80))); return; }
-      else if (tag === 'svg' || tag === 'canvas' || tag === 'video' || tag === 'iframe') { if (want && tag !== 'svg') push(depth, tag + (el.src ? ' ' + cut(el.src, 80) : '')); return; }
-      else { const t = ownText(el); if (t.length > 1 && want) push(depth, 'text ' + q(cut(t, 200))); }
+      else if (tag === 'iframe' || tag === 'frame') {
+        const fd = frameDoc(el), ttl = norm(el.getAttribute('title') || el.getAttribute('aria-label') || el.getAttribute('name'));
+        if (want) push(depth, 'iframe' + (ttl ? ' ' + q(cut(ttl, 50)) : '') + (el.src ? ' ' + cut(el.src, 80) : '') + (fd ? '' : '  (another site: its content cannot be read from this page)'));
+        if (fd && fd.body) walk(fd.body, depth + 1);
+        return;
+      }
+      else if (tag === 'svg' || tag === 'canvas' || tag === 'video') { if (want && tag !== 'svg') push(depth, tag + (el.src ? ' ' + cut(el.src, 80) : '')); return; }
+      else { const t = ownText(el); if ((t.length > 1 || /[\p{L}\p{N}]/u.test(t)) && want) push(depth, 'text ' + q(cut(t, 200))); }   // one letter or digit is a value ("5"); one stray mark is not
       for (const c of kids(el)) walk(c, nd);
     };
     walk(doc.body || doc.documentElement, 0);

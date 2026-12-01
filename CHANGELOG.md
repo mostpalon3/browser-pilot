@@ -11,6 +11,29 @@ the browser's extensions page in every profile.
 
 ### Added
 
+- `pilot query KIT QUERY...` answers from a kit instead of having its files read: the exact declarations of the
+  elements that match a text, a tag, `tag:text` or an attribute selector, the text style they inherit, where they
+  sit, the parent that draws their box, and their hover and breakpoint variants. Elements with identical styles are
+  printed once. `--tree` adds the subtree within `--budget` characters, `--json` gives the same as data, and
+  `pilot query KIT --summary` gives the page in a screenful. New module `src/query.mjs`. Needs no browser.
+- `pilot verify --clip Y0,Y1` compares one band of the page on both sides, for a rebuild of the top or of one part
+  of a long page. A rebuild much shorter than the original now gets a `note` line that says so and gives the
+  `--clip` to use, instead of reading as a failed rebuild.
+- `pilot scaffold --static` writes hand-editable output: class names that say what an element is (`nav__link`,
+  `nav__button-sign-in`; a rule shared by many elements keeps what they have in common), and colours used by two
+  or more rules as variables in `:root`. `--hashed-classes` gives the previous short hashed names.
+- **Same-origin iframes can be driven.** `pilot snap` lists the content of an `<iframe>` of the page's own origin
+  under its `iframe` line, with refs; `text=`, `label=`, `role=` and CSS locators find controls inside it; clicks
+  and typing land there; text that appears inside the frame is part of what an action reports. A frame of another
+  site is still one line.
+- `label=` finds a control inside a shadow root by its `aria-label` or by a `<label>` in that shadow root.
+- `test/forms.sh` with `test/forms-server.mjs`: a four-step wizard driven from the first field to the confirmation
+  (nested fieldsets, a conditional group, dependent selects, repeatable rows, a listbox that is not a `<select>`, a
+  date and a slider, a form in an iframe, a field in a shadow root, a dialog form, a file, a contenteditable), with
+  the request the server received compared value for value with what was typed, and the same submit under
+  `pilot sim on`.
+- `test/verify.sh` with `test/fixture/verify/`: `verify` on a partial rebuild written with fewer wrappers, and
+  `pilot query`.
 - **Saved context.** What pilot knows about a project is kept on disk and given to a new session in one short
   answer, so it is not found out again.
   - `pilot context`: site captures with their routes and last check, kits with age, fidelity and last check,
@@ -33,6 +56,15 @@ the browser's extensions page in every profile.
 
 ### Changed
 
+- `pilot fill` and `pilot type` set the value of a date, time, month, week, colour or slider field directly, with
+  the `input` and `change` events, instead of typing into it. A value the field does not take is refused with the
+  form it takes (`takes a date as YYYY-MM-DD`), and the field is left as it was.
+- An action reports what it changed while a simulation is on, as it does without one (`appeared:`, `new text:`,
+  `gone:`). The simulation's own "before", which `pilot sim state` compares with, is put back after each report.
+- `pilot verify` places a text by where its words are drawn (recorded as `tb` in `design/layout.json`) and compares
+  the box around it with whichever element draws that box on each side. A button whose words sit directly in it no
+  longer differs from one that wraps them in a span. Kits captured before this version have no `tb` and are
+  compared as before.
 - `pilot sim on` pins its tab as pilot's target until `pilot sim off`. Commands no longer move to another tab
   that the user opens or switches to while a simulation is on, where a click would be real. `pilot sim off` gives
   back the tab pinned before, or follows the active tab again; `--tab` still reaches any tab.
@@ -43,6 +75,12 @@ the browser's extensions page in every profile.
 
 ### Fixed
 
+- `design/outline.txt` and each section's `outline.txt` left out everything inside a `display: contents` element
+  (a nav's buttons wrapped in one, for instance). Its children now take its place in the outline.
+- `pilot snap` left out a text of one character, so a value such as `5` on a review screen was missing. One
+  letter or digit is now listed; a lone punctuation mark still is not.
+- Typing into a date field left it empty, and filling a slider clicked its middle and then typed, which set it to
+  the middle value.
 - `pilot open` on a slow connection could report the new tab as `about:blank`. It now waits for the address to
   leave `about:blank` before it reports.
 - A frame from another site (a payment provider's) that appeared after the simulation started, for example after

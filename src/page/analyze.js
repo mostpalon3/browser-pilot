@@ -85,6 +85,9 @@
 
   /** Layout outline: one line per meaningful element with its box and style facts; pure wrappers are collapsed. */
   bp.outline = (root, o = {}) => {
+    // A `display: contents` element has no box of its own, so the visibility test says "not shown" although what is
+    // inside it is on screen (a nav's buttons wrapped in one, for instance). Its children take its place in the tree.
+    const flatKids = (el) => { const out = []; for (const c of kids(el)) { if (SKIP.has(c.localName)) continue; if (shown(c)) out.push(c); else if (getComputedStyle(c).display === 'contents') out.push(...flatKids(c)); } return out; };
     const rootEl = typeof root === 'number' ? bp.secEls[root] : root ? bp.resolve(root) : doc.body;
     const max = o.max || 1500, lines = [];
     let dropped = 0;
@@ -92,7 +95,7 @@
       const tag = el.localName;
       if (SKIP.has(tag) || el.hasAttribute('data-bp-overlay') || !shown(el)) return;
       const cs = getComputedStyle(el), leaf = LEAF.has(tag);
-      const children = leaf ? [] : [...kids(el)].filter((c) => !SKIP.has(c.localName) && shown(c));
+      const children = leaf ? [] : flatKids(el);
       const own = ownText(el);
       const block = own && children.length && inlineOnly(el);            // paragraph with inline children: keep as one line
       const text = block ? norm(el.innerText) : own;
@@ -536,6 +539,8 @@
       if (el.classList.length) e.cls = cut([...el.classList].slice(0, 3).join('.'), 60);
       if (t) {
         e.text = cut(t, 140);
+        // where the words themselves are drawn: the same in a rebuild that has fewer (or more) wrappers around them
+        try { const rg = doc.createRange(); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const n of el.childNodes) { if (n.nodeType !== 3 || !n.data.trim()) continue; rg.selectNodeContents(n); for (const q of rg.getClientRects()) { if (!q.width || !q.height) continue; x0 = Math.min(x0, q.left); y0 = Math.min(y0, q.top); x1 = Math.max(x1, q.right); y1 = Math.max(y1, q.bottom); } } if (x1 > x0) e.tb = [Math.round(x0 + scrollX) - off[0], Math.round(y0 + scrollY) - off[1], Math.round(x1 - x0), Math.round(y1 - y0)]; } catch (err) {}
         e.s = { fs: px(cs.fontSize), fw: cs.fontWeight, ff: fam0(cs.fontFamily), fu: usedFam(cs.fontFamily), lh: cs.lineHeight === 'normal' ? 'normal' : px(cs.lineHeight), ls: cs.letterSpacing === 'normal' ? 0 : px(cs.letterSpacing), c: hex(cs.color), ta: cs.textAlign, tt: cs.textTransform, td: cs.textDecorationLine };
       } else e.s = {};
       if (media) e.src = tag === 'img' ? (el.currentSrc || el.src || '').split('/').pop().split('?')[0].slice(0, 60) : tag;

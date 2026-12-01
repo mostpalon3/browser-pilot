@@ -124,6 +124,18 @@ dialog; `--always` keeps it until `pilot dialog default`.
 The unnamed target is a single pin shared by everyone using the daemon. Pass `--tab` on each command, or set
 `PILOT_TAB` in the shell.
 
+### `… takes a date as YYYY-MM-DD; "…" is not that`
+
+Date, time, month, week, colour and slider fields are set to a value, not typed into, and the browser only takes
+its own form of it: `2027-03-15`, `14:30`, `2027-03`, `2027-W11`, `#3848c7`, or a number inside the slider's
+range and on its step. The field is left as it was.
+
+### A field inside an iframe is not in the snapshot
+
+Only a frame of the page's own origin can be read. A frame of another site appears as one line, `iframe … (another
+site: its content cannot be read from this page)`, and its fields cannot be addressed. Open the frame's address in
+a tab of its own (`pilot open URL`) when the flow allows it.
+
 ### `pilot upload` says there is no file input
 
 Give the control that opens the file chooser as REF (`pilot upload "text=Add photos" FILE`): it is clicked, and
@@ -173,6 +185,22 @@ API calls are recorded only with `pilot clone --reload` or during `pilot record`
 
 One element near the top is the cause, and the report names it first. Fix that one and run the check again before
 reading the rest.
+
+### `pilot verify` fails on a page that was only partly rebuilt
+
+The report has a `note` line: `the rebuild's content ends at y=… and the original is …px tall`. Everything below
+the rebuild is counted as missing. Compare the part that exists with the `--clip Y0,Y1` printed there, or with
+`--section N` or `--selector CSS`.
+
+### `--clip takes the top and bottom of the band in page pixels`
+
+`--clip` wants two numbers, top first: `--clip 0,1320`. It cannot be combined with `--section` or `--selector`.
+
+### `pilot query` says `nothing on the captured page holds that text`
+
+The text is matched inside one element, ignoring case. Use fewer words, or ask by tag (`pilot query KIT button`)
+or attribute (`pilot query KIT "a[href*=pricing]"`). `This kit has no per-element style data` means the kit was
+captured with `--lite` or `--no-scaffold`: capture it again without.
 
 ### `pilot scaffold` lists conflicts
 

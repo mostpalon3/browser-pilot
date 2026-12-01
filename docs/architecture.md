@@ -226,7 +226,19 @@ into code by pure functions: declarations become Tailwind classes or CSS, the el
 repeated structures become one template over a data array. No model is involved in this step.
 
 **Verify (`src/verify.mjs`).** Renders a rebuild, then compares pixels, per-element boxes and styles against the
-kit's `design/layout.json`, and the accessibility tree against the kit's. `pilot contract` (`src/target.mjs`) does
+kit's `design/layout.json`, and the accessibility tree against the kit's. A text is paired by its words and placed
+by the box of those words, and the box drawn around it is looked up on each side, so the rebuild's nesting does
+not have to match the original's. `--clip` crops both sides to one band of the page.
+
+**Query (`src/query.mjs`).** Answers questions about a kit from the files on disk, without a browser: it walks
+`scaffold/ir.json`, carries inherited text properties down the tree, and prints the matching elements'
+declarations within a size budget. It exists so that a session reads a few hundred characters about the elements
+it is working on instead of the whole intermediate representation.
+
+**Driving inside frames (`src/page/lib.js`).** The in-page library reads the documents of same-origin iframes
+directly: the snapshot walks into them, the locators search them, and a target's point is translated into the top
+page's coordinates so that the mouse and keyboard input, which the browser delivers by position and focus, lands
+in the frame. A frame of another origin has a document the page cannot read and is not entered. `pilot contract` (`src/target.mjs`) does
 the equivalent for a backend: it requests every recorded `GET` and compares JSON shapes.
 
 ## Request interception: guard and simulation
@@ -289,6 +301,7 @@ browser too, and a minted value found in a request header is removed before a re
 | `src/net.mjs` | Network recorder and the write guard; redaction of secrets |
 | `src/target.mjs` | Profiling the target codebase; `PORT.md`; where captures are written; `contract`, `scrub` |
 | `src/verify.mjs` | Comparing a rebuild with a kit |
+| `src/query.mjs` | Answering questions about a kit's elements from disk (`pilot query`) |
 | `src/flow.mjs` | Recording flows, exploring hidden states, crawling several pages |
 | `src/site.mjs` | Capturing every route of a site; `site verify` |
 | `src/scaffold.mjs`, `src/emit.mjs` | Generating code from the intermediate representation |

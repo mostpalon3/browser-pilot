@@ -103,6 +103,13 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 or call the command by its full path: `~/.claude/skills/browser-pilot/bin/pilot`. The skills know this path and
 use it when `pilot` is not on `PATH`.
 
+In a script, do not keep a command with spaces in a variable and run it as `$P status`: zsh does not split a
+variable into words, so it looks for a program called `node /path/to/bin/pilot`. Use a function or an alias:
+
+```bash
+pilot() { "$HOME/.claude/skills/browser-pilot/bin/pilot" "$@"; }
+```
+
 ## Several browsers or profiles
 
 Load the extension in each profile. Give each one a name in the popup (for example "Office", "Personal"); the name

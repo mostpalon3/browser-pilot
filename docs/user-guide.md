@@ -95,14 +95,32 @@ stripe.com at 98.0%). Animated, canvas and embedded content legitimately differs
 Build section by section with the codebase's existing components, tokens and data layer, taking sizes, colours,
 text and API shapes from the kit. Then measure:
 
+To look up the styles of particular elements while building, ask the kit instead of opening its files:
+
+```bash
+pilot query KIT --summary               # sections, type scale, most used colours, breakpoints
+pilot query KIT "Sign in" h1            # exact declarations, inherited text style, position, hover variants
+pilot query KIT nav --tree              # an element with what is inside it
+```
+
+A query takes a text, a tag, `tag:text` or an attribute selector such as `a[href*=pricing]`. Elements with
+identical styles are printed once.
+
 ```bash
 pilot verify KIT http://localhost:3000/the/page     # pixels, per-element differences, accessibility tree
+pilot verify KIT URL --clip 0,1320                  # one band of the page, when only part of it was rebuilt
 pilot verify KIT URL --section 3                    # one section
 pilot contract KIT                                  # recorded GET responses against your backend
 pilot serve KIT                                     # look at the mirror with the recorded API behind it
 ```
 
-`verify` passes at 97% identical pixels with no listed differences (`--threshold` changes the bar).
+`verify` passes at 97% identical pixels with no listed differences (`--threshold` changes the bar). When the
+rebuild is much shorter than the original, the report says so in a `note` line and gives the `--clip` to use. The
+rebuild does not have to repeat the original's wrapper elements: text is matched by its words and by where they
+are drawn.
+
+For plain HTML and CSS, `pilot scaffold KIT --static` writes a page meant to be edited by hand, with class names
+such as `nav__link` and repeated colours as variables.
 
 ## Workflow B: scaffold a whole site
 
@@ -257,6 +275,12 @@ commands cause, and reports them:
 
 A dialog that comes up while no command is running is treated as yours and stays on screen. The next command on
 that tab reports it instead of hanging, and `pilot dialog accept` or `pilot dialog dismiss` answers it.
+
+**Long forms.** Fields are found by their label (`pilot fill "label=Full name" "…"`), choices by `pilot select`
+and `pilot check`. A date, time, colour or slider field takes its value directly (`pilot fill "label=Start date"
+2027-03-15`). A form inside an iframe of the same site and a field inside a shadow root are listed by `pilot snap`
+and filled like any other. A custom dropdown is typed into and its option clicked
+(`pilot click 'role=option[name="Family Premium"]'`).
 
 **Files.** `pilot upload [REF] FILE…` puts files into a file input, as if they had been picked in the file dialog.
 REF may also be the button that opens the chooser: the chooser is caught and never shows.

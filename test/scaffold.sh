@@ -29,6 +29,14 @@ check "static scaffold is written"               "$out" 'target +static HTML \+ 
 check "one file per route"                       "$(ls "$TMP/site/scaffold/site" "$TMP/site/scaffold/site/pricing.html" 2>&1)" 'index\.html'
 out=$("$PILOT" site verify "$TMP/site" 2>&1)
 check "every static route passes"                "$out" 'coverage 3/3 routes pass'
+# the static output is meant to be edited by hand: names that say what an element is, repeated colours as variables
+home="$(cat "$TMP/site/scaffold/site/index.html")"; css="$(cat "$TMP/site/scaffold/site/site.css")"
+check "static class names say what the element is" "$home" 'class="[a-z0-9-]+__(link|button|title|heading|text|item|box)[a-z0-9-]*"'
+if echo "$home" | grep -Eq 'class="c[0-9a-f]{7}[ "]'; then echo "FAIL  no hashed class name is left in the page"; fail=1; else echo "ok    no hashed class name is left in the page"; fi
+check "a colour used by several rules is a variable" "$css" ':root\{--color-1:[^;}]+'
+check "… and the rules use it"                   "$css" 'var\(--color-1\)'
+"$PILOT" scaffold "$TMP/site" --static --hashed-classes --out "$TMP/hashed" >/dev/null 2>&1 || true
+check "--hashed-classes keeps the short names"   "$(cat "$TMP/hashed/index.html" 2>&1)" 'class="c[0-9a-f]{7}[ "]'
 
 # a React + Tailwind codebase: files land in its layout, in its styling system
 APP="$TMP/app"; mkdir -p "$APP/app" "$APP/components/ui" "$APP/public"

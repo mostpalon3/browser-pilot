@@ -28,7 +28,12 @@ CLONE
   pilot verify KIT [URL]           compare a rebuild with the kit: pixels, per-element style deltas, accessibility tree,
                                    and BEHAVIOUR: every menu, dropdown, tab or dialog the capture found is opened on the
                                    rebuild the same way (click or hover) and must show the same content (--no-states skips)
-      --section N  --selector CSS  --width 390  --threshold 0.97
+      --clip Y0,Y1 (one band of the page, for a rebuild of part of it)  --section N  --selector CSS  --width 390
+      --threshold 0.97
+  pilot query KIT "text" | tag | tag:text | [attr=value] ...     exact styles of just those elements, from the kit:
+                                   own declarations, inherited text style, position, the parent drawing its box, hover
+                                   and breakpoint variants. Use it instead of reading ir.json or the outlines.
+      --tree (with what is inside)  --max 8  --budget 6000  --json   ·   pilot query KIT --summary  the page in a screenful
   pilot contract KIT [BASE_URL]    replay every recorded GET against your backend and diff the JSON shapes
   pilot serve KIT [--replay]       run the kit: static mirror + recorded API, or the original app replayed offline
   pilot record start|stop          log a flow as it is clicked through: steps, screens, what appeared, API calls
@@ -55,7 +60,9 @@ WHOLE SITE
   pilot site add SITE --retry      try again everything an earlier run could not open or did not get to
   pilot scaffold SITE|KIT          write every captured route into the codebase here, in ITS stack: route files, one
                                    component per section, exact styles (Tailwind classes or CSS), assets, fonts, links.
-      --into DIR  --dry-run  --force (replace existing files)  --static (plain HTML + CSS)  --only /a,/b
+      --into DIR  --dry-run  --force (replace existing files)  --only /a,/b
+      --static (plain HTML + CSS to edit by hand: class names like nav__link, repeated colours as variables;
+                --hashed-classes for short hashed names)
       --open-routes (parameterised pages answer any address, not only the ones seen on the original)
   pilot site verify SITE [BASE]    render each scaffolded route and compare it with its kit; writes COVERAGE.md
 
@@ -94,7 +101,8 @@ TABS OF ITS OWN (open, drive and close as many as the work needs; the user's own
 
 DRIVE
   pilot goto URL | back | forward | reload
-  pilot snap [--viewport]          interactive elements + text with refs (e1, e2, ...)
+  pilot snap [--viewport]          interactive elements + text with refs (e1, e2, ...); a same-origin iframe's
+                                   content is listed under it and driven like the page
   pilot click REF | hover REF | type REF TEXT [--enter] [--clear] | fill REF TEXT | press KEY | select REF VALUE
   pilot check REF | uncheck REF | upload [REF] FILE... | drag REF TO_REF | drag REF --by DX,DY
                                    Every action waits until its target is there, enabled, at rest and not covered by
@@ -102,7 +110,8 @@ DRIVE
                                    reports what it changed: what appeared, moved, new text, what went away, and any
                                    move to another site. upload works on a file input, its label, or the button that
                                    opens the chooser (no REF: the page's only file input). drag handles sliders,
-                                   sortable lists and HTML5 drag and drop.
+                                   sortable lists and HTML5 drag and drop. fill sets a date (YYYY-MM-DD), time,
+                                   colour or slider field to the value given, instead of typing into it.
   pilot dialog [accept [TEXT] | dismiss | default | log] [--always]   a dialog an action sets off never blocks: an
                                    alert is closed, a confirm or prompt is answered Cancel unless "pilot dialog accept"
                                    came first; each is reported. One that comes up while nobody is driving is left for

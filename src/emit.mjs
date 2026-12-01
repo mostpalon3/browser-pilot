@@ -177,23 +177,100 @@ export function tailwindFor(node, T, stats) {
 }
 
 // ---- plain CSS ----------------------------------------------------------------------------------------------------
+const LANDMARK = new Set(['header', 'nav', 'main', 'footer', 'aside', 'form', 'article', 'section', 'dialog', 'table']);
+const WORD = { h1: 'title', h2: 'heading', h3: 'heading', h4: 'subheading', h5: 'subheading', h6: 'subheading', p: 'text', ul: 'list', ol: 'list', li: 'item', img: 'image', picture: 'image', svg: 'icon', input: 'field', select: 'field', textarea: 'field', label: 'label', button: 'button', a: 'link', span: 'text', strong: 'text', em: 'text', b: 'text', i: 'text', small: 'text', figure: 'figure', video: 'video', iframe: 'frame', hr: 'rule', thead: 'head', tbody: 'body', tr: 'row', td: 'cell', th: 'cell', dl: 'list', dt: 'term', dd: 'detail', fieldset: 'group', legend: 'legend', summary: 'summary', details: 'details', blockquote: 'quote', code: 'code', pre: 'code' };
+const nameSlug = (s, words = 3, max = 28) => String(s || '').toLowerCase().replace(/&[a-z]+;/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean).slice(0, words).join('-').slice(0, max).replace(/-+$/, '');
+const textOf = (n, max = 80) => { let s = ''; const go = (x) => { if (s.length > max) return; if (typeof x === 'string') s += x + ' '; else for (const c of x.c || []) go(c); }; go(n); return s.replace(/\s+/g, ' ').trim(); };
+/**
+ * A readable name for every element of a tree, kept on the node as `_hint`: `nav__link`, `nav__button-sign-in`,
+ * `pricing__title`. The block is the nearest landmark (nav, header, footer, form, a section named after its heading),
+ * the element is what the tag is for, and buttons, links and headings carry their first words. Used by CssBook when
+ * it is asked for readable class names.
+ */
+export function nameHints(tree) {
+  const go = (n, block) => {
+    if (typeof n === 'string') return;
+    const tag = n.t, a = n.a || {}, own = (n.c || []).filter((c) => typeof c === 'string').join(' ').trim();
+    let hint;
+    if (LANDMARK.has(tag)) {
+      let name = tag === 'section' || tag === 'article' ? '' : tag;
+      if (!name) { let h = null; walk(n, (x) => { if (!h && /^h[1-4]$/.test(x.t)) h = x; }); name = (h && nameSlug(textOf(h))) || nameSlug(a['aria-label'] || a.id || '') || tag; }
+      hint = /^\d/.test(name) ? 's-' + name : name; block = hint;
+    } else {
+      const button = tag === 'button' || a.role === 'button' || (tag === 'a' && a.type === 'button') || (tag === 'input' && /^(submit|button|reset)$/.test(a.type || ''));
+      let word = button ? 'button' : WORD[tag] || (tag === 'div' ? (own ? 'text' : 'box') : tag.replace(/[^a-z0-9]/g, '') || 'el');
+      if (button || tag === 'a' || /^h[1-6]$/.test(tag)) { const s = nameSlug(textOf(n) || a['aria-label'] || a.alt || a.title || ''); if (s && s !== block) word += '-' + s; }
+      else if (tag === 'img' && a.alt) { const s = nameSlug(a.alt, 2, 20); if (s) word += '-' + s; }
+      else if (word === 'field' && (a.name || a.type)) word += '-' + nameSlug(a.name || a.type, 2, 20);
+      hint = block ? `${block}__${word}` : word;
+      const plain = word.split('-')[0];
+      n._hintBase = block ? `${block}__${plain}` : plain; n._hintWord = plain;
+    }
+    n._hint = hint;
+    for (const c of n.c || []) go(c, block);
+  };
+  go(tree, '');
+  return tree;
+}
+
+const COLOR_PROP = /(^|-)color$|^fill$|^stroke$/;
+const COLOR_VAL = /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color)\([^()]*(\([^()]*\)[^()]*)*\))$/i;
 export class CssBook {
-  constructor(prefix = 'c') { this.prefix = prefix; this.rules = new Map(); }
+  /**
+   * readable: class names say what the element is (see nameHints) and repeated colours become variables in :root.
+   * Names can only be chosen once every element has been seen (one rule is often shared by many elements), so
+   * classFor hands out the short hashed name first; text() and rename() put the readable ones in afterwards.
+   */
+  constructor(prefix = 'c', { readable = false } = {}) { this.prefix = prefix; this.readable = readable; this.rules = new Map(); this.hints = new Map(); this._names = null; }
   /** A class name for this exact set of declarations (same set, same class). */
   classFor(node) {
     const d = node.d || {}, keys = Object.keys(d);
     if (!keys.length) return [node.g, node.peer].filter(Boolean).join(' ');
     const id = this.prefix + sha(JSON.stringify(d), 7);
     if (!this.rules.has(id)) this.rules.set(id, d);
+    if (this.readable && node._hint) { let h = this.hints.get(id); if (!h) this.hints.set(id, (h = [])); if (h.length < 400) h.push([node._hint, node._hintBase || node._hint, node._hintWord || node._hint]); this._names = null; }
     return [id, node.g, node.peer].filter(Boolean).join(' ');
+  }
+  /**
+   * hashed name → readable name. A rule used by one kind of element takes that element's full name
+   * (`nav__button-sign-in`); one shared by elements that differ only in their text drops the text (`nav__link`); one
+   * shared across blocks keeps only what the elements are (`button`). Equal names are numbered in order of appearance.
+   */
+  names() {
+    if (this._names) return this._names;
+    const out = new Map(), taken = new Set();
+    if (this.readable) for (const id of this.rules.keys()) {
+      const h = this.hints.get(id) || [];
+      let name = 'el';
+      for (const col of [0, 1, 2]) { const set = new Set(h.map((x) => x[col])); if (set.size === 1) { name = [...set][0]; break; } if (col === 2 && set.size) { const n = new Map(); for (const x of h) n.set(x[2], (n.get(x[2]) || 0) + 1); name = [...n.entries()].sort((a, b) => b[1] - a[1])[0][0]; } }
+      let final = name; for (let n = 2; taken.has(final); n++) final = `${name}-${n}`;
+      taken.add(final); out.set(id, final);
+    }
+    return (this._names = out);
+  }
+  /** The class attributes of generated HTML, with the readable names put in. */
+  rename(html) {
+    const names = this.names();
+    if (!names.size) return html;
+    return html.replace(/\bclass="([^"]*)"/g, (m, list) => 'class="' + list.split(/\s+/).map((c) => names.get(c) || c).join(' ') + '"');
+  }
+  /** Colours used by two or more rules, most used first: value → variable name. */
+  colorVars() {
+    const n = new Map();
+    for (const d of this.rules.values()) { const seen = new Set(); for (const decls of Object.values(d)) for (const [k, v] of Object.entries(decls)) if (COLOR_PROP.test(k) && COLOR_VAL.test(String(v).trim())) seen.add(String(v).trim()); for (const v of seen) n.set(v, (n.get(v) || 0) + 1); }
+    const out = new Map();
+    [...n.entries()].filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).forEach(([v], i) => out.set(v, `--color-${i + 1}`));
+    return out;
   }
   text() {
     const base = [], media = new Map(), state = [];
-    const body = (decls) => Object.entries(decls).map(([k, v]) => `${k}:${v}`).join(';');
+    const vars = this.readable ? this.colorVars() : new Map(), names = this.names();
+    const val = (k, v) => (vars.size && COLOR_PROP.test(k) && vars.has(String(v).trim()) ? `var(${vars.get(String(v).trim())})` : v);
+    const body = (decls) => Object.entries(decls).map(([k, v]) => `${k}:${val(k, v)}`).join(';');
     for (const [id, d] of this.rules) {
       for (const [variant, decls] of Object.entries(d)) {
         const toks = variant ? variant.split(':') : [];
-        let sel = '.' + id, min = 0, dyn = false;
+        let sel = '.' + (names.get(id) || id), min = 0, dyn = false;
         for (const t of toks) {
           let m;
           if ((m = /^min-(\d+)$/.exec(t))) min = +m[1];
@@ -207,7 +284,8 @@ export class CssBook {
         else (dyn ? state : base).push(rule);
       }
     }
-    return base.join('\n') + '\n' + [...media.entries()].sort((a, b) => a[0] - b[0]).map(([w, r]) => `@media (min-width:${w}px){\n${r.join('\n')}\n}`).join('\n') + '\n' + state.join('\n') + '\n';
+    const root = vars.size ? `:root{${[...vars.entries()].map(([v, name]) => `${name}:${v}`).join(';')}}\n` : '';
+    return root + base.join('\n') + '\n' + [...media.entries()].sort((a, b) => a[0] - b[0]).map(([w, r]) => `@media (min-width:${w}px){\n${r.join('\n')}\n}`).join('\n') + '\n' + state.join('\n') + '\n';
   }
 }
 

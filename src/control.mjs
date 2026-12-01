@@ -230,11 +230,14 @@ export async function actionPoint(s, target, hint, ms = 5000, { force = false } 
 }
 const alsoNote = (p, target) => (p.also ? `\nwarning: ${p.also.n} elements match ${target}; this acted on the first. Others: ${p.also.others.join(' · ')}. Choose with a ref, or "${target} >> nth=1".` : '');
 const waitMs = (ctx) => (ctx.flags.timeout && ctx.flags.timeout !== true ? Number(ctx.flags.timeout) : 5000);
-/** What an action changed on screen, in a line or two. Skipped while `pilot sim` keeps its own before/after. */
-const effectBegin = (s) => (s.state.sim ? null : s.call('diffBegin').catch(() => null));
+/**
+ * What an action changed on screen, in a line or two. Under `pilot sim` too: the simulation's own "before" (what
+ * `pilot sim state` compares with) is put back afterwards, so reporting an action does not move it.
+ */
+const effectBegin = (s) => s.call('diffBegin').catch(() => null);
 async function effectEnd(s, began) {
   if (!began) return '';
-  const ch = await s.call('diffEnd', !s.stateMark && !s.state.flow).catch(() => null);
+  const ch = await s.call('diffEnd', !s.stateMark && !s.state.flow && !s.state.sim).catch(() => null);
   if (!ch || ch.navigated) return '';
   const mv = (ch.moved || []).map((m) => `moved: ${m.tag}${m.kids > 1 ? ` (${m.kids} items)` : ''} by ${m.dx},${m.dy}`);
   if (!ch.count && !ch.added.length && !ch.removed.length) return mv.length ? '\n' + mv.join('\n') : '\nnothing visible changed';
@@ -536,6 +539,13 @@ export const commands = {
       await simMark(s); await noteAct(s, text ? 'type' : 'focus', t, text ? { text: text.slice(0, 60) } : {});
       await showPointer(ctx, s, p.x, p.y, 'click');
       const eff = ctx.flags.enter ? null : await effectBegin(s);
+      // A date, time, colour or slider is not typed into (and a click on a slider moves it): its value is set directly.
+      const direct = await s.call('setDirect', t, hintFor(s, t), text);
+      if (direct) {
+        remember(ctx, before, 'type', p);
+        if (ctx.flags.enter) await pressKey(s, 'Enter');
+        return `set ${direct.desc} = "${direct.value}"` + alsoNote(p, t) + (ctx.flags.enter ? await afterAction(s, before) : (await (async () => { await sleep(250); await settle(s, { quiet: 300, max: 2500, dom: true }); const e = await effectEnd(s, eff); return /nothing visible changed/.test(e) ? '' : e; })()));
+      }
       await clickAt(s, p.x, p.y);
       remember(ctx, before, 'type', p);
       const f = await s.call('focus', t, hintFor(s, t), !!ctx.flags.clear);

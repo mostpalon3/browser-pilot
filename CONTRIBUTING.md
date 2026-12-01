@@ -62,9 +62,11 @@ Each script starts its own daemon, fixture server and throwaway browser profile,
 | `test/sim.sh` | Brave or `BROWSER_BIN` | 17587 | 8947 |
 | `test/tabs.sh` | Brave or `BROWSER_BIN`, `python3` | 17589 | 8949 |
 | `test/context.sh` | Brave or `BROWSER_BIN`, `python3` | 17593 | 8953 |
+| `test/forms.sh` | Brave or `BROWSER_BIN` | 17597 | 8967 |
+| `test/verify.sh` | Brave or `BROWSER_BIN`, `python3` | 17599 | 8969 |
 
 ```bash
-test/smoke.sh && test/scaffold.sh && test/sim.sh && test/tabs.sh && test/context.sh
+test/smoke.sh && test/scaffold.sh && test/sim.sh && test/tabs.sh && test/context.sh && test/forms.sh && test/verify.sh
 BROWSER_BIN=/path/to/chromium test/smoke.sh
 ```
 
@@ -89,6 +91,16 @@ resolution in `src/daemon.mjs`, or the tab handling in `extension/background.js`
 query string, then reads the store file and asserts neither is in it; it also asserts that `--delete` leaves a
 capture alone. A change to `src/context.mjs`, or to what `click` and `type` pass to it, is not done until it
 passes, and a new kind of saved data needs a check there that says what must not be in it.
+
+`test/forms.sh` is the test of driving a long form. Its fixture server (`test/forms-server.mjs`) records the body
+of the final request, and the script compares it, value for value, with what it typed: a field that silently took
+another value fails the run. A change to how `click`, `type`, `fill`, `select`, `check` or `upload` find or act on
+a control (`src/page/lib.js`, the drive commands in `src/control.mjs`) is not done until it passes, and a new kind
+of control needs a step in the wizard and a value in the expected body.
+
+`test/verify.sh` is the test of what `pilot verify` says about a rebuild that is not a copy of the original's
+markup: a partial page, and fewer wrapper elements. It also covers `pilot query`. A change to `src/verify.mjs`,
+`bp.layout` in `src/page/analyze.js` or `src/query.mjs` is not done until it passes.
 
 There are no unit tests in the repository. `src/simlib.mjs` and `src/emit.mjs` are pure and are the natural place
 to start if you add some.
