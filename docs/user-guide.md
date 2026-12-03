@@ -122,6 +122,51 @@ are drawn.
 For plain HTML and CSS, `pilot scaffold KIT --static` writes a page meant to be edited by hand, with class names
 such as `nav__link` and repeated colours as variables.
 
+## Workflow A2: a form or a multi-step flow, part by part
+
+A kit records what a page looks like. What a form *does* (which fields appear when, what it refuses and in which
+words, what it finally sends) is recorded separately, as a flow spec, and one step at a time.
+
+```bash
+pilot sim on                                    # the capture presses buttons, including the submit: hold the writes
+pilot flow start "Membership application"
+
+pilot flow part "Applicant" --next "Next"       # record the step that is showing
+#   part 1  Applicant  ·  6 fields, 1 button
+#     - Applicant
+#       - textbox "Full name" · required
+#       - Account type
+#         - radio "Personal" · chosen at first
+#         - radio "Business"
+#     when "Business" → chosen: shows "Company name", "Tax ID"
+#     "Next" with nothing filled in: stays, 4 messages · "Enter your full name", …
+pilot flow try "label=Tax ID" "12345"           # a rule only the page knows: → "Tax ID looks like AA-0000000"
+pilot fill "label=Full name" "Mira Example"     # fill the step in as usual; this is recorded as its way through
+pilot click 'role=button[name="Next"]'
+
+pilot flow part "Household" --next "Next"       # … the same for every step
+pilot flow end --submit "Submit application"    # the request is recorded, not sent
+pilot sim off
+```
+
+The result is a folder with `FLOWSPEC.md` (the steps, the request and where each of its values came from) and one
+file per step under `parts/`. Each part file is complete on its own and ends with what is **not known**: rules
+nobody tried, and anything the server decides.
+
+Build one part, then check it before the next:
+
+```bash
+pilot flow check SPEC http://localhost:3000/apply --part 1
+pilot flow check SPEC http://localhost:3000/apply            # every part, and the request your form sends
+```
+
+The check opens your form in a tab of its own with the write guard on, so nothing it submits reaches your
+backend. It reports missing or extra fields, a different kind or nesting, a choice that reveals something else, a
+message that is worded differently or stands at another field, a step that cannot be got through with the
+original's values, and every value of the final request that differs.
+
+Capture with test values: what you type is written into the spec. A password is not.
+
 ## Workflow B: scaffold a whole site
 
 ```bash

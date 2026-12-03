@@ -64,9 +64,10 @@ Each script starts its own daemon, fixture server and throwaway browser profile,
 | `test/context.sh` | Brave or `BROWSER_BIN`, `python3` | 17593 | 8953 |
 | `test/forms.sh` | Brave or `BROWSER_BIN` | 17597 | 8967 |
 | `test/verify.sh` | Brave or `BROWSER_BIN`, `python3` | 17599 | 8969 |
+| `test/flow.sh` | Brave or `BROWSER_BIN` | 17603 | 8973 |
 
 ```bash
-test/smoke.sh && test/scaffold.sh && test/sim.sh && test/tabs.sh && test/context.sh && test/forms.sh && test/verify.sh
+test/smoke.sh && test/scaffold.sh && test/sim.sh && test/tabs.sh && test/context.sh && test/forms.sh && test/verify.sh && test/flow.sh
 BROWSER_BIN=/path/to/chromium test/smoke.sh
 ```
 
@@ -101,6 +102,12 @@ of control needs a step in the wizard and a value in the expected body.
 `test/verify.sh` is the test of what `pilot verify` says about a rebuild that is not a copy of the original's
 markup: a partial page, and fewer wrapper elements. It also covers `pilot query`. A change to `src/verify.mjs`,
 `bp.layout` in `src/page/analyze.js` or `src/query.mjs` is not done until it passes.
+
+`test/flow.sh` is the test of `pilot flow`. It captures the wizard as a flow spec and checks it against the same
+wizard built wrong in six ways (`/rebuild/NAME` in `test/forms-server.mjs`): each wrong build must fail at the
+right part with the right sentence, the unchanged one must pass, and the server must have received nothing. A
+change to `src/flowspec.mjs`, to `bp.formPart`, `bp.formNew` or `bp.formFind` in `src/page/flow.js`, or to what
+`flowAct` records is not done until it passes; a new thing the capture observes needs a variant that gets it wrong.
 
 There are no unit tests in the repository. `src/simlib.mjs` and `src/emit.mjs` are pure and are the natural place
 to start if you add some.

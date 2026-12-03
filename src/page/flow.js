@@ -319,6 +319,114 @@
     }
     return { fields: out, forms };
   };
+  // ---- one part of a form flow (see src/flowspec.mjs) ------------------------------------------------------------
+  // What a person sees of a form right now: every field with the groups it is nested in (fieldset legends, a dialog,
+  // a frame), its kind, choices, rules and value, and the buttons. Fields inside same-origin frames and shadow roots
+  // are part of it. A field is known by what it is and what it is called ("textbox|full name"), which is also how
+  // it is found again on a rebuild that shares nothing with this page but its labels.
+  const FIELD_SEL = 'input,select,textarea,[contenteditable=""],[contenteditable=true],[role=textbox],[role=combobox],[role=checkbox],[role=radio],[role=switch],[role=slider]';
+  const keyOf = (role, name) => role + '|' + norm(name).toLowerCase();
+  const groupsOf = (el) => {
+    const out = [];
+    for (let e = el, i = 0; e && i < 80; i++) {
+      let p = e.parentElement;
+      if (!p) { const root = e.getRootNode && e.getRootNode(); if (root && root.host) p = root.host; else { const f = bp.frameOf(e); if (f) { out.unshift('frame: ' + norm(f.getAttribute('title') || f.getAttribute('aria-label') || f.getAttribute('name') || 'untitled')); p = f; } } }
+      if (!p) break;
+      e = p;
+      const role = e.getAttribute('role');
+      if (e.localName === 'fieldset') { const l = [...e.children].find((c) => c.localName === 'legend'); if (l && norm(l.textContent)) out.unshift(norm(l.textContent)); }
+      else if (e.localName === 'dialog' || role === 'dialog' || role === 'alertdialog') { const h = e.querySelector('h1,h2,h3,h4,[role=heading]'); out.unshift('dialog: ' + norm(e.getAttribute('aria-label') || (h && h.textContent) || 'untitled')); }
+      else if ((role === 'group' || role === 'radiogroup') && norm(e.getAttribute('aria-label'))) out.unshift(norm(e.getAttribute('aria-label')));
+    }
+    return out;
+  };
+  const fieldEls = () => {
+    const out = [];
+    for (const el of bp.everything()) {
+      if (!el.matches || !el.matches(FIELD_SEL) || el.hasAttribute('data-bp-overlay')) continue;
+      const type = el.localName === 'input' ? (el.getAttribute('type') || 'text').toLowerCase() : el.localName === 'select' ? 'select' : el.localName === 'textarea' ? 'textarea' : (el.getAttribute('role') || 'text');
+      if (/^(hidden|submit|button|reset|image)$/.test(type)) continue;
+      if (el.isContentEditable && el.parentElement && el.parentElement.isContentEditable) continue;
+      const r = bp.topRect(el), tick = /^(checkbox|radio|file)$/.test(type);
+      const vis = shown(el) && r.width >= 4 && r.height >= 4;
+      if (!vis && !(tick && el.labels && [...el.labels].some((l) => shown(l)))) continue;   // a styled checkbox hides the input and shows its label
+      out.push({ el, type, r });
+    }
+    return out;
+  };
+  bp.formPart = () => {
+    const seen = new Map(), fields = [];
+    for (const { el, type, r } of fieldEls()) {
+      const role = roleOf(el) || 'textbox', name = nameOf(el, 80);
+      let key = keyOf(role, name); const n = (seen.get(key) || 0) + 1; seen.set(key, n); if (n > 1) key += '#' + n;
+      const g = (a) => (el.hasAttribute(a) ? el.getAttribute(a) : undefined);
+      const rules = { pattern: g('pattern'), min: g('min'), max: g('max'), step: g('step'), minlength: g('minlength'), maxlength: g('maxlength'), accept: g('accept') };
+      for (const k of Object.keys(rules)) if (rules[k] === undefined) delete rules[k];
+      const f = { key, ref: bp.ref(el), role, name, type, groups: groupsOf(el), required: !!(el.required || el.getAttribute('aria-required') === 'true') || undefined, rules: Object.keys(rules).length ? rules : undefined,
+        placeholder: g('placeholder'), disabled: el.disabled || el.getAttribute('aria-disabled') === 'true' || undefined, box: [Math.round(r.left + scrollX), Math.round(r.top + scrollY), Math.round(r.width), Math.round(r.height)] };
+      if (el.localName === 'select') { f.options = [...el.options].slice(0, 80).map((o) => norm(o.textContent)); f.value = norm((el.selectedOptions[0] || {}).textContent); }
+      else if (type === 'checkbox' || type === 'radio' || role === 'checkbox' || role === 'radio' || role === 'switch') f.checked = el.checked !== undefined ? !!el.checked : el.getAttribute('aria-checked') === 'true';
+      else if (type === 'file') f.files = el.files ? el.files.length : 0;
+      else if (type !== 'password') f.value = cut(String(el.value !== undefined ? el.value : norm(el.innerText || '')), 200);
+      fields.push(f);
+    }
+    const buttons = [];
+    for (const el of bp.everything()) {
+      if (!el.matches || !el.matches('button,input[type=submit],input[type=button],[role=button]') || !shown(el) || el.hasAttribute('data-bp-overlay')) continue;
+      const name = nameOf(el, 60); if (!name) continue;
+      buttons.push({ ref: bp.ref(el), name, disabled: el.disabled || el.getAttribute('aria-disabled') === 'true' || undefined, submit: (el.localName === 'button' && (el.getAttribute('type') || 'submit') === 'submit' && !!el.form) || el.type === 'submit' || undefined });
+    }
+    const h = [...doc.querySelectorAll('h1,h2,h3,legend,[aria-current=step]')].filter(shown).map((e) => norm(e.textContent)).filter(Boolean);
+    return { url: location.href, title: doc.title, headings: h.slice(0, 6), fields, buttons, lines: lines() };
+  };
+  /** The field or button a target is, the way a flow spec names it. */
+  bp.formKey = (target, hint) => {
+    let el = null; try { el = bp.resolve(target, hint); } catch (e) { return null; }
+    for (let e = el, i = 0; e && i < 4; e = e.parentElement, i++) {
+      if (e.matches && e.matches(FIELD_SEL)) { const role = roleOf(e) || 'textbox', name = nameOf(e, 80), part = bp.formPart().fields.find((f) => f.ref === bp.ref(e)); return { kind: 'field', role, name, type: part ? part.type : undefined, key: part ? part.key : keyOf(role, name) }; }
+      if (e.matches && e.matches('button,input[type=submit],input[type=button],[role=button],a[href],[role=option],[role=tab],[role=menuitem],summary')) return { kind: 'control', role: roleOf(e) || e.localName, name: nameOf(e, 60) };
+    }
+    return { kind: 'other', role: roleOf(el) || el.localName, name: nameOf(el, 60) };
+  };
+  /** Find a field by its key, or a control by role and name, on whatever page this is. Returns a ref, or null. */
+  bp.formFind = (q) => {
+    if (q.key) { const f = bp.formPart().fields.find((x) => x.key === q.key) || bp.formPart().fields.find((x) => x.key.replace(/#\d+$/, '') === q.key.replace(/#\d+$/, '')); return f ? { ref: f.ref, role: f.role, name: f.name, type: f.type } : null; }
+    const want = norm(q.name).toLowerCase();
+    const all = bp.everything().filter((el) => shown(el) && !el.hasAttribute('data-bp-overlay') && (roleOf(el) || el.localName) === q.role && norm(nameOf(el, 200)).toLowerCase() === want);
+    const el = all[0] || bp.everything().find((e) => shown(e) && bp.isActive(e) && norm(nameOf(e, 200)).toLowerCase() === want);
+    return el ? { ref: bp.ref(el), role: roleOf(el) || el.localName, name: nameOf(el, 60) } : null;
+  };
+  /** Text that is on the page now and was not before, each with the field it sits at (a validation message). */
+  bp.formNew = (before) => {
+    const had = new Set(before), fresh = [...new Set(lines().filter((l) => !had.has(l)))].slice(0, 40);
+    if (!fresh.length) return [];
+    const fields = fieldEls().map((x) => ({ ...x, role: roleOf(x.el) || 'textbox', name: nameOf(x.el, 80) }));
+    const part = bp.formPart().fields, keyFor = (el) => { const f = part.find((x) => x.ref === bp.ref(el)); return f ? f.key : null; };
+    const out = [];
+    for (const text of fresh) {
+      let host = null;
+      for (const D of bp.allDocs()) { const w = D.createTreeWalker(D.body || D.documentElement, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n && !host; n = w.nextNode()) { const p = n.parentElement; if (p && shown(p) && (norm(n.data) === text || norm(p.innerText || '') === text)) host = p; } if (host) break; }
+      let field = null;
+      if (host) {
+        const id = host.id || (host.parentElement && host.parentElement.id);
+        const linked = id ? fields.find((f) => ((f.el.getAttribute('aria-describedby') || '') + ' ' + (f.el.getAttribute('aria-errormessage') || '')).split(/\s+/).includes(id)) : null;
+        if (linked) field = linked;
+        else {
+          const m = bp.topRect(host); let best = Infinity;
+          for (const f of fields) {
+            if (f.el.ownerDocument !== host.ownerDocument || f.r.top > m.top + 6) continue;   // the field a message belongs to starts above it, in the same document
+            const gap = Math.max(0, m.top - f.r.bottom), side = m.right < f.r.left || m.left > f.r.right ? 200 : 0, d = gap + side;
+            if (d < best && d <= 90) { best = d; field = f; }
+          }
+          // a button between the field and the message means the message answers the button, not the field above it
+          if (field) { const fr = field.r; for (const b of host.ownerDocument.querySelectorAll('button,[role=button],input[type=submit],input[type=button],a[href]')) { if (!shown(b) || b.contains(host)) continue; const br = bp.topRect(b); if (br.height > 0 && br.top >= fr.bottom - 2 && br.bottom <= m.top + 2) { field = null; break; } } }
+        }
+      }
+      out.push({ text: cut(text, 200), field: field ? keyFor(field.el) : null, name: field ? field.name : null });
+    }
+    return out;
+  };
+
   /** Empty a field the way a person would be seen to (so the page's own listeners run), and leave it. */
   bp.clearField = (ref) => { const el = bp.resolve(ref); const d = Object.getOwnPropertyDescriptor(el.localName === 'textarea' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value'); if (d && d.set && el.value !== undefined) { d.set.call(el, ''); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); } if (doc.activeElement && doc.activeElement.blur) doc.activeElement.blur(); return true; };
   bp.blurNow = () => { if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.blur) doc.activeElement.blur(); return true; };

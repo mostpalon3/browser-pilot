@@ -207,6 +207,39 @@ captured with `--lite` or `--no-scaffold`: capture it again without.
 Files that already existed and were not written by an earlier scaffold are never overwritten. Use `--force` to
 replace a starter placeholder; merge by hand into anything real.
 
+## Form flows
+
+### `Capturing a flow presses its buttons with empty and wrong values, and ends with its submit`
+
+`pilot flow start` needs the tab's writes held. Run `pilot sim on` first (preferred: the page gets believable
+answers and can show its next screen) or `pilot guard on`. `--live` is for a form that is yours to submit for real.
+
+### `No field is visible on this page right now`
+
+`pilot flow part` records what is showing. Open the step first; `pilot snap` shows what is there. A step with
+buttons only is recorded with `--buttons-only`.
+
+### `… is not a field of this part`
+
+`pilot flow try` works on a field that is visible now. A field that appears after a choice needs that choice made
+first (`pilot check "label=Business"`, then try).
+
+### A part's summary says the button `moves on` with nothing filled in
+
+The original does not validate that step, or validates it on the server. The capture tried to go back with a
+"Back" button; if the note says it could not, go back yourself before filling the part in.
+
+### `pilot flow check` says a field is missing that is clearly there
+
+Fields are matched by role and accessible name. A rebuilt field with another label, or one whose `<label>` is not
+connected to its input (`for`/`id`, or wrapping), has another name. `pilot snap` on the rebuild shows the name it
+has.
+
+### `pilot flow check` stops with `Later parts cannot be reached until this one works`
+
+The values that got through the original do not get through the rebuild at that step. The line above it names the
+step of the way through that failed. Fix that part and run the check again.
+
 ## Simulation
 
 ### `pilot sim on` says it knows nothing about the API yet

@@ -257,6 +257,20 @@ async function noteAct(s, action, target, extra = {}) {
   if (s.stateMark) (s.actsSince = s.actsSince || []).push(act);
 }
 /**
+ * While a form flow is being captured (`pilot flow part`, src/flowspec.mjs), what the person driving does between two
+ * parts is that part's way through: which field got which value, which control was pressed. Kept by what the control
+ * is and is called, so it can be done again on a rebuild. Nothing is kept while the capture itself is probing.
+ */
+async function flowAct(s, action, target, extra = {}) {
+  const f = s.state.fspec;
+  if (!f || !f.open || f.busy) return;
+  const who = target ? await s.call('formKey', target, hintFor(s, target)).catch(() => null) : null;
+  if (target && !who) return;
+  // a password is never kept: the way through records that one was entered, not what it was
+  if (who && who.type === 'password' && 'value' in extra) extra = { ...extra, value: null, secret: true };
+  f.open.actions.push({ action, ...(who || {}), ...extra });
+}
+/**
  * Where on the page a target is (by default a plain lookup; click and type pass the waiting actionPoint). A locator
  * that was handed out from saved context and no longer matches is forgotten.
  */
@@ -446,6 +460,7 @@ export const commands = {
         await s.send('DOM.setFileInputFiles', { files, objectId: r.result.objectId });
       };
       if (found.found && files.length > 1 && !found.multiple) throw one(found.desc);
+      if (ref) await flowAct(s, 'upload', ref, { files });
       await simMark(s);
       const eff = await effectBegin(s);
       let into = found.desc, how = '';
@@ -510,6 +525,7 @@ export const commands = {
     return withSession(ctx, async (s) => {
       const before = await s.call('info'), p = await pointOf(ctx, s, before, t, () => actionPoint(s, t, hintFor(s, t), waitMs(ctx), { force: !!ctx.flags.force }));
       await simMark(s); await noteAct(s, /^(input|textarea)$/.test(p.tag) && !/^(checkbox|radio|button|submit|file)$/.test(p.type) ? 'focus' : 'click', t);
+      await flowAct(s, 'click', t);
       await showPointer(ctx, s, p.x, p.y, 'click');
       const eff = await effectBegin(s);
       await clickAt(s, p.x, p.y, { count: ctx.flags.double ? 2 : 1, button: ctx.flags.right ? 'right' : 'left' });
@@ -537,6 +553,7 @@ export const commands = {
     return withSession(ctx, async (s) => {
       const before = await s.call('info'), p = await pointOf(ctx, s, before, t, () => actionPoint(s, t, hintFor(s, t), waitMs(ctx), { force: !!ctx.flags.force }));
       await simMark(s); await noteAct(s, text ? 'type' : 'focus', t, text ? { text: text.slice(0, 60) } : {});
+      await flowAct(s, ctx.flags.clear ? 'fill' : 'type', t, { value: text, ...(ctx.flags.enter ? { enter: true } : {}) });
       await showPointer(ctx, s, p.x, p.y, 'click');
       const eff = ctx.flags.enter ? null : await effectBegin(s);
       // A date, time, colour or slider is not typed into (and a click on a slider moves it): its value is set directly.
@@ -559,11 +576,11 @@ export const commands = {
   },
   async press(ctx) {
     const k = need(ctx.args[0], 'press KEY   (Enter, Tab, Escape, ArrowDown, Meta+k …)');
-    return withSession(ctx, async (s) => { const before = await s.call('info'); await simMark(s); await pressKey(s, k); return 'pressed ' + k + (await afterAction(s, before)); }, ACT);
+    return withSession(ctx, async (s) => { const before = await s.call('info'); await simMark(s); await flowAct(s, 'press', null, { key: k }); await pressKey(s, k); return 'pressed ' + k + (await afterAction(s, before)); }, ACT);
   },
   async select(ctx) {
     const t = need(ctx.args[0], 'select REF VALUE'), v = String(need(ctx.args[1], 'select REF VALUE'));
-    return withSession(ctx, async (s) => { const before = await s.call('info'); await simMark(s); const eff = await effectBegin(s); const r = await s.call('selectOption', t, hintFor(s, t), v); return 'selected ' + r + (await afterAction(s, before)) + (await effectEnd(s, eff)); }, ACT);
+    return withSession(ctx, async (s) => { const before = await s.call('info'); await simMark(s); await flowAct(s, 'select', t, { value: v }); const eff = await effectBegin(s); const r = await s.call('selectOption', t, hintFor(s, t), v); return 'selected ' + r + (await afterAction(s, before)) + (await effectEnd(s, eff)); }, ACT);
   },
   /** type with --clear: replace what the field holds. */
   async fill(ctx) { ctx.flags.clear = true; return commands.type(ctx); },
@@ -773,6 +790,7 @@ async function setChecked(ctx, on) {
   return withSession(ctx, async (s) => {
     const before = await s.call('info'), p = await actionPoint(s, t, hintFor(s, t), waitMs(ctx), { force: !!ctx.flags.force });
     if (p.checked === null) throw new Error(`${p.desc} is not a checkbox, radio or switch. Use pilot click.`);
+    await flowAct(s, on ? 'check' : 'uncheck', t);
     if (p.checked === on) return `${p.desc} is already ${on ? 'checked' : 'unchecked'}`;
     if (!on && p.type === 'radio') throw new Error(`${p.desc} is a radio button: it is unchecked by choosing another one of its group.`);
     await simMark(s);

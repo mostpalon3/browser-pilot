@@ -36,6 +36,14 @@ CLONE
       --tree (with what is inside)  --max 8  --budget 6000  --json   ·   pilot query KIT --summary  the page in a screenful
   pilot contract KIT [BASE_URL]    replay every recorded GET against your backend and diff the JSON shapes
   pilot serve KIT [--replay]       run the kit: static mirror + recorded API, or the original app replayed offline
+  pilot flow start NAME            FORM FLOWS, PART BY PART (needs pilot sim on): capture what a multi-step form does
+  pilot flow part "NAME" --next BUTTON   record the step showing now: fields in their nested groups, what each choice
+                                   shows or changes, the messages for an empty and a wrong value. Then fill it in as
+                                   usual (recorded as its way through) and record the next part.
+  pilot flow try REF VALUE         what the page says about one wrong value (never guess a rule: try it)
+  pilot flow end --submit BUTTON   writes FLOWSPEC.md + parts/NN-name.md, with the request the submit made (held, not sent)
+  pilot flow check SPEC URL [--part N]   the same on a rebuild: where a part's fields, choices, messages, path or the
+                                   final request differ from the original
   pilot record start|stop          log a flow as it is clicked through: steps, screens, what appeared, API calls
   pilot explore [KIT]              discover behaviour behind a write guard and save it for the scaffold to replay:
                                    · hidden states: ARIA controls, plain elements that open a panel on click or hover,

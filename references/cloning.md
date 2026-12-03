@@ -32,6 +32,22 @@ browser session. Nothing is inferred by a model.
 | `scaffold/ir.json` | Read it through `pilot query KIT …`, not by opening it. Every element of the page (hidden ones too) with exactly the declarations that reproduce it on top of a plain reset: computed values with percentages, `auto`, `fr` and `calc()` kept, breakpoint variants, hover/focus rules, pseudo-elements, inline SVG. `preview/` is that data rendered as static HTML; `preview.png` / `preview-diff.png` compare it with the live page. | Input of `pilot scaffold`. The fidelity number is the ceiling for generated code. |
 | `serve.mjs` | `node serve.mjs` serves the mirror and answers recorded API paths; `--replay` replays the app. No dependencies. | Running the kit anywhere. |
 
+## Flow specs
+
+Written by `pilot flow` into `.pilot/flowspecs/HOST-NAME-STAMP/` (or `--out DIR`). A flow spec holds what a form
+does, observed on the original; a kit holds what a page looks like. They are separate folders.
+
+| Path | What it is | Use it for |
+|---|---|---|
+| `FLOWSPEC.md` | The parts in order, the request the flow ends with (method, path, each value of the body and the entry it came from, or "derived by the page"), and what the page shows afterwards. | Reading once before building; the backend contract. |
+| `parts/NN-name.md` | One part, complete on its own: fields in page order inside their nested groups, buttons, what each choice shows, hides, enables or fills, the messages for the empty part and for each wrong value tried, the way through with the values used, and what is not known. | Building that part and nothing else. |
+| `flowspec.json` | The same as data. | `pilot flow check`. |
+| `files/` | Files that were attached during the capture. | The check attaches the same ones. |
+
+A field is identified by its role and accessible name (`textbox|full name`), not by a selector, so a rebuild is
+matched by its labels. A part's `Not known` section lists what was not observed; it is never filled in by
+inference.
+
 ## Simulated captures
 
 A kit captured while `pilot sim` was answering requests has two more things:

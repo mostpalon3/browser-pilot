@@ -99,6 +99,46 @@ nothing that changes data is sent, tells you where each answer's shape came from
 and the screens it reaches are captured with the same `pilot clone` / `pilot site add --current`. Never guess such
 a screen from the code or from similar apps when it can be shown.
 
+### Forms and multi-step flows: one part at a time
+
+A form's behaviour is not in its picture, and it is where a rebuild gets invented: a rule that "must be" there,
+a field that "usually" follows, a message in your own words. **Do not write a form's logic from the kit's markup,
+from the site's scripts or from what such forms normally do. Take it from the original, part by part, and build
+it part by part.** A part is one step of a wizard, one dialog, one screen of a checkout.
+
+```bash
+pilot sim on                                   # nothing the capture presses reaches a server
+pilot flow start "Checkout"
+pilot flow part "Address" --next "Continue"    # fields in their nested groups, what each choice shows or changes,
+                                               # the messages for an empty and a wrong value. Read the output.
+pilot flow try "label=Postcode" "12"           # a rule only the page's script knows: try a wrong value, never guess
+pilot fill "label=Street" "…"  …               # fill the part in as usual: recorded as its way through
+pilot click 'role=button[name="Continue"]'
+pilot flow part "Payment" --next "Pay"         # … one `flow part` per step, the same way
+pilot flow end --submit "Pay"                  # the request is recorded, held by the simulation, not sent
+pilot sim off
+```
+
+Then build in the same order, and do not start a part before the one before it passes:
+
+1. Read `FLOWSPEC.md` once, then **only** `parts/01-….md`. Build exactly what it lists: those fields, in those
+   groups, those choices and what they reveal, those messages word for word at those fields.
+2. `pilot flow check SPEC http://localhost:3000/the/form --part 1`. Fix every line it prints. Only then open
+   `parts/02-….md`.
+3. After the last part, run the check without `--part`: it also compares the request your form sends with the
+   original's, value for value. Names, nesting and types of the body are the contract with the backend.
+
+Rules that keep the flow true:
+
+- A part file's "Not known" section is a list of things you must not fill in from imagination. To learn one, go
+  back to the original and `pilot flow try` it, or ask the user.
+- A message, a label or a choice is copied, never rephrased. The check compares text.
+- Use test values when capturing: what is typed is written into the spec (a password is not).
+- A field that appears only after a choice is listed under "What changes what". Capture its own rules by making
+  that choice first and then `pilot flow try` on it.
+- What the server decides (a taken username, stock, a price) is not on the page. The spec says which answer was
+  the simulation's; do not present it as the server's.
+
 ### 2. Read, in this order
 
 1. `PORT.md` when it exists (it maps the page onto the codebase: route file, shared components to reuse, theme

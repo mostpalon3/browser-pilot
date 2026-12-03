@@ -6,6 +6,8 @@
 //   /frame            the address form shown inside an iframe on step 3
 //   POST /api/apply   the final submit (JSON); recorded
 //   GET  /__received  everything POSTed so far, as JSON        POST /__reset  forget it
+//   /rebuild/NAME     the same wizard with one thing built wrong, for test/flow.sh (see VARIANTS): what a rebuild
+//                     that "looks right" typically gets wrong. /rebuild/good is the wizard unchanged.
 // Step 1  nested fieldsets, a radio that reveals a nested group, a select that fills another select, validation
 // Step 2  repeatable rows (add / remove), a custom listbox that is not a <select>, a date, checkboxes, a range
 // Step 3  a form inside an iframe, a field inside a shadow root, a dialog with its own form, a file, contenteditable
@@ -182,11 +184,25 @@ body{font:15px/1.4 system-ui,sans-serif;margin:10px}label{display:block;margin:6
 <script>document.getElementById('addr').addEventListener('submit', (e) => { e.preventDefault(); const v = (i) => document.getElementById(i).value.trim(); if (!v('street') || !v('postcode') || !v('city')) { document.getElementById('aerr').textContent = 'Fill in all three fields'; return; } document.getElementById('aerr').textContent = ''; document.getElementById('saved').textContent = 'Address saved'; parent.postMessage({ kind: 'address', address: { street: v('street'), postcode: v('postcode'), city: v('city') } }, '*'); });</script>
 </body></html>`;
 
+// One defect each: [what to find in the page, what a careless rebuild has instead]
+const VARIANTS = {
+  good: [],
+  message: [["'Enter a valid email address'", "'Invalid email'"]],
+  nesting: [['<fieldset id="business" hidden><legend>Business details</legend>', '<div id="business" hidden>'], ['<div class="err" data-for="taxId"></div>\n      </fieldset>', '<div class="err" data-for="taxId"></div>\n      </div>']],
+  choices: [["nl: ['Drenthe', 'Gelderland', 'Utrecht']", "nl: ['Drenthe', 'Utrecht']"]],
+  missing: [['      <label class="inline"><input type="checkbox" name="interest" value="gym"> Gym</label>\n', '']],
+  skips: [['if (s === 2) {', 'if (s === 22) {']],
+  payload: [["return { fullName: $('#fullName').value.trim(),", "return { name: $('#fullName').value.trim(),"], ["visits: Number($('#visits').value)", "visits: $('#visits').value"]],
+};
+const variant = (name) => { const v = VARIANTS[name]; if (!v) return null; let h = page; for (const [a, b] of v) { if (!h.includes(a)) throw new Error('variant ' + name + ': the page no longer contains ' + a); h = h.replace(a, b); } return h; };
+for (const k of Object.keys(VARIANTS)) variant(k);   // fail at start, not in the middle of a test, if the page drifted
+
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   const send = (code, type, body) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body); };
   if (req.method === 'GET' && u.pathname === '/') return send(200, 'text/html; charset=utf-8', page);
   if (req.method === 'GET' && u.pathname === '/frame') return send(200, 'text/html; charset=utf-8', frame);
+  if (req.method === 'GET' && u.pathname.startsWith('/rebuild/')) { const h = variant(u.pathname.slice(9)); return h ? send(200, 'text/html; charset=utf-8', h) : send(404, 'text/plain', 'no such variant'); }
   if (req.method === 'GET' && u.pathname === '/__received') return send(200, 'application/json', JSON.stringify(received));
   if (req.method === 'POST') {
     let body = '';

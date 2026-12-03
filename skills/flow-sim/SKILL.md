@@ -100,6 +100,16 @@ case, with the data shaped from evidence, never the real data. Say so when it ma
 `pilot sim rule 'POST /api/payments' --hold`, click, capture the "Paying…" screen, `pilot sim release`.
 `--delay MS` does the same on a timer.
 
+## A form that ends in a submit: capture it part by part
+
+When the blocked step is the end of a form (a checkout, an application, an onboarding wizard), the screen after
+it is only half of what a rebuild needs: the form's own behaviour is the other half. With the simulation on, record
+it one part at a time with `pilot flow start` / `pilot flow part "NAME" --next BUTTON` / `pilot flow end --submit
+BUTTON` (see the browser-pilot skill, "Forms and multi-step flows"). The capture presses each part's button with
+empty and wrong values and ends with the real submit button, all of it held here; the request that submit made is
+written into the spec with the entry each of its values came from. Give the submit a rule first when the page
+needs a particular answer to show its confirmation.
+
 ## Screens behind a plan, a role or a flag
 
 The client usually decides what to show from a field in an answer it already gets.

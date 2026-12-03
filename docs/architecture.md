@@ -235,6 +235,15 @@ not have to match the original's. `--clip` crops both sides to one band of the p
 declarations within a size budget. It exists so that a session reads a few hundred characters about the elements
 it is working on instead of the whole intermediate representation.
 
+**Form flows (`src/flowspec.mjs`, `bp.formPart` in `src/page/flow.js`).** A flow spec is built from looks at the
+page, not from its code. `formPart` lists the fields a person can see, each with the chain of groups around it,
+across same-origin frames and shadow roots, and keys each by role and accessible name. The daemon side changes
+one control at a time and compares two looks to learn what a choice does, presses the part's button and asks the
+page which text is new and which field it stands at, and keeps the drive commands issued between two parts as the
+way through (`flowAct` in `src/control.mjs`). The final request comes from the simulation's or the guard's log.
+`pilot flow check` runs the same procedure against a rebuild in a temporary tab under the write guard and compares
+the two sets of observations, so the comparison is between behaviours, not between implementations.
+
 **Driving inside frames (`src/page/lib.js`).** The in-page library reads the documents of same-origin iframes
 directly: the snapshot walks into them, the locators search them, and a target's point is translated into the top
 page's coordinates so that the mouse and keyboard input, which the browser delivers by position and focus, lands
@@ -302,6 +311,7 @@ browser too, and a minted value found in a request header is removed before a re
 | `src/target.mjs` | Profiling the target codebase; `PORT.md`; where captures are written; `contract`, `scrub` |
 | `src/verify.mjs` | Comparing a rebuild with a kit |
 | `src/query.mjs` | Answering questions about a kit's elements from disk (`pilot query`) |
+| `src/flowspec.mjs` | Capturing a form flow part by part and checking a rebuild against it (`pilot flow`) |
 | `src/flow.mjs` | Recording flows, exploring hidden states, crawling several pages |
 | `src/site.mjs` | Capturing every route of a site; `site verify` |
 | `src/scaffold.mjs`, `src/emit.mjs` | Generating code from the intermediate representation |

@@ -118,6 +118,22 @@ forgotten the first time it fails.
 | `pilot explore KIT --writes` | With `pilot sim on`: click every submit / save / pay / delete control, save what follows, start the page over each time. |
 | `pilot site add SITE --current [--as /route]` | Add the screen showing in the tab, as it stands, as a route of a site capture. |
 
+## Form flows, part by part
+
+A flow spec is what a multi-step form does, observed on the original: nothing in it is inferred. Capture needs
+`pilot sim on` (or `pilot guard on`) on the tab, because it presses buttons with empty and wrong values and ends
+with the submit.
+
+| Command | What it does |
+|---|---|
+| `pilot flow start NAME [--out DIR] [--live]` | Begin capturing on this tab. Default folder: `.pilot/flowspecs/HOST-NAME-STAMP/`. Refused while nothing holds the tab's writes, unless `--live`. |
+| `pilot flow part "NAME" [--next BUTTON] [--no-probe] [--buttons-only]` | Record the part showing now. Lists every field inside its groups (fieldset legends, `dialog: …`, `frame: …`), with kind, choices, required, rules and starting value. Then, unless `--no-probe`: changes each radio, checkbox and select of up to 12 choices once and puts it back, recording what that shows, hides, enables or fills; presses `BUTTON` with the part as it is and records each message with the field it stands at; enters a wrong value where a field's type or markup says what it wants (an e-mail field gets `abc`). Calling it again closes the part before. |
+| *(drive commands between two parts)* | `fill`, `type`, `select`, `check`, `uncheck`, `click`, `upload`, `press` are recorded as the open part's way through, by the role and name of the control. A password's value is not kept. |
+| `pilot flow try REF VALUE` | On the open part: enter VALUE, press the part's button, record what the page says at that field, empty the field. For rules that only the page's script knows (a tax number's format). If the page moves on, the value is recorded as accepted. |
+| `pilot flow end [--submit BUTTON]` | Close the capture. With `--submit`, press that button first. Records the last request the flow made that would change data (method, path, body, held by the simulation or the guard), traces each value of the body to the entry it came from, records what the page shows afterwards, and writes `FLOWSPEC.md`, `parts/NN-name.md`, `flowspec.json` and `files/` (what was attached). |
+| `pilot flow check SPEC URL [--part N]` | Open URL in a tab of its own with the write guard on and do, per part: compare fields (present, kind, required, choices, nesting), make each recorded choice and compare what it changes, press the button empty and compare messages and the field they stand at, enter each recorded wrong value, then walk the way through. After the last part, compare the request with the original's, value for value. `--part N` checks part N in full and only replays the parts before it. Stops at the first part that cannot be got through. |
+| `pilot flow status`, `pilot flow cancel` | What is being captured on this tab / drop it without writing. |
+
 ## Flows, states, sites
 
 | Command | Does |

@@ -183,11 +183,17 @@ when the loaded build is older; reload the extension once.
 | Pairing key | `~/.browser-pilot/config.json`, `extension/pilot.config.json` | Grants control of the paired browser profiles to a local process. Mode 600. |
 | Daemon log | `~/.browser-pilot/daemon.log` | Command names, errors and stack traces. Error text can include page addresses and titles. |
 | Clone kits and site captures | `<project>/.pilot/` | **Confidential.** Page text, screenshots, API response bodies, the site's scripts. |
+| Flow specs | `<project>/.pilot/flowspecs/` | **Confidential.** The labels and choices of a form, its validation messages, **the values that were entered while capturing it** (a password field's value is not kept), the body of the request its submit made, and copies of files that were attached (up to 2 MB each). Capture with test values. |
 | Simulation logs | `<project>/.pilot/sim/`, a kit's `sim/` | Request and answer bodies. Card numbers, security codes and password fields are kept out. |
 | Pilot's own tabs | The extension's session storage, in the browser profile | Tab ids, handle numbers and the names given with `--name`. No addresses or page content. Cleared when the browser quits. |
 | Saved context | `<project>/.pilot/context/context.json`; outside a project `~/.browser-pilot/context/` | **Private.** Notes; for pages pilot acted on, the address without its query string and the label and locator of each control; the last 60 capture and check commands with their one-line outcome. Mode 600. |
 | List of projects with saved context | `~/.browser-pilot/contexts.json` | Folder paths on this machine. |
 | Session storage and cookies | A kit's `replay/storage.json`, only with `pilot clone --with-storage` | **As sensitive as a login.** |
+
+`pilot flow` presses a form's buttons with empty and wrong values and then its submit. It refuses to start unless
+the simulation or the write guard holds the tab's writes (`--live` overrides this, for a form that is yours to
+submit), and `pilot flow check` always runs the rebuild under the write guard. `test/flow.sh` asserts that the
+fixture's server received nothing during a capture and seven checks.
 
 What saved context never contains: text typed into a page (passwords included), the query string of an address,
 response bodies, cookies or tokens. What it can contain: the labels of controls and the wording of notes, which can

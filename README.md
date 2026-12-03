@@ -32,7 +32,37 @@ into code with measured, checkable fidelity. It consists of three Claude Code sk
 | **Clone a page or a component** | `browser-pilot` | `pilot clone`, `pilot query`, `pilot verify`, `pilot contract` | A *clone kit*: an exact static copy, sections with measured styles, design tokens, the accessibility tree, recorded API calls, and a plan for building the page in your codebase's own stack. `pilot query` returns the exact styles of just the elements asked for, so the kit does not have to be read through. A rebuild, or one band of it, is then checked against the kit in numbers. |
 | **Scaffold a whole site** | `site-scaffold` | `pilot site`, `pilot scaffold`, `pilot site verify` | Every route captured, then generated as route files and components from the styles the browser computed, with a coverage report per route. |
 | **See screens that cannot be reached for real** | `flow-sim` | `pilot sim on`, `pilot sim rule`, `pilot sim off` | What comes after a payment or a submit, UI behind a plan or role, loading, empty and error states, with nothing that changes data leaving the tab. |
+| **Capture a form's behaviour and hold a rebuild to it** | `browser-pilot` | `pilot flow part`, `pilot flow try`, `pilot flow check` | A *flow spec*, taken from the live form one step at a time without submitting anything: fields and how they nest, what each choice reveals, the exact validation messages, the way through, and the request the submit makes. A rebuild is then checked step by step against it. |
 | **Drive the browser by itself** | `browser-pilot` | `pilot open`, `pilot click`, `pilot close --all` | Tabs of its own in your signed-in browser, as many as the work needs: opened in the background, driven, and closed again. Tabs that a click opens are followed, JavaScript dialogs are answered, files are uploaded, and long forms are filled in, including fields inside a same-origin iframe or a shadow root, date and slider fields, and custom dropdowns. Your own tabs are never closed unless you say so. |
+
+### The clone is held to the original's behaviour, not only its looks
+
+A page can match its original pixel for pixel and still be the wrong form: a rule that was never there, a
+message in other words, a field sent to the backend under another name. Looking at a page, or reading its
+markup, cannot settle those, so a model fills them in. Browser Pilot does not ask the model to.
+
+`pilot flow` takes a form from the real, signed-in application **one part at a time**. For each step it records
+the fields inside their nested groups, changes every choice once to see what it reveals, presses the step's
+button with nothing and with wrong values to collect the messages the application really shows, and keeps the
+values that got through. The final submit is pressed too, under the simulation: the request is recorded with the
+entry each of its values came from, and is never sent. What was not observed is written down as "not known".
+
+The rebuild is then built one part at a time, and `pilot flow check SPEC URL --part N` does the same things to it
+and says where it differs:
+
+```
+FAIL  part 1  Applicant  ·  fields 6/6 · choices 3/3 · messages 4/6 · way through 8/8
+        validation: left empty, "Email": the original says "Enter a valid email address", the rebuild says "Invalid email"
+ok    part 2  Household  ·  fields 8/8 · messages 3/3 · way through 12/12
+FAIL  request  POST /api/apply
+        request: `visits` is "5", the original sends 5
+```
+
+Neither a browser-driving assistant nor a test runner gives this. Claude in Chrome can operate the form but keeps
+no record to check a rebuild against, and cannot stop the submit at the network. Playwright can stop it and can
+replay a script, but in a browser of its own that is not signed in, and the script has to be written by someone
+who already knows what the form does. Here the specification comes from the original, and the same procedure
+that produced it judges the rebuild.
 
 ### Measured against Claude in Chrome
 

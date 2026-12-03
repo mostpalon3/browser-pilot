@@ -28,6 +28,7 @@ Check counts are the numbers of `ok` lines a passing run prints.
 | `test/sim.sh` | 50 | Under simulation no write reaches a server that records everything it receives, including from a cross-site frame, over a WebSocket and after the daemon is killed; answers carry their source; gated UI, held states, variants and storage restore work. A rule's answer reaches a cross-origin request with its CORS preflight left alone; commands stay on the simulated tab while another tab is in front; storage after `--send-to-server` is kept, or restored with `--restore`; values in a constant list are found; long addresses keep their end; content-blocker refusals are not reported as page errors. |
 | `test/forms.sh` | 45 | A four-step form is driven to its confirmation and the server received exactly the typed values: nested fieldsets, a group a radio reveals, a select that fills another, validation messages, added and removed rows, a listbox that is not a `<select>` by mouse and by keyboard, a date and a slider (and the refusal of a value they do not take), a form inside a same-origin iframe, a field in a shadow root, a dialog with its own form, a file, a contenteditable, going back and forward. Under `pilot sim on` the same submit shows the confirmation and the server receives nothing. |
 | `test/verify.sh` | 21 | `verify` calls a much shorter rebuild partial and gives the `--clip` to use; the clipped band passes; a button without the original's inner span is not a difference and a wrong colour on it still is. `query` finds elements by text, tag and attribute, with inherited text style, the parent's box and position, in under 1.5 KB for one element. |
+| `test/flow.sh` | 47 | A four-part form is captured as a flow spec under a simulation: fields inside nested groups, a frame and a shadow root; a radio that reveals a group and a select that fills another; the messages for an empty part and for wrong values, each at its own field; the way through; the held request with 23 of 25 values traced to an entry. The check passes the unchanged form and fails six wrong builds at the right part: a reworded message, a lost fieldset, other choices in a dependent list, a missing field, a part that lets an empty form through, and a request with a renamed field and a wrong type. The server receives nothing. |
 | `test/hidden.sh` | 9 | Capturing and driving a background tab and a minimised window. Opens a visible browser window. |
 | `test/context.sh` | 42 | A control pilot acted on is remembered by a steady locator and one that nothing tells apart is not; typed text, a password and a query string are not in the store; notes; `snap --diff` is shorter than the snapshot; `clone --reuse` does not capture again; a check result and the last commands show in the briefing; a new daemon acts on a remembered control without a snapshot; a locator that stops matching is forgotten; `off` stops saving; `--delete` removes the store and leaves the capture. |
 | `test/tabs.sh` | 49 | Pilot opens tabs of its own (one, several, named, in a new window), drives four at once, picks up tabs opened by a link and by `window.open` from a background tab, does not take over a tab it did not cause, answers alert, confirm and prompt, fills file inputs, refuses to close a tab it did not open, still knows its tabs and its target after the daemon restarts, and captures a page that raises dialogs while loading. |
@@ -40,6 +41,9 @@ real application.
 These paths exist in the code and have not been run against the situation they are for:
 
 - a real payment provider's embedded frame (the test uses a fixture frame on another origin);
+- `pilot flow` on a real application (the test and the trial used the fixture wizard), on a flow that changes
+  address between parts, on a form posted natively instead of with `fetch`, with `pilot guard on` instead of the
+  simulation, with `--live`, and with a password field (the value is dropped; the check enters a stand-in);
 - frames nested inside frames, and a frame that navigates while it is being driven (the test drives one frame, one
   level deep);
 - `pilot fill` on time, month, week and colour fields (the test sets a date and a slider);
@@ -117,6 +121,15 @@ These paths exist in the code and have not been run against the situation they a
 - **Inside a same-origin frame, less is reported.** What an action made appear there is reported as new text, not
   as an element with its box; `pilot text`, `pilot html`, `pilot clone` and `pilot explore` do not read into
   frames; a ref of a control in a frame is not carried over a page change (take a snapshot again).
+- **A flow spec holds what was observed, and only that.** A rule nobody tried is not in it (the part file lists
+  such fields under "Not known"). What the server decides is not on the page. Choices are probed on radios,
+  checkboxes and selects of up to 12 options, three options per select; consent-like checkboxes and buttons such
+  as "Add another" are not pressed by the capture (press them yourself: it is recorded as the way through). A
+  message is tied to a field by an `aria-describedby` link or by sitting just below it, which can be wrong on an
+  unusual layout. Fields with the same role and name are told apart by their order.
+- **`pilot flow check` compares behaviour, not looks**, and matches fields by role and accessible name: a rebuild
+  whose labels differ from the original's is reported as missing those fields. The rebuild's confirmation screen
+  is not compared, because its submit is answered by the write guard with an empty object.
 - **Date, time, colour and slider fields are set, not operated.** `pilot fill` writes the value and fires `input`
   and `change`. A page that listens for key presses or pointer moves on such a field does not hear them.
 

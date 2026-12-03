@@ -32,7 +32,7 @@
     for (let f = frameOf(el); f; f = frameOf(f)) { const fr = f.getBoundingClientRect(); x += fr.left + f.clientLeft; y += fr.top + f.clientTop; }
     return { left: x, top: y, width: r.width, height: r.height, right: x + r.width, bottom: y + r.height };
   };
-  bp.frameDoc = frameDoc; bp.allDocs = allDocs; bp.topRect = topRect;
+  bp.frameDoc = frameDoc; bp.allDocs = allDocs; bp.topRect = topRect; bp.frameOf = frameOf;
   const kids = (el) => (el.shadowRoot ? [...el.shadowRoot.children, ...el.children] : el.children);
   bp.shown = shown; bp.kids = kids;
   const pageRect = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left + scrollX), Math.round(r.top + scrollY), Math.round(r.width), Math.round(r.height)]; };
@@ -147,6 +147,7 @@
     return exact.length ? rank(exact) : rank(partial);
   }
   const everything = (root = doc, out = []) => { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) everything(el.shadowRoot, out); else if (el.localName === 'iframe' || el.localName === 'frame') { const fd = frameDoc(el); if (fd && shownIn(el)) everything(fd, out); } } return out; };
+  bp.everything = () => everything();
   /** role=button[name="Save"] · role=tab[name=/over/i] · role=checkbox (name is the accessible name; exact unless a regex) */
   function allByRole(q0) {
     const m = /^([\w-]+)\s*(?:\[\s*name\s*=\s*(?:"([^"]*)"|'([^']*)'|\/(.+)\/(i?)|([^\]]*))\s*\])?$/.exec(q0.trim());

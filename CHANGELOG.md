@@ -11,6 +11,22 @@ the browser's extensions page in every profile.
 
 ### Added
 
+- **Form flows, part by part: `pilot flow`.** A multi-step form is taken from the original one part at a time and a
+  rebuild is checked one part at a time, so that nothing about the flow has to be guessed.
+  - `pilot flow start NAME`, then for each step `pilot flow part "NAME" --next BUTTON`: records the fields with the
+    groups they are nested in (fieldset legends, a dialog, a same-origin frame, a shadow root), changes every
+    radio, checkbox and short select once and puts it back to see what it shows, hides, enables or fills, presses
+    the part's button with nothing filled in and records each message with the field it stands at, and enters a
+    value of the wrong kind where the field's type or markup says what kind it wants.
+  - What is done between two parts (`fill`, `select`, `check`, `click`, `upload`, `press`) is recorded as that
+    part's way through, by what each control is and is called. `pilot flow try REF VALUE` records what the page
+    says about one more wrong value. A password is never kept.
+  - `pilot flow end --submit BUTTON` presses the submit, records the request it made and which entry each value of
+    it came from, and writes `FLOWSPEC.md`, one `parts/NN-name.md` per part and `flowspec.json`. Capturing is
+    refused unless `pilot sim on` or `pilot guard on` holds the tab's writes (`--live` overrides).
+  - `pilot flow check SPEC URL [--part N]` does the same things to a rebuild, with its writes held, and reports per
+    part: fields, kinds, nesting, choices, messages, the way through, and at the end the request, value for value.
+  - New module `src/flowspec.mjs`; `test/flow.sh`; `/rebuild/NAME` variants in `test/forms-server.mjs`.
 - `pilot query KIT QUERY...` answers from a kit instead of having its files read: the exact declarations of the
   elements that match a text, a tag, `tag:text` or an attribute selector, the text style they inherit, where they
   sit, the parent that draws their box, and their hover and breakpoint variants. Elements with identical styles are
