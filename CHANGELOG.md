@@ -9,6 +9,14 @@ the browser's extensions page in every profile.
 
 ## [Unreleased]
 
+### Added
+
+- **Licence: MIT** (`LICENSE`, and `license` in `.claude-plugin/plugin.json`). Until now all rights were reserved.
+- The plugin manifest names its author, display name (`Browser Pilot`), home page, repository and keywords, and
+  carries an icon (`.claude-plugin/icon.png`, the extension's own, at 1024 px): what Anthropic's plugin directory asks
+  of a submission. Its description now lists the `QA` skill too. `claude plugin validate . --profile directory`
+  reports nothing that blocks a submission.
+
 ## [0.4.1] - 2026-12-03
 
 Found while watching the first real run of the `QA` skill. No change to the extension's code; reloading it is not

@@ -267,5 +267,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Two rules matter most: never develop aga
 
 ## Licence
 
-No licence has been published for this repository. Until one is added, all rights are reserved by the owner, and
-access to the repository does not by itself grant permission to copy, modify or redistribute it.
+MIT: see [LICENSE](LICENSE). The licence covers the code and documentation in this repository, not the pages, data
+or captures you make with it; what you may do with those depends on the sites they come from.
