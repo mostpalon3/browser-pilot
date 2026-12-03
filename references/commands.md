@@ -13,6 +13,7 @@ agents can each work in a tab of their own without sharing one pinned target.
 
 | Command | Does |
 |---|---|
+| `pilot help COMMAND` / `pilot COMMAND --help` | What one command does, without running it. For a name that is not a command, says so and names the closest ones (`pilot help go` → `Did you mean: pilot goto?`); a command run under a wrong name answers the same way. |
 | `pilot setup` | Creates the pairing key, links the four skills and the `pilot` command, prints the extension install steps. Installed as a Claude Code plugin, it links nothing, copies the extension to `~/.browser-pilot/extension`, and prints the command's full path. |
 | `pilot status` | Daemon, connected browsers, each one's active tab, attached tabs. |
 | `pilot tabs [--mine] [--all]` | Tabs of every connected browser. Pilot's own carry a handle (`t3`), their name and how they came about; `--mine` lists only those. `--all` includes internal browser pages. |
@@ -253,6 +254,7 @@ While `pilot sim` is on for the tab, `click`, `type --enter`, `press`, `goto`, `
 Every drive command also reports what the page set off besides changing itself:
 
 - **A new tab or window.** `opened a new tab t4: …` The tab is pilot's own; carry on there with `--tab t4`.
+  When pilot was working behind the tab the user had in front and the browser brings the new tab to the front, pilot puts the tab that was in front back (`the tab that was in front was put back`); `pilot focus t4` shows the new one.
 - **A JavaScript dialog.** A dialog stops the page until it is answered, so one that a command caused is answered at
   once and reported: an alert is closed, leaving a page with unsaved changes is allowed, and a question (`confirm`,
   `prompt`) is answered with Cancel unless `pilot dialog accept` chose otherwise. A dialog that comes up while no

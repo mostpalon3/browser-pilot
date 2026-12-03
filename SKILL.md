@@ -226,7 +226,8 @@ pilot close orders                                             # or, when the wo
   that works on one tab (give each subagent its own). The unnamed target is a single shared pin: do not rely on it
   across parallel work.
 - **A click that opens a new tab says so** (`opened a new tab t4: …`). The new tab is yours; carry on there with
-  `--tab t4`. The command you ran stays with the old tab.
+  `--tab t4`. The command you ran stays with the old tab. If pilot was working behind the user's tab, their tab is
+  put back in front (`the tab that was in front was put back`); do not bring the new one forward unless they ask.
 - **Close what you opened** when the task is done. `pilot close --all` closes your tabs and never the user's.
   `pilot close` refuses a tab you did not open; `--force` is only for when the user asked for that tab to be closed.
 - **Dialogs.** An alert is closed for you and its text reported. A question (`confirm`, `prompt`) is answered Cancel

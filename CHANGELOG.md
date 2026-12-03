@@ -9,6 +9,24 @@ the browser's extensions page in every profile.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-03
+
+Found while watching the first real run of the `QA` skill. No change to the extension's code; reloading it is not
+needed.
+
+### Changed
+
+- A command run under a name that is not pilot's answers with the closest real ones: `pilot go URL` →
+  `Unknown command "go". Did you mean: pilot goto?` (also `screenshot` → `shot`, `refresh` → `reload`, typos such
+  as `clik`). `pilot help NAME` for such a name says so the same way instead of printing the whole help.
+
+### Fixed
+
+- A tab opened by a page pilot works in behind the user's tab no longer stays in front of theirs. The browser brings
+  the new tab to the front; pilot now puts the tab that was in front back and says so (`the tab that was in front
+  was put back`). The new tab is driven in the background like any other; `pilot focus tN` shows it.
+- `test/tabs.sh` (51 checks) and `test/drive.sh` (34) check both.
+
 ## [0.4.0] - 2026-12-03
 
 No change to the extension's code; its version follows the plugin's. Reloading it is not needed.

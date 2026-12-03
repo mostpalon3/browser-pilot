@@ -76,7 +76,7 @@ folder, then install again.
 
 ```
 paired   key stored in /Users/you/.browser-pilot/config.json (this Mac only, mode 600)
-plugin   skills come from the Claude Code plugin; the command is "/Users/you/.claude/plugins/cache/browser-pilot/pilot/0.4.0/scripts/pilot"
+plugin   skills come from the Claude Code plugin; the command is "/Users/you/.claude/plugins/cache/browser-pilot/pilot/0.4.1/scripts/pilot"
 
 One step left, once per browser profile (about 30 seconds):
   1. In Brave/Chrome open   brave://extensions   or   chrome://extensions

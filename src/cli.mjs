@@ -118,7 +118,8 @@ TABS OF ITS OWN (open, drive and close as many as the work needs; the user's own
   pilot close [TAB...] | --all     close tabs pilot opened (--all: every one of them). A tab it did not open is the
                                    user's and is only closed with --force.
   pilot use TAB | focus [TAB]      make a tab the target / bring it to the front for the user
-  A tab opened by a click (target=_blank, window.open, a sign-in popup) becomes pilot's own and is reported.
+  A tab opened by a click (target=_blank, window.open, a sign-in popup) becomes pilot's own and is reported; when
+  pilot worked behind the user's tab, the browser's jump to the new tab is undone.
 
 DRIVE
   pilot goto URL | back | forward | reload

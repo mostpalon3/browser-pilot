@@ -6,7 +6,7 @@ into code with measured, checkable fidelity. It consists of four Claude Code ski
 
 | | |
 |---|---|
-| **Version** | 0.4.0 ([changelog](CHANGELOG.md)) |
+| **Version** | 0.4.1 ([changelog](CHANGELOG.md)) |
 | **Status** | Pre-1.0. Used in development work; interfaces may still change. |
 | **Tested on** | macOS with Brave. Other Chromium browsers are expected to work ([support matrix](docs/limitations.md#support-matrix)). |
 | **Requires** | Node.js 20+, a Chromium-based browser (120+), Claude Code for the skills. No other dependencies. |

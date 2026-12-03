@@ -375,6 +375,10 @@ opened a new tab t4: "Invoice 1042" https://app.example.com/invoices/1042
   it is pilot's own: carry on there with --tab t4, close it with `pilot close t4`
 ```
 
+The browser usually brings such a tab to the front. When pilot was working in a tab behind the one you are looking
+at, it puts your tab back in front and says so; the new tab is driven in the background like any other
+(`pilot focus t4` brings it to the front).
+
 **Dialogs.** An `alert`, `confirm` or `prompt` stops a page until it is answered, so pilot answers the ones its own
 commands cause, and reports them:
 

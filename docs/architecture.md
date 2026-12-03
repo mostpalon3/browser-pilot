@@ -167,6 +167,10 @@ exactly as long as tab ids mean anything, the browser session, so the list survi
 the service worker and cannot outlive the tabs. The pinned target is kept the same way. With an extension older
 than 0.3.0, or a direct DevTools connection, the list is kept in the daemon's memory instead.
 
+**Keeping the user's tab in front.** Before each drive command, the daemon notes which tab is in front of the target
+tab's window. When the command opened a tab, the browser put it in front, and the noted tab was not the target (pilot
+was working behind the user's tab), `sideEffects` in `src/control.mjs` makes the noted tab active again.
+
 **Who opened a new tab.** The browser's own `openerTabId` names the tab that was in front, not the page that opened
 the new one, so it is wrong whenever pilot works in a background tab. Two events are matched instead:
 

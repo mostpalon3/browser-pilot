@@ -297,7 +297,8 @@ async function withSession(ctx, fn, { sticky = true, awake = false } = {}) {
   const run = async () => { const out = await fn(t.session, t); return typeof out === 'string' ? out + (await sideEffects(t.session)) : out; };
   if (!awake) return run();
   // which tab is in front of this one's window right now: a tab this action opens must not stay in front of it (sideEffects)
-  t.session.frontBefore = t.browser.kind === 'extension' && t.tab && t.tab.windowId != null ? await t.browser.chrome('tabs.query', { active: true, windowId: t.tab.windowId }).then((x) => (x && x[0] ? x[0].id : null), () => null) : null;
+  // (a command called from inside another one, as pilot flow does, gets a target with only its session: nothing to note)
+  t.session.frontBefore = t.browser && t.browser.kind === 'extension' && t.tab && t.tab.windowId != null ? await t.browser.chrome('tabs.query', { active: true, windowId: t.tab.windowId }).then((x) => (x && x[0] ? x[0].id : null), () => null) : null;
   const stop = await keepAwake(t.session, { screencast: false });
   try { return await run(); } finally { await stop().catch(() => {}); }
 }

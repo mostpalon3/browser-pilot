@@ -35,6 +35,11 @@ again). Call `~/.claude/skills/browser-pilot/scripts/pilot` meanwhile.
 A plugin install never puts `pilot` on `PATH`; use the full path `setup` printed. See
 [Installation](installation.md#the-pilot-command-is-not-found).
 
+### `Unknown command "…". Did you mean: pilot …?`
+
+The name is not a pilot command; the closest ones are named (`go` → `goto`, `screenshot` → `shot`). `pilot help`
+lists every command, and `pilot help NAME` explains one without running it.
+
 ### `Browser Pilot needs Node 20 or newer`
 
 Install a current Node.js release and run the command again.
