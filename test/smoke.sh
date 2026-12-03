@@ -3,7 +3,7 @@
 # and profile are not touched), serves the fixture site, clones it, and checks the clone against itself.
 #   test/smoke.sh            uses Brave if installed, else Chromium/Chrome for Testing
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"; PILOT="$ROOT/bin/pilot"; TMP="$(mktemp -d)"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"; PILOT="$ROOT/scripts/pilot"; TMP="$(mktemp -d)"
 # Isolated instance: its own home, port, extension copy and daemon. A browser you have connected is never touched.
 export BROWSER_PILOT_HOME="$TMP/home" BROWSER_PILOT_PORT="${BROWSER_PILOT_PORT:-17581}" BROWSER_PILOT_NO_CONTEXT=1
 BROWSER="${BROWSER_BIN:-/Applications/Brave Browser.app/Contents/MacOS/Brave Browser}"

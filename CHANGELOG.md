@@ -1,8 +1,8 @@
 # Changelog
 
 All notable changes to Browser Pilot are recorded here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version numbers follow `extension/manifest.json`, the
-only versioned artefact in the repository.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version numbers are those of
+`extension/manifest.json` and `.claude-plugin/plugin.json`, which always carry the same number.
 
 An entry marked **Reload the extension** changes files under `extension/`: after updating, reload Browser Pilot on
 the browser's extensions page in every profile.
@@ -11,6 +11,19 @@ the browser's extensions page in every profile.
 
 ### Added
 
+- **Install as a Claude Code plugin.** The repository is now also a plugin and a plugin marketplace
+  (`.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`): install it from your organisation's plugin
+  library, or with `claude plugin marketplace add mostpalon3/browser-pilot` and
+  `claude plugin install browser-pilot@browser-pilot`, then ask Claude to set it up. The three skills load from the
+  plugin as `browser-pilot:browser-pilot`, `browser-pilot:site-scaffold` and `browser-pilot:flow-sim`. Installing
+  with `./install.sh` works as before.
+  - In a plugin install `pilot setup` links nothing (no skill links, no `~/.local/bin/pilot`), copies the extension
+    to `~/.browser-pilot/extension` and prints the command's full path. The browser loads the extension from that
+    copy, which every `pilot` command refreshes, so it survives plugin updates.
+  - The skills give Claude the command's full path through `${CLAUDE_SKILL_DIR}`, which works in both kinds of
+    install.
+- `test/install.sh` installs a copy of the working tree as a plugin and with `./install.sh` in throwaway home
+  folders and checks what each leaves behind (19 checks, no browser needed).
 - **Form flows, part by part: `pilot flow`.** A multi-step form is taken from the original one part at a time and a
   rebuild is checked one part at a time, so that nothing about the flow has to be guessed.
   - `pilot flow start NAME`, then for each step `pilot flow part "NAME" --next BUTTON`: records the fields with the
@@ -72,6 +85,13 @@ the browser's extensions page in every profile.
 
 ### Changed
 
+- **The command moved from `bin/pilot` to `scripts/pilot`**, because claude.ai does not accept a plugin with a
+  top-level `bin/` folder. After updating a script install, run `./install.sh` again: it replaces the
+  `~/.local/bin/pilot` link, which otherwise leads nowhere. `pilot setup` now replaces any `~/.local/bin/pilot`
+  link that leads nowhere, and reports `NOT linked: it already points elsewhere` when that name belongs to another
+  program, as it does for the skills.
+- Every release raises the version in `extension/manifest.json` and `.claude-plugin/plugin.json` together, because
+  Claude Code installs a plugin update only when the plugin's version changes.
 - `pilot fill` and `pilot type` set the value of a date, time, month, week, colour or slider field directly, with
   the `input` and `change` events, instead of typing into it. A value the field does not take is refused with the
   form it takes (`takes a date as YYYY-MM-DD`), and the field is left as it was.

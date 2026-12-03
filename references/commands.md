@@ -13,7 +13,7 @@ agents can each work in a tab of their own without sharing one pinned target.
 
 | Command | Does |
 |---|---|
-| `pilot setup` | Creates the pairing key, links the three skills and the `pilot` command, prints the extension install steps. |
+| `pilot setup` | Creates the pairing key, links the three skills and the `pilot` command, prints the extension install steps. Installed as a Claude Code plugin, it links nothing, copies the extension to `~/.browser-pilot/extension`, and prints the command's full path. |
 | `pilot status` | Daemon, connected browsers, each one's active tab, attached tabs. |
 | `pilot tabs [--mine] [--all]` | Tabs of every connected browser. Pilot's own carry a handle (`t3`), their name and how they came about; `--mine` lists only those. `--all` includes internal browser pages. |
 | `pilot use TAB` / `pilot use active` | Pin a tab as the target / follow the active tab again. The pin outlives a restart of the daemon. |
@@ -209,7 +209,8 @@ Every drive command also reports what the page set off besides changing itself:
 
 ## Files and safety
 
-- `~/.browser-pilot/config.json`: port and pairing key (mode 600). `daemon.log` next to it.
+- `~/.browser-pilot/config.json`: port and pairing key (mode 600). `daemon.log` next to it. In a plugin install the
+  extension the browser loads is the copy in `~/.browser-pilot/extension/`, with the key in its `pilot.config.json`.
 - Which tabs are pilot's own, and which tab is pinned, is kept in the extension's session storage: tab ids only, gone
   when the browser quits.
 - The daemon listens on 127.0.0.1 only. The extension proves it knows the key with an HMAC handshake and verifies

@@ -1,0 +1,16 @@
+{
+  "name": "browser-pilot",
+  "owner": {
+    "name": "Browser Pilot"
+  },
+  "metadata": {
+    "description": "Browser Pilot: clone and drive pages in the browser you are already signed into."
+  },
+  "plugins": [
+    {
+      "name": "browser-pilot",
+      "source": "./",
+      "description": "Clone and drive pages in the browser you are already signed into, through a local extension bridge."
+    }
+  ]
+}

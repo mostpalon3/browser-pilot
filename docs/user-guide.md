@@ -424,7 +424,8 @@ See [Security and privacy](security.md#data-at-rest) for the full picture.
 
 ## Working through Claude Code
 
-Three skills are installed. Claude chooses one from what you ask for; you can also name one.
+Three skills are installed. Claude chooses one from what you ask for; you can also name one. In a plugin install
+their names carry the plugin's prefix: `browser-pilot:site-scaffold`, and so on.
 
 | Skill | Covers | A request that triggers it |
 |---|---|---|

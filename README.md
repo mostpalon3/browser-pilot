@@ -148,6 +148,15 @@ leaves the model only the work that needs judgement.
 
 ## Quick start
 
+Install it as a Claude Code plugin, from your organisation's plugin library or from this repository:
+
+```bash
+claude plugin marketplace add mostpalon3/browser-pilot
+claude plugin install browser-pilot@browser-pilot
+```
+
+and ask Claude to set up Browser Pilot. Or install it with the script:
+
 ```bash
 git clone https://github.com/mostpalon3/browser-pilot.git ~/browser-pilot
 cd ~/browser-pilot
@@ -155,7 +164,8 @@ cd ~/browser-pilot
 ```
 
 Then, once per browser profile: open `brave://extensions` (or `chrome://extensions`), switch on **Developer
-mode**, choose **Load unpacked** and select the `extension/` folder.
+mode**, choose **Load unpacked** and select the folder setup printed: `~/.browser-pilot/extension` for the plugin,
+the repository's `extension/` folder for the script.
 
 ```bash
 pilot status             # shows the daemon and the connected browser
@@ -239,8 +249,9 @@ SKILL.md                the browser-pilot skill (instructions Claude Code loads)
 skills/site-scaffold/   the whole-site skill
 skills/flow-sim/        the simulation skill
 references/             command reference, kit anatomy, notes for reference-clone environment repositories
-bin/pilot               CLI entry point
+scripts/pilot           CLI entry point
 install.sh              runs `pilot setup`
+.claude-plugin/         plugin manifest and marketplace, for installing as a Claude Code plugin
 extension/              Manifest V3 extension (service worker and popup)
 src/                    daemon, browser bridge, clone pipeline, verification, code generation, simulation
 src/page/               code injected into pages

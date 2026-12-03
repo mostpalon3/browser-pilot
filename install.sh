@@ -3,5 +3,5 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 command -v node >/dev/null || { echo "Node 20+ is required (https://nodejs.org)"; exit 1; }
-chmod +x bin/pilot
-exec node bin/pilot setup
+chmod +x scripts/pilot
+exec node scripts/pilot setup

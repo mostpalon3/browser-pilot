@@ -10,7 +10,7 @@ purpose: a limitation listed here is cheaper than one discovered in the middle o
 | macOS, Brave | **Tested** | The development platform. All automated tests run here. |
 | macOS, Chrome / Edge / Arc | Expected to work, not tested | The extension uses only standard Chromium extension APIs. |
 | Linux | Not tested | Nothing in the code is specific to macOS except copying the extension path to the clipboard during setup. The test scripts assume a macOS browser path unless `BROWSER_BIN` is set. |
-| Windows | Not supported | `install.sh` is a shell script and the installer creates symbolic links. `node bin/pilot setup` has not been tried there. |
+| Windows | Not supported | `install.sh` is a shell script and the installer creates symbolic links. `node scripts/pilot setup` has not been tried there, as a script install or as a plugin. |
 | Firefox, Safari | Not supported | The tool depends on the Chromium DevTools protocol. |
 | Node.js 20 and newer | Required | Development used Node 24. |
 | Chromium 120 and newer | Required | Set in the extension manifest. |
@@ -30,6 +30,7 @@ Check counts are the numbers of `ok` lines a passing run prints.
 | `test/verify.sh` | 21 | `verify` calls a much shorter rebuild partial and gives the `--clip` to use; the clipped band passes; a button without the original's inner span is not a difference and a wrong colour on it still is. `query` finds elements by text, tag and attribute, with inherited text style, the parent's box and position, in under 1.5 KB for one element. |
 | `test/flow.sh` | 47 | A four-part form is captured as a flow spec under a simulation: fields inside nested groups, a frame and a shadow root; a radio that reveals a group and a select that fills another; the messages for an empty part and for wrong values, each at its own field; the way through; the held request with 23 of 25 values traced to an entry. The check passes the unchanged form and fails six wrong builds at the right part: a reworded message, a lost fieldset, other choices in a dependent list, a missing field, a part that lets an empty form through, and a request with a renamed field and a wrong type. The server receives nothing. |
 | `test/hidden.sh` | 9 | Capturing and driving a background tab and a minimised window. Opens a visible browser window. |
+| `test/install.sh` | 19 | A copy of the working tree installed as a plugin (in a versioned folder under `~/.claude/plugins/cache`) links nothing, keeps the extension and its key in `~/.browser-pilot/extension`, writes nothing into its own folder, prints the command's full path, and after an update to a new folder the same extension folder has the new files. Installed with `./install.sh`, it links the three skills and `pilot`, replaces a `~/.local/bin/pilot` link left by the `bin/pilot` layout, leaves a link to another program alone, and can run twice. Uses throwaway home folders; no browser. |
 | `test/context.sh` | 42 | A control pilot acted on is remembered by a steady locator and one that nothing tells apart is not; typed text, a password and a query string are not in the store; notes; `snap --diff` is shorter than the snapshot; `clone --reuse` does not capture again; a check result and the last commands show in the briefing; a new daemon acts on a remembered control without a snapshot; a locator that stops matching is forgotten; `off` stops saving; `--delete` removes the store and leaves the capture. |
 | `test/tabs.sh` | 49 | Pilot opens tabs of its own (one, several, named, in a new window), drives four at once, picks up tabs opened by a link and by `window.open` from a background tab, does not take over a tab it did not cause, answers alert, confirm and prompt, fills file inputs, refuses to close a tab it did not open, still knows its tabs and its target after the daemon restarts, and captures a page that raises dialogs while loading. |
 
@@ -40,6 +41,11 @@ real application.
 
 These paths exist in the code and have not been run against the situation they are for:
 
+- installing the plugin from an organisation's library on claude.ai, and on a teammate's machine (version 0.3.0 was
+  published to one library but not installed from it; the plugin was installed with `claude plugin marketplace add`
+  from a local folder, into a throwaway Claude Code configuration, and one session loaded it with `--plugin-dir` and
+  was given the command's full path);
+- installing the plugin from the GitHub repository with `claude plugin marketplace add mostpalon3/browser-pilot`;
 - a real payment provider's embedded frame (the test uses a fixture frame on another origin);
 - `pilot flow` on a real application (the test and the trial used the fixture wizard), on a flow that changes
   address between parts, on a form posted natively instead of with `fetch`, with `pilot guard on` instead of the

@@ -5,7 +5,7 @@
 # projects and your saved context are not touched.
 #   test/context.sh
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"; PILOT="$ROOT/bin/pilot"; TMP="$(mktemp -d)"; SP=8953; U="http://127.0.0.1:$SP"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"; PILOT="$ROOT/scripts/pilot"; TMP="$(mktemp -d)"; SP=8953; U="http://127.0.0.1:$SP"
 export BROWSER_PILOT_HOME="$TMP/home" BROWSER_PILOT_PORT="${BROWSER_PILOT_PORT:-17593}"
 unset PILOT_TAB PILOT_BROWSER BROWSER_PILOT_NO_CONTEXT
 BROWSER="${BROWSER_BIN:-/Applications/Brave Browser.app/Contents/MacOS/Brave Browser}"

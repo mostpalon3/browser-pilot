@@ -22,15 +22,18 @@ The extension's toolbar popup shows the browser's side: **Connected to Claude**,
 | The extension is not loaded in this browser profile | Load it: [Installation, step 3](installation.md#3-load-the-extension). Each profile needs it once. |
 | The popup says **Off** | Switch on **Allow Claude to connect**. |
 | The popup says `not paired: run pilot setup` | The extension folder has no pairing file. Run `pilot setup`, then reload the extension. |
-| The popup says `daemon failed pairing check` | The extension was loaded from a different folder than the one the daemon runs from, so the keys differ. Remove the extension, run `pilot setup`, and load the `extension/` folder that command prints. |
+| The popup says `daemon failed pairing check` | The extension was loaded from a different folder than the one the daemon runs from, so the keys differ. Remove the extension, run `pilot setup`, and load the folder that command prints (`~/.browser-pilot/extension` in a plugin install, `extension/` in the repository in a script install). |
 | The popup says `daemon not running` | Run any `pilot` command; the daemon starts by itself and the extension reconnects within a few seconds. |
 | The extension shows an error badge on the extensions page | Open the error, note it, reload the extension. If it persists, report it with the text of the error. |
 
 ### `pilot: command not found`
 
-`~/.local/bin` is not on `PATH` (the installer says so when it links the command), or linking failed. See
-[Installation](installation.md#the-pilot-command-is-not-found), or call
-`~/.claude/skills/browser-pilot/bin/pilot`.
+In a script install, `~/.local/bin` is not on `PATH` (the installer says so when it links the command), linking
+failed, or the link still leads to `bin/pilot` from before the command moved to `scripts/pilot` (run `./install.sh`
+again). Call `~/.claude/skills/browser-pilot/scripts/pilot` meanwhile.
+
+A plugin install never puts `pilot` on `PATH`; use the full path `setup` printed. See
+[Installation](installation.md#the-pilot-command-is-not-found).
 
 ### `Browser Pilot needs Node 20 or newer`
 
@@ -53,6 +56,19 @@ source file.
   exists and points to another folder. Remove that link and run `pilot setup` again.
 - If the repository folder was moved, the old links are broken. Remove them
   ([Uninstall](installation.md#uninstall)) and install again.
+- In a plugin install, `claude plugin list` shows whether `browser-pilot` is installed and enabled. Its skills are
+  listed as `browser-pilot:browser-pilot`, `browser-pilot:site-scaffold` and `browser-pilot:flow-sim`.
+
+### Publishing to the organisation library says `That folder holds no plugin`
+
+The folder also holds `.claude-plugin/marketplace.json`, and the publishing step then does not recognise the
+plugin. Publish from a copy without that file: [CONTRIBUTING, Making a release](../CONTRIBUTING.md#making-a-release).
+
+### Every skill is listed twice
+
+Browser Pilot is installed both as a plugin and with the installer script. Keep one: remove the plugin with
+`claude plugin uninstall browser-pilot@browser-pilot`, or remove the script install's skill links
+([Uninstall](installation.md#uninstall)).
 
 ### Changes from `git pull` have no effect
 

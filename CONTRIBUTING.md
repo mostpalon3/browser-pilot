@@ -28,7 +28,7 @@ copy of the extension. A throwaway browser profile completes the isolation.
 ```bash
 export BROWSER_PILOT_HOME=/tmp/bp-dev BROWSER_PILOT_PORT=17590
 
-bin/pilot status                      # creates the isolated config and the extension copy
+scripts/pilot status                  # creates the isolated config and the extension copy
 
 (cd test/fixture && python3 -m http.server 8941 --bind 127.0.0.1) &      # the fixture site
 
@@ -38,17 +38,17 @@ bin/pilot status                      # creates the isolated config and the exte
   --load-extension="$BROWSER_PILOT_HOME/extension" --window-size=1440,900 \
   "http://127.0.0.1:8941/" &
 
-bin/pilot status                      # the headless browser appears as b1
-bin/pilot clone --reload --out /tmp/bp-dev/kit
+scripts/pilot status                  # the headless browser appears as b1
+scripts/pilot clone --reload --out /tmp/bp-dev/kit
 ```
 
-- Run `bin/pilot` from the working tree, not the `pilot` on your `PATH`, which points at your installed copy.
+- Run `scripts/pilot` from the working tree, not the `pilot` on your `PATH`, which points at your installed copy.
 - The daemon notices changed files under `src/` and restarts on the next command, unless a tab is held by a
-  recording, a guard or a simulation. `bin/pilot stop` forces it.
-- A change under `extension/` reaches the isolated copy on the next `bin/pilot` command, and the browser must be
+  recording, a guard or a simulation. `scripts/pilot stop` forces it.
+- A change under `extension/` reaches the isolated copy on the next `scripts/pilot` command, and the browser must be
   restarted to load it.
 - `BROWSER_PILOT_DEBUG=1` adds stack traces to errors. Set it before the daemon starts.
-- Clean up with `bin/pilot stop`, then stop the browser and the fixture server.
+- Clean up with `scripts/pilot stop`, then stop the browser and the fixture server.
 
 ## Tests
 
@@ -65,9 +65,10 @@ Each script starts its own daemon, fixture server and throwaway browser profile,
 | `test/forms.sh` | Brave or `BROWSER_BIN` | 17597 | 8967 |
 | `test/verify.sh` | Brave or `BROWSER_BIN`, `python3` | 17599 | 8969 |
 | `test/flow.sh` | Brave or `BROWSER_BIN` | 17603 | 8973 |
+| `test/install.sh` | `git`, no browser | 17605, 17606 | none |
 
 ```bash
-test/smoke.sh && test/scaffold.sh && test/sim.sh && test/tabs.sh && test/context.sh && test/forms.sh && test/verify.sh && test/flow.sh
+test/smoke.sh && test/scaffold.sh && test/sim.sh && test/tabs.sh && test/context.sh && test/forms.sh && test/verify.sh && test/flow.sh && test/install.sh
 BROWSER_BIN=/path/to/chromium test/smoke.sh
 ```
 
@@ -133,17 +134,28 @@ it touches are in [CLAUDE.md](CLAUDE.md#documentation-rule), which applies to pe
 
 ## Making a release
 
-Version numbers follow `extension/manifest.json`, the only versioned artefact. Releases are commits on the default
-branch.
+The version number is in two files that always carry the same number: `extension/manifest.json` and
+`.claude-plugin/plugin.json`. Releases are commits on the default branch.
 
-1. Run `test/smoke.sh`, `test/scaffold.sh`, `test/sim.sh`, `test/tabs.sh` and `test/context.sh`. Run `test/hidden.sh` when focus
-   handling, tab revival or screenshots changed.
-2. If anything under `extension/` changed, raise `version` in `extension/manifest.json`. Users must reload the
-   extension for such a release; say so in the changelog entry.
+1. Run `test/smoke.sh`, `test/scaffold.sh`, `test/sim.sh`, `test/tabs.sh`, `test/context.sh` and `test/install.sh`.
+   Run `test/hidden.sh` when focus handling, tab revival or screenshots changed.
+2. Raise `version` in `.claude-plugin/plugin.json` and in `extension/manifest.json` to the same new number. Claude
+   Code installs a plugin update only when the plugin's version changes. If anything under `extension/` changed,
+   users must reload the extension; say so in the changelog entry.
 3. Move the entries under `Unreleased` in [CHANGELOG.md](CHANGELOG.md) to a new version heading with the date.
 4. Check that `README.md`, `docs/` and `references/commands.md` describe the released behaviour, and that
    [docs/limitations.md](docs/limitations.md) lists what is still untested.
 5. Commit, tag the commit with the version (`v0.3.0`), and push the branch and the tag.
+6. If the plugin is in an organisation's library on claude.ai, publish the new version there. The publishing step
+   refuses a folder that also holds `.claude-plugin/marketplace.json` (`That folder holds no plugin`), so publish
+   from a copy of the release commit without it:
+
+   ```bash
+   d="$(mktemp -d)/browser-pilot" && mkdir -p "$d" && git archive HEAD | tar -x -C "$d" && rm "$d/.claude-plugin/marketplace.json"
+   ```
+
+   and ask Claude Code to publish the plugin in that folder to the organisation. `git archive` takes only committed
+   files, so the pairing key and captures stay behind.
 
 ## Reporting defects
 

@@ -9,7 +9,20 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 export const HOME = process.env.BROWSER_PILOT_HOME || path.join(os.homedir(), '.browser-pilot');
 export const CONFIG_FILE = path.join(HOME, 'config.json');
 export const ISOLATED = !!process.env.BROWSER_PILOT_HOME;
-export const EXT_DIR = ISOLATED ? path.join(HOME, 'extension') : path.join(ROOT, 'extension');
+/** Installed as a Claude Code plugin: ROOT is a versioned folder that the next plugin update replaces. */
+export const PLUGIN = underPluginCache(ROOT);
+/** The browser loads the extension from a folder that must outlive updates; a plugin's own folder does not. */
+export const EXT_DIR = ISOLATED || PLUGIN ? path.join(HOME, 'extension') : path.join(ROOT, 'extension');
+/** The command to run Browser Pilot from this copy. */
+export const CLI = path.join(ROOT, 'scripts', 'pilot');
+
+function underPluginCache(root) {
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  const claudeDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+  const r = real(root);
+  return [path.join(claudeDir, 'plugins'), process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR]
+    .filter(Boolean).some((d) => r.startsWith(real(d) + path.sep));
+}
 export const DEFAULT_PORT = 17373;
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -30,7 +43,7 @@ export function ensureConfig(overrides = {}) {
   const envPort = Number(process.env.BROWSER_PILOT_PORT) || 0;
   if (envPort && cfg.port !== envPort) { cfg.port = envPort; changed = true; }
   if (!cfg.port) { cfg.port = DEFAULT_PORT; changed = true; }
-  if (ISOLATED) {
+  if (EXT_DIR !== path.join(ROOT, 'extension')) {
     ensureDir(EXT_DIR);
     for (const f of fs.readdirSync(path.join(ROOT, 'extension'))) {
       if (f === 'pilot.config.json' || f.startsWith('.')) continue;

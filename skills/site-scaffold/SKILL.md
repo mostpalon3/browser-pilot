@@ -13,7 +13,7 @@ pilot scaffold SITE            # 2. write all of them into this codebase, in its
 pilot site verify SITE         # 3. render every route of the rebuild and compare it with its capture
 ```
 
-`pilot` is the Browser Pilot CLI (`~/.claude/skills/browser-pilot/bin/pilot` if it is not on PATH). If
+`pilot` is the Browser Pilot CLI (`"${CLAUDE_SKILL_DIR}/../../scripts/pilot"` if it is not on PATH). If
 `pilot status` shows no browser, follow the browser-pilot skill's setup first. `pilot help COMMAND` (or
 `pilot COMMAND --help`) prints one command's options and runs nothing: use it instead of reading the source.
 

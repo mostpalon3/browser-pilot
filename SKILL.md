@@ -9,7 +9,8 @@ description: Clone and drive pages in the browser the user is already signed int
 daemon on 127.0.0.1. Its main job is cloning: one command turns a page into a **clone kit** (exact static mirror,
 measured design, API recordings, original sources) so that nothing has to be estimated from screenshots.
 
-Run it as `pilot …` (or `~/.claude/skills/browser-pilot/bin/pilot …` if it is not on PATH).
+Run it as `pilot …`. When `pilot` is not on PATH (always the case when Browser Pilot is installed as a Claude
+Code plugin), run `"${CLAUDE_SKILL_DIR}/scripts/pilot" …` instead, quoted as shown.
 `pilot help` lists everything, `pilot help COMMAND` (or `pilot COMMAND --help`) explains one command without
 running it; details are in `references/commands.md`.
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Browser Pilot CLI entry point: checks the Node version, then loads src/cli.mjs. It lives in scripts/, not bin/,
+// because claude.ai refuses a plugin that has a top-level bin/ folder.
 import { realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';

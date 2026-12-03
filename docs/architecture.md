@@ -42,7 +42,8 @@ in the tab.
 | Component | Where | Role |
 |---|---|---|
 | Skills | `SKILL.md`, `skills/site-scaffold/`, `skills/flow-sim/` | Instructions Claude Code loads: when to use which command, in what order, and the rules for handling what is captured. |
-| CLI | `bin/pilot`, `src/cli.mjs` | A thin client. Starts the daemon when needed, forwards the command, prints the answer. `setup` and `stop` are handled in the CLI itself. |
+| Plugin manifest | `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` | Make the repository a Claude Code plugin (its root `SKILL.md` through `"skills": ["."]`, the other two from `skills/`) and a one-plugin marketplace. |
+| CLI | `scripts/pilot`, `src/cli.mjs` | A thin client. Starts the daemon when needed, forwards the command, prints the answer. `setup` and `stop` are handled in the CLI itself. |
 | Daemon | `src/daemon.mjs` and the command modules | One background process per user. Holds the connection to each browser, the per-tab sessions and all capture, verification, generation and simulation logic. |
 | Extension | `extension/` | A Manifest V3 service worker. Connects out to the daemon and relays DevTools protocol commands to tabs through `chrome.debugger`. Contains no capture logic. |
 | In-page code | `src/page/` | Scripts the daemon injects into a page for the length of a command: serialising the DOM, measuring styles, reading framework internals. |
@@ -50,6 +51,21 @@ in the tab.
 
 The code has no third-party dependencies. The PNG codec, image diffing, HTTP handling and argument parsing are
 plain Node.
+
+### Two install layouts
+
+The same tree runs in two layouts, and `src/util.mjs` tells them apart by where the code is (`PLUGIN`):
+
+| | Script install (`./install.sh`) | Plugin install |
+|---|---|---|
+| Code | A git checkout the user keeps | A versioned folder under `~/.claude/plugins/cache/` (or `$CLAUDE_CONFIG_DIR/plugins/`, `$CLAUDE_CODE_PLUGIN_CACHE_DIR`) that the next plugin update replaces |
+| Skills | Symbolic links in `~/.claude/skills/` | Loaded by Claude Code from the plugin |
+| `pilot` | A symbolic link in `~/.local/bin/` | Not linked; the skills give Claude `scripts/pilot` by its full path (`${CLAUDE_SKILL_DIR}`) |
+| Extension the browser loads | `extension/` in the checkout | `~/.browser-pilot/extension`, a copy refreshed by every `pilot` command |
+
+The extension is copied out of a plugin install because the browser keeps loading an unpacked extension from the
+folder it was loaded from, and a plugin's folder does not outlive an update. An isolated instance
+(`BROWSER_PILOT_HOME`) uses the same copying, into `$BROWSER_PILOT_HOME/extension`.
 
 ## One command, end to end
 
@@ -91,7 +107,8 @@ Both present the same interface to the rest of the daemon (`src/bridge.mjs`).
 ## Pairing and authentication
 
 On first use (normally `pilot setup`) a random 24-byte key is generated. It is stored in `~/.browser-pilot/config.json` and mirrored into
-`extension/pilot.config.json`, both readable by the owning user only. The key itself is never sent between the
+`pilot.config.json` in the folder the browser loads the extension from (`extension/` in a script install,
+`~/.browser-pilot/extension/` in a plugin install), both readable by the owning user only. The key itself is never sent between the
 extension and the daemon; each side proves it holds the key.
 
 ```mermaid
@@ -283,7 +300,8 @@ browser too, and a minted value found in a request header is removed before a re
 |---|---|
 | `~/.browser-pilot/config.json` | Port and pairing key, mode 600 |
 | `~/.browser-pilot/daemon.log` | Daemon output |
-| `<repository>/extension/pilot.config.json` | The extension's copy of port and key; ignored by git |
+| `<repository>/extension/pilot.config.json` | The extension's copy of port and key in a script install; ignored by git |
+| `~/.browser-pilot/extension/` | In a plugin install: the copy of the extension the browser loads, with its `pilot.config.json` |
 | `<project>/.pilot/clones/` | Clone kits |
 | `<project>/.pilot/sites/` | Site captures |
 | `<project>/.pilot/sim/` | Rules and logs of simulation sessions |
@@ -296,7 +314,8 @@ browser too, and a minted value found in a request header is removed before a re
 
 | File | Responsibility |
 |---|---|
-| `src/cli.mjs` | CLI client, `setup`, daemon start and restart |
+| `scripts/pilot` | Entry point: checks the Node version and loads `src/cli.mjs` |
+| `src/cli.mjs` | CLI client, `setup` (for a script install or a plugin install), daemon start and restart |
 | `src/daemon.mjs` | HTTP server, command dispatch, target-tab resolution, housekeeping |
 | `src/bridge.mjs` | Browser transports, extension endpoints, per-tab sessions, child sessions for frames and workers |
 | `src/tabs.mjs` | Which tabs are pilot's own: handles, names, tabs that a driven page opens, the pinned target |
@@ -317,7 +336,7 @@ browser too, and a minted value found in a request header is removed before a re
 | `src/scaffold.mjs`, `src/emit.mjs` | Generating code from the intermediate representation |
 | `src/sim.mjs`, `src/simcmd.mjs`, `src/simlib.mjs` | The simulation engine, its commands, and pure helpers |
 | `src/png.mjs` | PNG decode, encode, stitch, crop and diff |
-| `src/util.mjs` | Configuration, argument parsing, shared helpers |
+| `src/util.mjs` | Configuration, the extension folder and whether this is a plugin install, argument parsing, shared helpers |
 | `src/kit-server.mjs` | Static and replay server for a kit |
 
 ## Design decisions

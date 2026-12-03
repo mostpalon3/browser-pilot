@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Installation test. Installs a copy of the working tree twice, into throwaway home folders: once as a Claude Code
+# plugin (in a versioned folder under ~/.claude/plugins/cache) and once with ./install.sh, then checks what each
+# install leaves behind. No browser is needed; your own home folder, clipboard and daemon are not touched.
+#   test/install.sh
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"; T="$(cd "$(mktemp -d)" && pwd -P)"; fail=0; n=0
+P1="${BROWSER_PILOT_PORT:-17605}"; P2=$((P1 + 1))
+trap 'rm -rf "$T"' EXIT
+check() { n=$((n + 1)); if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fail=1; fi; }
+# setup copies the extension folder's path to the clipboard on macOS: keep the real clipboard out of the test
+mkdir -p "$T/fakebin"; printf '#!/bin/sh\ncat >/dev/null\n' > "$T/fakebin/pbcopy"; chmod +x "$T/fakebin/pbcopy"
+export PATH="$T/fakebin:$PATH"
+unset CLAUDE_CONFIG_DIR CLAUDE_CODE_PLUGIN_CACHE_DIR BROWSER_PILOT_HOME BROWSER_PILOT_PORT
+# what a clone or a plugin install receives: the tracked files plus new ones not ignored by git
+copy() { mkdir -p "$2"; (cd "$1" && { git ls-files; git ls-files --others --exclude-standard; } | sort -u |
+  while read -r f; do [ -e "$f" ] || continue; mkdir -p "$2/$(dirname "$f")"; cp -p "$f" "$2/$f"; done); }
+
+echo "== as a Claude Code plugin"
+H1="$T/home1"; PL="$H1/.claude/plugins/cache/test-market/browser-pilot/0.3.0"; copy "$ROOT" "$PL"
+out=$(HOME="$H1" BROWSER_PILOT_PORT=$P1 node "$PL/scripts/pilot" setup 2>&1)
+check "setup says it is a plugin install"                '[[ "$out" == *"plugin   skills come from the Claude Code plugin"* ]]'
+check "no skills linked into ~/.claude/skills"           '[ -z "$(ls -A "$H1/.claude/skills" 2>/dev/null)" ]'
+check "no pilot link in ~/.local/bin"                    '[ ! -e "$H1/.local/bin/pilot" ] && [ ! -L "$H1/.local/bin/pilot" ]'
+check "extension copied to ~/.browser-pilot/extension"   '[ -f "$H1/.browser-pilot/extension/manifest.json" ] && [ -f "$H1/.browser-pilot/extension/background.js" ]'
+check "the copy holds the pairing key and port"          'node -e "const a=require(process.argv[1]),b=require(process.argv[2]);process.exit(a.token&&a.token===b.token&&b.port===+process.argv[3]?0:1)" "$H1/.browser-pilot/config.json" "$H1/.browser-pilot/extension/pilot.config.json" $P1'
+check "nothing written into the plugin folder"           '[ ! -e "$PL/extension/pilot.config.json" ]'
+check "setup names the stable extension folder"          '[[ "$out" == *"$H1/.browser-pilot/extension"* ]]'
+check "setup gives the command by its full path"         '[[ "$out" == *"Check with: \"$PL/scripts/pilot\" status"* ]]'
+check "the skills' path to the CLI resolves"             '[ -x "$PL/scripts/pilot" ] && [ -x "$PL/skills/flow-sim/../../scripts/pilot" ] && [ -x "$PL/skills/site-scaffold/../../scripts/pilot" ]'
+# an update installs into a new versioned folder: the extension stays in the same folder and gets the new files
+PL2="$H1/.claude/plugins/cache/test-market/browser-pilot/0.3.1"; copy "$ROOT" "$PL2"; echo "// changed" >> "$PL2/extension/popup.js"
+HOME="$H1" BROWSER_PILOT_PORT=$P1 node "$PL2/scripts/pilot" status >/dev/null 2>&1
+check "after an update the same extension folder has the new files" 'tail -1 "$H1/.browser-pilot/extension/popup.js" | grep -q "// changed"'
+HOME="$H1" BROWSER_PILOT_PORT=$P1 node "$PL2/scripts/pilot" stop >/dev/null 2>&1
+
+echo "== with ./install.sh, where an older install left a pilot link to bin/pilot"
+H2="$T/home2"; R="$H2/browser-pilot"; copy "$ROOT" "$R"; mkdir -p "$H2/.local/bin"; ln -s "$R/bin/pilot" "$H2/.local/bin/pilot"
+out=$(cd "$R" && HOME="$H2" BROWSER_PILOT_PORT=$P2 ./install.sh 2>&1)
+for s in browser-pilot site-scaffold flow-sim; do check "skill $s linked" "[ -f \"\$H2/.claude/skills/$s/SKILL.md\" ]"; done
+check "the dead bin/pilot link now leads to scripts/pilot" '[ "$(readlink "$H2/.local/bin/pilot")" = "$R/scripts/pilot" ]'
+check "pilot runs through the link"                      '"$H2/.local/bin/pilot" --help | grep -q "^Browser Pilot"'
+check "the extension is loaded from the repository"      '[ -f "$R/extension/pilot.config.json" ] && [ ! -e "$H2/.browser-pilot/extension" ]'
+check "the sub-skills reach the CLI through their links" '[ -x "$H2/.claude/skills/site-scaffold/../../scripts/pilot" ] && [ -x "$H2/.claude/skills/flow-sim/../../scripts/pilot" ]'
+out=$(cd "$R" && HOME="$H2" BROWSER_PILOT_PORT=$P2 ./install.sh 2>&1)
+check "running the installer again is harmless"          '[[ "$out" == *"command  $H2/.local/bin/pilot"* && "$out" != *"could not"* ]]'
+ln -sfn /usr/bin/true "$H2/.local/bin/pilot"; out=$(cd "$R" && HOME="$H2" BROWSER_PILOT_PORT=$P2 ./install.sh 2>&1)
+check "a pilot link to another program is left and reported" '[ "$(readlink "$H2/.local/bin/pilot")" = /usr/bin/true ] && [[ "$out" == *"NOT linked: it already points elsewhere"* ]]'
+HOME="$H2" BROWSER_PILOT_PORT=$P2 node "$R/scripts/pilot" stop >/dev/null 2>&1
+
+[ $fail = 0 ] && echo "ALL PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

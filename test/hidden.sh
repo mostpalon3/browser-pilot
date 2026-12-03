@@ -2,7 +2,7 @@
 # Headed regression test for pages that are NOT on screen: background tab, minimised window.
 # Opens a throwaway browser window (its own profile, own pilot instance) and minimises it; your own browser is not touched.
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"; PILOT="$ROOT/bin/pilot"; TMP="$(mktemp -d)"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"; PILOT="$ROOT/scripts/pilot"; TMP="$(mktemp -d)"
 export BROWSER_PILOT_HOME="$TMP/home" BROWSER_PILOT_PORT="${BROWSER_PILOT_PORT:-17582}" BROWSER_PILOT_NO_CONTEXT=1 BROWSER_PILOT_DEBUG=1
 BROWSER="${BROWSER_BIN:-/Applications/Brave Browser.app/Contents/MacOS/Brave Browser}"
 [ -x "$BROWSER" ] || { echo "Set BROWSER_BIN to a Chromium-based browser that accepts --load-extension"; exit 2; }

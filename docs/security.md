@@ -52,6 +52,7 @@ a model, not a technical control.** The technical controls are listed under
 | Another user account on the same machine | No | The key files are mode 600. |
 | A process running as the same user | **Yes** | It can read `~/.browser-pilot/config.json` and call the daemon. This is the trust boundary, the same as for any local developer tool that holds credentials. |
 | Anyone with write access to the repository folder | **Yes** | The browser loads the extension from that folder and the daemon runs the code in it. Install only from a source you trust, and review changes before `git pull`. |
+| Whoever can publish a new version of the plugin | **Yes**, in a plugin install | Claude Code installs the new version, the next `pilot` command runs it and copies its extension files into `~/.browser-pilot/extension`, and the browser runs them after the next reload of the extension. Install the plugin only from your organisation's library or a repository you trust. |
 
 Consequences worth stating:
 
@@ -59,10 +60,11 @@ Consequences worth stating:
 - A process that can already run as you can already read your browser profile by other means. Browser Pilot does
   not widen that boundary, but it makes driving the profile easy, so keep the extension switched off when you are
   not using it.
-- The pairing key exists in two places: `~/.browser-pilot/config.json` and `extension/pilot.config.json` inside
-  the repository folder (ignored by git). Do not copy the repository folder to another person with that file in
-  it. To rotate the key, in this order: run `pilot stop`, delete both files, run `pilot setup`, and reload the
-  extension in every profile.
+- The pairing key exists in two places: `~/.browser-pilot/config.json`, and `pilot.config.json` in the folder the
+  browser loads the extension from: `extension/` inside the repository folder (ignored by git) in a script install,
+  `~/.browser-pilot/extension/` in a plugin install. Do not copy the repository folder to another person with that
+  file in it. The folder of an installed plugin never holds the key. To rotate the key, in this order: run
+  `pilot stop`, delete both files, run `pilot setup`, and reload the extension in every profile.
 
 ### Pairing protocol
 
@@ -180,7 +182,7 @@ when the loaded build is older; reload the extension once.
 
 | Data | Where | Sensitivity |
 |---|---|---|
-| Pairing key | `~/.browser-pilot/config.json`, `extension/pilot.config.json` | Grants control of the paired browser profiles to a local process. Mode 600. |
+| Pairing key | `~/.browser-pilot/config.json`, and `extension/pilot.config.json` (script install) or `~/.browser-pilot/extension/pilot.config.json` (plugin install) | Grants control of the paired browser profiles to a local process. Mode 600. |
 | Daemon log | `~/.browser-pilot/daemon.log` | Command names, errors and stack traces. Error text can include page addresses and titles. |
 | Clone kits and site captures | `<project>/.pilot/` | **Confidential.** Page text, screenshots, API response bodies, the site's scripts. |
 | Flow specs | `<project>/.pilot/flowspecs/` | **Confidential.** The labels and choices of a form, its validation messages, **the values that were entered while capturing it** (a password field's value is not kept), the body of the request its submit made, and copies of files that were attached (up to 2 MB each). Capture with test values. |

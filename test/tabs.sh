@@ -4,7 +4,7 @@
 # Runs in a throwaway headless browser profile with its own daemon; your browser is not touched.
 #   test/tabs.sh
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"; PILOT="$ROOT/bin/pilot"; TMP="$(mktemp -d)"; SP=8949; U="http://127.0.0.1:$SP"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"; PILOT="$ROOT/scripts/pilot"; TMP="$(mktemp -d)"; SP=8949; U="http://127.0.0.1:$SP"
 export BROWSER_PILOT_HOME="$TMP/home" BROWSER_PILOT_PORT="${BROWSER_PILOT_PORT:-17589}" BROWSER_PILOT_NO_CONTEXT=1 BROWSER_PILOT_DEBUG=1
 unset PILOT_TAB PILOT_BROWSER
 BROWSER="${BROWSER_BIN:-/Applications/Brave Browser.app/Contents/MacOS/Brave Browser}"

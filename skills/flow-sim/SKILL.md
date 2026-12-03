@@ -11,7 +11,7 @@ pilot click "#pay"      # use the page as usual; each action reports what was he
 pilot sim off           # back to the live app: browser storage restored, tab reloaded
 ```
 
-`pilot` is the Browser Pilot CLI (`~/.claude/skills/browser-pilot/bin/pilot` if it is not on PATH). If
+`pilot` is the Browser Pilot CLI (`"${CLAUDE_SKILL_DIR}/../../scripts/pilot"` if it is not on PATH). If
 `pilot status` shows no browser, follow the browser-pilot skill's setup first.
 
 ## What it guarantees, and what it does not

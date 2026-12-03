@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
-import { ROOT, HOME, EXT_DIR, ensureConfig, buildId, sleep, ensureDir } from './util.mjs';
+import { ROOT, HOME, EXT_DIR, PLUGIN, CLI, ensureConfig, buildId, sleep, ensureDir } from './util.mjs';
 
 const HELP = `Browser Pilot: drive and clone pages in the browser you are already using (Brave/Chrome/Edge/Arc).
 
@@ -211,9 +211,13 @@ async function setup() {
   const { makeIcon } = await import('./png.mjs');
   for (const s of [16, 48, 128]) { const f = path.join(EXT_DIR, `icon${s}.png`); if (!fs.existsSync(f)) fs.writeFileSync(f, makeIcon(s)); }
   const notes = [];
-  // Make the skill visible to Claude Code and put `pilot` on PATH (both are plain symlinks back to this folder).
+  // A plugin install: Claude Code loads the skills itself, and a link into this versioned folder would break at the
+  // next plugin update, so nothing is linked and the command is called by its full path.
+  const run = PLUGIN ? JSON.stringify(CLI) : 'pilot';
+  if (PLUGIN) notes.push(`plugin   skills come from the Claude Code plugin; the command is ${run}`);
+  // Otherwise make the skills visible to Claude Code and put `pilot` on PATH (plain symlinks back to this folder).
   const skills = path.join(os.homedir(), '.claude', 'skills');
-  if (!ROOT.startsWith(skills)) for (const [name, target] of [['browser-pilot', ROOT], ['site-scaffold', path.join(ROOT, 'skills', 'site-scaffold')], ['flow-sim', path.join(ROOT, 'skills', 'flow-sim')]]) {
+  if (!PLUGIN && !ROOT.startsWith(skills)) for (const [name, target] of [['browser-pilot', ROOT], ['site-scaffold', path.join(ROOT, 'skills', 'site-scaffold')], ['flow-sim', path.join(ROOT, 'skills', 'flow-sim')]]) {
     const link = path.join(skills, name);
     try {
       ensureDir(skills);
@@ -223,12 +227,17 @@ async function setup() {
     } catch (e) { notes.push(`skill    could not link ${name}: ` + e.message); }
   }
   const bin = path.join(os.homedir(), '.local', 'bin'), binLink = path.join(bin, 'pilot');
-  try {
+  if (!PLUGIN) try {
     ensureDir(bin);
-    if (!fs.existsSync(binLink)) fs.symlinkSync(path.join(ROOT, 'bin/pilot'), binLink);
+    let linked = null; try { linked = fs.readlinkSync(binLink); } catch {}
+    // A link that leads nowhere (the entry point moved from bin/ to scripts/, or an old checkout was deleted) is replaced.
+    if (linked !== null && !fs.existsSync(binLink)) fs.unlinkSync(binLink);
+    if (!fs.existsSync(binLink)) fs.symlinkSync(CLI, binLink);
     const onPath = (process.env.PATH || '').split(path.delimiter).some((d) => path.resolve(d) === bin);
-    notes.push(`command  ${binLink}${onPath ? '' : `   (not on your PATH yet: add  export PATH="$HOME/.local/bin:$PATH"  to your shell profile, or call ${path.join(ROOT, 'bin/pilot')})`}`);
-  } catch (e) { notes.push(`command  could not link pilot into ${bin}: ${e.message}. Call ${path.join(ROOT, 'bin/pilot')}`); }
+    const cur = fs.realpathSync(binLink);
+    if (cur !== fs.realpathSync(CLI)) notes.push(`command  ${binLink} NOT linked: it already points elsewhere (${cur}). Call ${CLI}`);
+    else notes.push(`command  ${binLink}${onPath ? '' : `   (not on your PATH yet: add  export PATH="$HOME/.local/bin:$PATH"  to your shell profile, or call ${CLI})`}`);
+  } catch (e) { notes.push(`command  could not link pilot into ${bin}: ${e.message}. Call ${CLI}`); }
   await ensureDaemon();
   let st = await daemonStatus();
   for (let i = 0; i < 20 && st && !st.browsers; i++) { await sleep(200); st = await daemonStatus(); }
@@ -236,7 +245,7 @@ async function setup() {
   let copied = false;
   if (!connected && process.platform === 'darwin') { try { execFileSync('pbcopy', { input: EXT_DIR }); copied = true; } catch {} }
   const lines = [`paired   key stored in ${path.join(HOME, 'config.json')} (this Mac only, mode 600)`, ...notes, ''];
-  if (connected) lines.push(`ready    ${st.browsers} browser${st.browsers > 1 ? 's' : ''} connected. Try: pilot status`);
+  if (connected) lines.push(`ready    ${st.browsers} browser${st.browsers > 1 ? 's' : ''} connected. Try: ${run} status`);
   else lines.push(
     'One step left, once per browser profile (about 30 seconds):',
     '  1. In Brave/Chrome open   brave://extensions   or   chrome://extensions',
@@ -245,7 +254,7 @@ async function setup() {
     `       ${EXT_DIR}`,
     copied ? '     (the path is on your clipboard: in the file dialog press Cmd+Shift+G, paste, Enter)' : '',
     '',
-    'It connects by itself within a few seconds. Check with: pilot status',
+    `It connects by itself within a few seconds. Check with: ${run} status`,
   );
   console.log(lines.filter((l) => l !== '').join('\n').replace('\nOne step', '\n\nOne step'));
 }
