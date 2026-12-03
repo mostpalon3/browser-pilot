@@ -1,6 +1,6 @@
 ---
-name: site-scaffold
-description: Scaffold a whole website into the current codebase in one pass, as close to one-to-one as a machine can make it. Captures every route of the site open in the user's own browser (signed-in session, background tab, read-only), then generates real code for all of them in the codebase's own stack with every nested element and its exact styles, responsive variants, hover/focus states, links between routes, assets and fonts, and a coverage ledger for what is left (data, behaviour). Use when asked to clone, copy, replicate or scaffold an entire site or app, "all the pages", "every route", or to start a new clone project from a reference site. For a single page or component, use browser-pilot instead.
+name: scaffold
+description: Scaffold a whole website into the current codebase in one pass, as close to one-to-one as a machine can make it. Captures every route of the site open in the user's own browser (signed-in session, background tab, read-only), then generates real code for all of them in the codebase's own stack with every nested element and its exact styles, responsive variants, hover/focus states, links between routes, assets and fonts, and a coverage ledger for what is left (data, behaviour). Use when asked to clone, copy, replicate or scaffold an entire site or app, "all the pages", "every route", or to start a new clone project from a reference site. For a single page or component, use the clone skill instead.
 ---
 
 # Site scaffold
@@ -14,7 +14,7 @@ pilot site verify SITE         # 3. render every route of the rebuild and compar
 ```
 
 `pilot` is the Browser Pilot CLI (`"${CLAUDE_SKILL_DIR}/../../scripts/pilot"` if it is not on PATH). If
-`pilot status` shows no browser, follow the browser-pilot skill's setup first. `pilot help COMMAND` (or
+`pilot status` shows no browser, follow the clone skill's setup first. `pilot help COMMAND` (or
 `pilot COMMAND --help`) prints one command's options and runs nothing: use it instead of reading the source.
 
 What the generated code is: the page as the browser rendered it, element for element, with the styles the
@@ -226,7 +226,7 @@ are the work the generator cannot do:
 - **Captured data is private.** Kits live in `.pilot/` (git-ignored). Nothing captured goes into seeds,
   fixtures, tests or docs; nothing user-visible may say the app is a copy if the codebase forbids it.
 - **Real input needs consent.** Capture never clicks anything that submits or deletes. If the user asks you to
-  drive the live site beyond that, the browser-pilot skill's rules apply.
+  drive the live site beyond that, the clone skill's rules apply.
 
 ## Limits to tell the user about
 

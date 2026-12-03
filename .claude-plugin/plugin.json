@@ -1,6 +1,8 @@
 {
-  "name": "browser-pilot",
+  "name": "pilot",
   "version": "0.3.0",
-  "description": "Clone and drive pages in the browser you are already signed into (Brave, Chrome, Edge, Arc) through a local extension bridge: the browser-pilot, site-scaffold and flow-sim skills and the pilot CLI.",
-  "skills": ["."]
+  "description": "Clone and drive pages in the browser you are already signed into (Brave, Chrome, Edge, Arc) through a local extension bridge: the clone, scaffold and flow-sim skills and the pilot CLI.",
+  "skills": [
+    "."
+  ]
 }

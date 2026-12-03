@@ -56,8 +56,8 @@ source file.
   exists and points to another folder. Remove that link and run `pilot setup` again.
 - If the repository folder was moved, the old links are broken. Remove them
   ([Uninstall](installation.md#uninstall)) and install again.
-- In a plugin install, `claude plugin list` shows whether `browser-pilot` is installed and enabled. Its skills are
-  listed as `browser-pilot:browser-pilot`, `browser-pilot:site-scaffold` and `browser-pilot:flow-sim`.
+- In a plugin install, `claude plugin list` shows whether `pilot` is installed and enabled. Its skills are
+  listed as `/pilot:clone`, `/pilot:scaffold` and `/pilot:flow-sim`.
 
 ### Publishing to the organisation library says `That folder holds no plugin`
 
@@ -67,7 +67,7 @@ plugin. Publish from a copy without that file: [CONTRIBUTING, Making a release](
 ### Every skill is listed twice
 
 Browser Pilot is installed both as a plugin and with the installer script. Keep one: remove the plugin with
-`claude plugin uninstall browser-pilot@browser-pilot`, or remove the script install's skill links
+`claude plugin uninstall pilot@browser-pilot` (or `pilot@claudeai-organization-library`), or remove the script install's skill links
 ([Uninstall](installation.md#uninstall)).
 
 ### Changes from `git pull` have no effect

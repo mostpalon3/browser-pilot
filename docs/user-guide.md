@@ -201,7 +201,7 @@ rules back inside generated pages, and stops layout wrappers from squeezing them
 
 **Verify and finish.** `COVERAGE.md` has a row per route. Pixels, elements and accessibility are measured. The
 remaining work is what a generator cannot do: moving the captured values behind the API, wiring behaviour, and
-bringing the code in line with the codebase's conventions. The `site-scaffold` skill describes that work in order.
+bringing the code in line with the codebase's conventions. The `scaffold` skill describes that work in order.
 
 ## Workflow C: screens that cannot be reached for real
 
@@ -425,12 +425,12 @@ See [Security and privacy](security.md#data-at-rest) for the full picture.
 ## Working through Claude Code
 
 Three skills are installed. Claude chooses one from what you ask for; you can also name one. In a plugin install
-their names carry the plugin's prefix: `browser-pilot:site-scaffold`, and so on.
+their names carry the plugin's prefix: `/pilot:clone`, `/pilot:scaffold`, `/pilot:flow-sim`.
 
 | Skill | Covers | A request that triggers it |
 |---|---|---|
-| `browser-pilot` | One page, one component, checking a rebuild, driving the browser | "Clone this page into the app." "What is different from the original?" |
-| `site-scaffold` | Every route of a site, generated as code | "Scaffold the whole site that is open in my browser." |
+| `clone` | One page, one component, checking a rebuild, driving the browser | "Clone this page into the app." "What is different from the original?" |
+| `scaffold` | Every route of a site, generated as code | "Scaffold the whole site that is open in my browser." |
 | `flow-sim` | Screens that cannot be reached for real | "Show me what happens after payment without paying." |
 
 The skills carry rules for the model: write in the codebase's stack, never estimate what the kit measured, treat

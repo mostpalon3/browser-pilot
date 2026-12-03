@@ -17,7 +17,7 @@ copy() { mkdir -p "$2"; (cd "$1" && { git ls-files; git ls-files --others --excl
   while read -r f; do [ -e "$f" ] || continue; mkdir -p "$2/$(dirname "$f")"; cp -p "$f" "$2/$f"; done); }
 
 echo "== as a Claude Code plugin"
-H1="$T/home1"; PL="$H1/.claude/plugins/cache/test-market/browser-pilot/0.3.0"; copy "$ROOT" "$PL"
+H1="$T/home1"; PL="$H1/.claude/plugins/cache/test-market/pilot/0.3.0"; copy "$ROOT" "$PL"
 out=$(HOME="$H1" BROWSER_PILOT_PORT=$P1 node "$PL/scripts/pilot" setup 2>&1)
 check "setup says it is a plugin install"                '[[ "$out" == *"plugin   skills come from the Claude Code plugin"* ]]'
 check "no skills linked into ~/.claude/skills"           '[ -z "$(ls -A "$H1/.claude/skills" 2>/dev/null)" ]'
@@ -29,7 +29,7 @@ check "setup names the stable extension folder"          '[[ "$out" == *"$H1/.br
 check "setup gives the command by its full path"         '[[ "$out" == *"Check with: \"$PL/scripts/pilot\" status"* ]]'
 check "the skills' path to the CLI resolves"             '[ -x "$PL/scripts/pilot" ] && [ -x "$PL/skills/flow-sim/../../scripts/pilot" ] && [ -x "$PL/skills/site-scaffold/../../scripts/pilot" ]'
 # an update installs into a new versioned folder: the extension stays in the same folder and gets the new files
-PL2="$H1/.claude/plugins/cache/test-market/browser-pilot/0.3.1"; copy "$ROOT" "$PL2"; echo "// changed" >> "$PL2/extension/popup.js"
+PL2="$H1/.claude/plugins/cache/test-market/pilot/0.3.1"; copy "$ROOT" "$PL2"; echo "// changed" >> "$PL2/extension/popup.js"
 HOME="$H1" BROWSER_PILOT_PORT=$P1 node "$PL2/scripts/pilot" status >/dev/null 2>&1
 check "after an update the same extension folder has the new files" 'tail -1 "$H1/.browser-pilot/extension/popup.js" | grep -q "// changed"'
 HOME="$H1" BROWSER_PILOT_PORT=$P1 node "$PL2/scripts/pilot" stop >/dev/null 2>&1
@@ -38,6 +38,9 @@ echo "== with ./install.sh, where an older install left a pilot link to bin/pilo
 H2="$T/home2"; R="$H2/browser-pilot"; copy "$ROOT" "$R"; mkdir -p "$H2/.local/bin"; ln -s "$R/bin/pilot" "$H2/.local/bin/pilot"
 out=$(cd "$R" && HOME="$H2" BROWSER_PILOT_PORT=$P2 ./install.sh 2>&1)
 for s in browser-pilot site-scaffold flow-sim; do check "skill $s linked" "[ -f \"\$H2/.claude/skills/$s/SKILL.md\" ]"; done
+check "setup names the skills /clone, /scaffold and /flow-sim" '[[ "$out" == *"skill    /clone linked at $H2/.claude/skills/browser-pilot"* && "$out" == *"skill    /scaffold linked at"* && "$out" == *"skill    /flow-sim linked at"* ]]'
+check "the skill files carry those names"                '[ "$(sed -n 2p "$R/SKILL.md")" = "name: clone" ] && [ "$(sed -n 2p "$R/skills/site-scaffold/SKILL.md")" = "name: scaffold" ] && [ "$(sed -n 2p "$R/skills/flow-sim/SKILL.md")" = "name: flow-sim" ]'
+check "the plugin is called pilot"                       'node -e "process.exit(require(process.argv[1]).name===\"pilot\"?0:1)" "$R/.claude-plugin/plugin.json"'
 check "the dead bin/pilot link now leads to scripts/pilot" '[ "$(readlink "$H2/.local/bin/pilot")" = "$R/scripts/pilot" ]'
 check "pilot runs through the link"                      '"$H2/.local/bin/pilot" --help | grep -q "^Browser Pilot"'
 check "the extension is loaded from the repository"      '[ -f "$R/extension/pilot.config.json" ] && [ ! -e "$H2/.browser-pilot/extension" ]'

@@ -1,6 +1,6 @@
 ---
 name: flow-sim
-description: See and clone the screens of a real web app that cannot be reached for real, without sending anything that changes data - what comes after paying, submitting, deleting or upgrading; UI gated by plan, role or feature flag; loading, empty and error states. Works in the user's own signed-in browser by answering the app's requests inside the browser's network layer (DevTools-level interception), each answer labelled with where its shape came from, and by watching which fields the page reads. Use when a flow is blocked by a payment or a submit that must not really happen, when asked to "see the next step without doing it", "mock / intercept / inject a response", "simulate success", to reach a locked or inaccessible page, to capture error / empty / loading states, or when a clone needs screens the account cannot open. Pairs with browser-pilot (one page) and site-scaffold (whole site).
+description: See and clone the screens of a real web app that cannot be reached for real, without sending anything that changes data - what comes after paying, submitting, deleting or upgrading; UI gated by plan, role or feature flag; loading, empty and error states. Works in the user's own signed-in browser by answering the app's requests inside the browser's network layer (DevTools-level interception), each answer labelled with where its shape came from, and by watching which fields the page reads. Use when a flow is blocked by a payment or a submit that must not really happen, when asked to "see the next step without doing it", "mock / intercept / inject a response", "simulate success", to reach a locked or inaccessible page, to capture error / empty / loading states, or when a clone needs screens the account cannot open. Pairs with the clone skill (one page) and the scaffold skill (whole site).
 ---
 
 # Flow simulation
@@ -12,7 +12,7 @@ pilot sim off           # back to the live app: browser storage restored, tab re
 ```
 
 `pilot` is the Browser Pilot CLI (`"${CLAUDE_SKILL_DIR}/../../scripts/pilot"` if it is not on PATH). If
-`pilot status` shows no browser, follow the browser-pilot skill's setup first.
+`pilot status` shows no browser, follow the clone skill's setup first.
 
 ## What it guarantees, and what it does not
 
@@ -105,7 +105,7 @@ case, with the data shaped from evidence, never the real data. Say so when it ma
 When the blocked step is the end of a form (a checkout, an application, an onboarding wizard), the screen after
 it is only half of what a rebuild needs: the form's own behaviour is the other half. With the simulation on, record
 it one part at a time with `pilot flow start` / `pilot flow part "NAME" --next BUTTON` / `pilot flow end --submit
-BUTTON` (see the browser-pilot skill, "Forms and multi-step flows"). The capture presses each part's button with
+BUTTON` (see the clone skill, "Forms and multi-step flows"). The capture presses each part's button with
 empty and wrong values and ends with the real submit button, all of it held here; the request that submit made is
 written into the spec with the entry each of its values came from. Give the submit a rule first when the page
 needs a particular answer to show its confirmation.
@@ -176,7 +176,7 @@ Both write into the kit's `states/` (see `STATES.md`), and `pilot scaffold` turn
   answers, and reloads the tab onto real data. `--keep` leaves the simulated screen up instead; the page then
   refuses writes until it is reloaded. When the user wants to keep looking at the screen, leave the simulation on
   and say so: the tab refuses writes on its own once it ends.
-- The browser-pilot rules still hold: captured data is private, and the codebase's own rule files win.
+- The clone skill's rules still hold: captured data is private, and the codebase's own rule files win.
 
 ## Limits to tell the user about
 

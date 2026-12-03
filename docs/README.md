@@ -31,8 +31,8 @@ useful reading for people too, but they address the model.
 
 | File | Skill |
 |---|---|
-| [`SKILL.md`](../SKILL.md) | `browser-pilot`: one page or component, checking a rebuild, driving the browser |
-| [`skills/site-scaffold/SKILL.md`](../skills/site-scaffold/SKILL.md) | `site-scaffold`: every route of a site, as code |
+| [`SKILL.md`](../SKILL.md) | `clone`: one page or component, checking a rebuild, driving the browser |
+| [`skills/site-scaffold/SKILL.md`](../skills/site-scaffold/SKILL.md) | `scaffold`: every route of a site, as code |
 | [`skills/flow-sim/SKILL.md`](../skills/flow-sim/SKILL.md) | `flow-sim`: screens that cannot be reached for real |
 | [`references/rl-environment.md`](../references/rl-environment.md) | Using a kit in a reference-clone environment repository |
 

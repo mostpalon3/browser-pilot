@@ -29,11 +29,11 @@ into code with measured, checkable fidelity. It consists of three Claude Code sk
 
 | Capability | Skill | Commands | Result |
 |---|---|---|---|
-| **Clone a page or a component** | `browser-pilot` | `pilot clone`, `pilot query`, `pilot verify`, `pilot contract` | A *clone kit*: an exact static copy, sections with measured styles, design tokens, the accessibility tree, recorded API calls, and a plan for building the page in your codebase's own stack. `pilot query` returns the exact styles of just the elements asked for, so the kit does not have to be read through. A rebuild, or one band of it, is then checked against the kit in numbers. |
-| **Scaffold a whole site** | `site-scaffold` | `pilot site`, `pilot scaffold`, `pilot site verify` | Every route captured, then generated as route files and components from the styles the browser computed, with a coverage report per route. |
+| **Clone a page or a component** | `clone` | `pilot clone`, `pilot query`, `pilot verify`, `pilot contract` | A *clone kit*: an exact static copy, sections with measured styles, design tokens, the accessibility tree, recorded API calls, and a plan for building the page in your codebase's own stack. `pilot query` returns the exact styles of just the elements asked for, so the kit does not have to be read through. A rebuild, or one band of it, is then checked against the kit in numbers. |
+| **Scaffold a whole site** | `scaffold` | `pilot site`, `pilot scaffold`, `pilot site verify` | Every route captured, then generated as route files and components from the styles the browser computed, with a coverage report per route. |
 | **See screens that cannot be reached for real** | `flow-sim` | `pilot sim on`, `pilot sim rule`, `pilot sim off` | What comes after a payment or a submit, UI behind a plan or role, loading, empty and error states, with nothing that changes data leaving the tab. |
-| **Capture a form's behaviour and hold a rebuild to it** | `browser-pilot` | `pilot flow part`, `pilot flow try`, `pilot flow check` | A *flow spec*, taken from the live form one step at a time without submitting anything: fields and how they nest, what each choice reveals, the exact validation messages, the way through, and the request the submit makes. A rebuild is then checked step by step against it. |
-| **Drive the browser by itself** | `browser-pilot` | `pilot open`, `pilot click`, `pilot close --all` | Tabs of its own in your signed-in browser, as many as the work needs: opened in the background, driven, and closed again. Tabs that a click opens are followed, JavaScript dialogs are answered, files are uploaded, and long forms are filled in, including fields inside a same-origin iframe or a shadow root, date and slider fields, and custom dropdowns. Your own tabs are never closed unless you say so. |
+| **Capture a form's behaviour and hold a rebuild to it** | `clone` | `pilot flow part`, `pilot flow try`, `pilot flow check` | A *flow spec*, taken from the live form one step at a time without submitting anything: fields and how they nest, what each choice reveals, the exact validation messages, the way through, and the request the submit makes. A rebuild is then checked step by step against it. |
+| **Drive the browser by itself** | `clone` | `pilot open`, `pilot click`, `pilot close --all` | Tabs of its own in your signed-in browser, as many as the work needs: opened in the background, driven, and closed again. Tabs that a click opens are followed, JavaScript dialogs are answered, files are uploaded, and long forms are filled in, including fields inside a same-origin iframe or a shadow root, date and slider fields, and custom dropdowns. Your own tabs are never closed unless you say so. |
 
 ### The clone is held to the original's behaviour, not only its looks
 
@@ -152,7 +152,7 @@ Install it as a Claude Code plugin, from your organisation's plugin library or f
 
 ```bash
 claude plugin marketplace add mostpalon3/browser-pilot
-claude plugin install browser-pilot@browser-pilot
+claude plugin install pilot@browser-pilot
 ```
 
 and ask Claude to set up Browser Pilot. Or install it with the script:
@@ -245,9 +245,9 @@ The full list, including what has been built but not yet exercised:
 ```
 README.md  CHANGELOG.md  CONTRIBUTING.md  SECURITY.md  CLAUDE.md
 docs/                   documentation for people
-SKILL.md                the browser-pilot skill (instructions Claude Code loads)
-skills/site-scaffold/   the whole-site skill
-skills/flow-sim/        the simulation skill
+SKILL.md                the clone skill (instructions Claude Code loads)
+skills/site-scaffold/   the scaffold skill (a whole site)
+skills/flow-sim/        the flow-sim skill (simulation)
 references/             command reference, kit anatomy, notes for reference-clone environment repositories
 scripts/pilot           CLI entry point
 install.sh              runs `pilot setup`

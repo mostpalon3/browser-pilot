@@ -8,7 +8,7 @@
   },
   "plugins": [
     {
-      "name": "browser-pilot",
+      "name": "pilot",
       "source": "./",
       "description": "Clone and drive pages in the browser you are already signed into, through a local extension bridge."
     }

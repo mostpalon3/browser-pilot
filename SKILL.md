@@ -1,5 +1,5 @@
 ---
-name: browser-pilot
+name: clone
 description: Clone and drive pages in the browser the user is already signed into (Brave, Chrome, Edge, Arc) through a local extension bridge, with no account sign-in and no separate browser window. Use when asked to clone, copy, replicate, port or rebuild a web page, component, flow or whole app (UI, API, behaviour, accessibility) into the current codebase; to capture a reference app's network traffic or API shapes; to check how closely a rebuild matches the original; or to drive that browser by itself: open any number of tabs of its own (in the background, in the signed-in session), click, type, upload, read and screenshot in them, follow tabs that a click opens, and close them again, especially when Claude in Chrome is not connected or Playwright cannot log in.
 ---
 
@@ -82,7 +82,7 @@ to `.pilot/clones/`, a folder that ignores itself in git: they hold data from a 
 
 ### Whole site, or a mechanical head start
 
-- **Every route of a site at once**: use the `site-scaffold` skill (`pilot site` → `pilot scaffold` →
+- **Every route of a site at once**: use the `scaffold` skill (`pilot site` → `pilot scaffold` →
   `pilot site verify`). It captures all routes and generates the code for all of them.
 - **One page, generated instead of hand-written**: every kit carries `scaffold/ir.json` (each element with the
   exact declarations that reproduce it). `pilot scaffold KIT` turns it into a route file and components in this

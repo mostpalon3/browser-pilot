@@ -217,14 +217,16 @@ async function setup() {
   if (PLUGIN) notes.push(`plugin   skills come from the Claude Code plugin; the command is ${run}`);
   // Otherwise make the skills visible to Claude Code and put `pilot` on PATH (plain symlinks back to this folder).
   const skills = path.join(os.homedir(), '.claude', 'skills');
-  if (!PLUGIN && !ROOT.startsWith(skills)) for (const [name, target] of [['browser-pilot', ROOT], ['site-scaffold', path.join(ROOT, 'skills', 'site-scaffold')], ['flow-sim', path.join(ROOT, 'skills', 'flow-sim')]]) {
-    const link = path.join(skills, name);
+  // The command a skill gets is the `name:` in its SKILL.md (/clone, /scaffold, /flow-sim); the link folders keep the
+  // names earlier installs used, so updating does not leave a second link to the same skill.
+  if (!PLUGIN && !ROOT.startsWith(skills)) for (const [dir, target, cmd] of [['browser-pilot', ROOT, 'clone'], ['site-scaffold', path.join(ROOT, 'skills', 'site-scaffold'), 'scaffold'], ['flow-sim', path.join(ROOT, 'skills', 'flow-sim'), 'flow-sim']]) {
+    const link = path.join(skills, dir);
     try {
       ensureDir(skills);
       const cur = fs.existsSync(link) ? fs.realpathSync(link) : null;
-      if (!cur) { fs.symlinkSync(target, link, 'dir'); notes.push(`skill    /${name} linked at ${link}`); }
-      else notes.push(cur === fs.realpathSync(target) ? `skill    /${name}  ${link}` : `skill    /${name} NOT linked: ${link} already points elsewhere (${cur})`);
-    } catch (e) { notes.push(`skill    could not link ${name}: ` + e.message); }
+      if (!cur) { fs.symlinkSync(target, link, 'dir'); notes.push(`skill    /${cmd} linked at ${link}`); }
+      else notes.push(cur === fs.realpathSync(target) ? `skill    /${cmd}  ${link}` : `skill    /${cmd} NOT linked: ${link} already points elsewhere (${cur})`);
+    } catch (e) { notes.push(`skill    could not link /${cmd}: ` + e.message); }
   }
   const bin = path.join(os.homedir(), '.local', 'bin'), binLink = path.join(bin, 'pilot');
   if (!PLUGIN) try {

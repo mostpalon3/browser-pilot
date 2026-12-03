@@ -22,7 +22,7 @@ end with the same manual step: loading the extension in the browser.
 |---|---|---|
 | Suits | People who use Browser Pilot through Claude Code | Working on Browser Pilot itself, or using `pilot` in a terminal |
 | Where the code comes from | Claude Code installs it, from your organisation's plugin library or from the repository | `git clone` |
-| The skills | Loaded by Claude Code from the plugin, as `browser-pilot:browser-pilot`, `browser-pilot:site-scaffold` and `browser-pilot:flow-sim` | Linked into `~/.claude/skills/` |
+| The skills | Loaded by Claude Code from the plugin, as `/pilot:clone`, `/pilot:scaffold` and `/pilot:flow-sim` | Linked into `~/.claude/skills/`, as `/clone`, `/scaffold` and `/flow-sim` |
 | The `pilot` command | Not put on `PATH`. The skills give Claude its full path inside the plugin. | Linked into `~/.local/bin/` |
 | The extension folder to load | `~/.browser-pilot/extension`, a copy that stays where it is when the plugin updates | `extension/` in the repository |
 | Updating | Claude Code updates the plugin | `git pull` |
@@ -35,13 +35,13 @@ Use one of them on a machine, not both: with both, Claude Code lists every skill
 
 - From your organisation's library on claude.ai, once it has been published there: open the link the person who
   published it shares, or in Claude Code add the organisation library under `/plugin` → **Marketplaces** and run
-  `/plugin install browser-pilot@claudeai-organization-library`.
+  `/plugin install pilot@claudeai-organization-library`.
 - From the repository, which is also a plugin marketplace. If the repository is private you need read access to it,
   with git credentials that work without a prompt:
 
   ```bash
   claude plugin marketplace add mostpalon3/browser-pilot
-  claude plugin install browser-pilot@browser-pilot
+  claude plugin install pilot@browser-pilot
   ```
 
 Claude Code keeps each version of a plugin in a folder of its own under `~/.claude/plugins/cache/` and removes old
@@ -76,7 +76,7 @@ folder, then install again.
 
 ```
 paired   key stored in /Users/you/.browser-pilot/config.json (this Mac only, mode 600)
-plugin   skills come from the Claude Code plugin; the command is "/Users/you/.claude/plugins/cache/browser-pilot/browser-pilot/0.3.0/scripts/pilot"
+plugin   skills come from the Claude Code plugin; the command is "/Users/you/.claude/plugins/cache/browser-pilot/pilot/0.3.0/scripts/pilot"
 
 One step left, once per browser profile (about 30 seconds):
   1. In Brave/Chrome open   brave://extensions   or   chrome://extensions
@@ -97,7 +97,8 @@ The installer:
 
 1. generates a pairing key and stores it, with the port, in `~/.browser-pilot/config.json` (readable by your user
    only), and writes the copy the extension reads to `extension/pilot.config.json` (ignored by git);
-2. links the skills `browser-pilot`, `site-scaffold` and `flow-sim` into `~/.claude/skills/`;
+2. links the skills into `~/.claude/skills/` (in folders named `browser-pilot`, `site-scaffold` and `flow-sim`),
+   where Claude Code lists them as `/clone`, `/scaffold` and `/flow-sim`;
 3. links the `pilot` command into `~/.local/bin/` (creating the folder if needed), and says so when that folder is
    not on your `PATH`. A link left there that leads nowhere, such as one to `bin/pilot` from before the command moved
    to `scripts/pilot`, is replaced;
@@ -107,8 +108,8 @@ Expected output on a machine with no browser connected yet:
 
 ```
 paired   key stored in /Users/you/.browser-pilot/config.json (this Mac only, mode 600)
-skill    /browser-pilot linked at /Users/you/.claude/skills/browser-pilot
-skill    /site-scaffold linked at /Users/you/.claude/skills/site-scaffold
+skill    /clone linked at /Users/you/.claude/skills/browser-pilot
+skill    /scaffold linked at /Users/you/.claude/skills/site-scaffold
 skill    /flow-sim linked at /Users/you/.claude/skills/flow-sim
 command  /Users/you/.local/bin/pilot
 
@@ -152,8 +153,8 @@ browser  b1  Brave 156  (8 tabs, via extension)
 A `browser` line means the installation is complete. If it reports that no browser is connected, see
 [Troubleshooting](troubleshooting.md#no-browser-is-connected).
 
-In Claude Code, start a new session. The skills `browser-pilot`, `site-scaffold` and `flow-sim` are listed (with
-the prefix `browser-pilot:` in a plugin install), and Claude uses them when you ask for something they cover ("clone
+In Claude Code, start a new session. The skills `clone`, `scaffold` and `flow-sim` are listed (as
+`/pilot:clone` and so on in a plugin install), and Claude uses them when you ask for something they cover ("clone
 this page into the app").
 
 ## The `pilot` command is not found
@@ -172,7 +173,7 @@ update. The skills give Claude the full path of the installed version, and Claud
 found. In a terminal, use the path `setup` printed, or find it:
 
 ```bash
-ls ~/.claude/plugins/cache/*/browser-pilot/*/scripts/pilot
+ls ~/.claude/plugins/cache/*/pilot/*/scripts/pilot
 ```
 
 In a script, do not keep a command with spaces in a variable and run it as `$P status`: zsh does not split a
@@ -238,7 +239,7 @@ extension is for.
 ## Update
 
 **A plugin install** is updated by Claude Code, for example with
-`claude plugin update browser-pilot@browser-pilot` for a plugin installed from the repository. The next `pilot`
+`claude plugin update pilot@browser-pilot` for a plugin installed from the repository. The next `pilot`
 command copies changed extension files to `~/.browser-pilot/extension`.
 
 **A script install:**
@@ -268,7 +269,7 @@ pilot stop
 In a plugin install, run those two with the full command path, then:
 
 ```bash
-claude plugin uninstall browser-pilot@browser-pilot
+claude plugin uninstall pilot@browser-pilot      # or pilot@claudeai-organization-library
 rm -rf ~/.browser-pilot
 ```
 

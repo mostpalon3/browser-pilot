@@ -106,7 +106,7 @@ pilot contract .pilot/clones/<kit>           # base URL and /api prefix are read
 
 ## Starting a new environment from the whole reference app
 
-For a fresh `rl_<product>` repo, the `site-scaffold` skill gets every route in place before the careful work starts:
+For a fresh `rl_<product>` repo, the `scaffold` skill gets every route in place before the careful work starts:
 
 ```bash
 pilot site --states                 # every route of the reference app, signed in, read-only

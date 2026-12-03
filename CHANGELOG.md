@@ -14,16 +14,16 @@ the browser's extensions page in every profile.
 - **Install as a Claude Code plugin.** The repository is now also a plugin and a plugin marketplace
   (`.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`): install it from your organisation's plugin
   library, or with `claude plugin marketplace add mostpalon3/browser-pilot` and
-  `claude plugin install browser-pilot@browser-pilot`, then ask Claude to set it up. The three skills load from the
-  plugin as `browser-pilot:browser-pilot`, `browser-pilot:site-scaffold` and `browser-pilot:flow-sim`. Installing
-  with `./install.sh` works as before.
+  `claude plugin install pilot@browser-pilot`, then ask Claude to set it up. The plugin is called `pilot`, and its
+  three skills are `/pilot:clone`, `/pilot:scaffold` and `/pilot:flow-sim`. Installing with `./install.sh` works as
+  before.
   - In a plugin install `pilot setup` links nothing (no skill links, no `~/.local/bin/pilot`), copies the extension
     to `~/.browser-pilot/extension` and prints the command's full path. The browser loads the extension from that
     copy, which every `pilot` command refreshes, so it survives plugin updates.
   - The skills give Claude the command's full path through `${CLAUDE_SKILL_DIR}`, which works in both kinds of
     install.
 - `test/install.sh` installs a copy of the working tree as a plugin and with `./install.sh` in throwaway home
-  folders and checks what each leaves behind (19 checks, no browser needed).
+  folders and checks what each leaves behind (22 checks, no browser needed).
 - **Form flows, part by part: `pilot flow`.** A multi-step form is taken from the original one part at a time and a
   rebuild is checked one part at a time, so that nothing about the flow has to be guessed.
   - `pilot flow start NAME`, then for each step `pilot flow part "NAME" --next BUTTON`: records the fields with the
@@ -85,6 +85,11 @@ the browser's extensions page in every profile.
 
 ### Changed
 
+- **The skills are renamed:** `browser-pilot` is now `clone`, `site-scaffold` is now `scaffold`, and `flow-sim`
+  keeps its name. A script install lists them as `/clone`, `/scaffold` and `/flow-sim`; the plugin, now called
+  `pilot`, as `/pilot:clone`, `/pilot:scaffold` and `/pilot:flow-sim`. The skill folders and the links `pilot setup`
+  makes keep their old names, so an existing script install needs nothing. Anyone who installed the plugin while it
+  was called `browser-pilot` uninstalls it and installs `pilot`; with both, every skill is listed twice.
 - **The command moved from `bin/pilot` to `scripts/pilot`**, because claude.ai does not accept a plugin with a
   top-level `bin/` folder. After updating a script install, run `./install.sh` again: it replaces the
   `~/.local/bin/pilot` link, which otherwise leads nowhere. `pilot setup` now replaces any `~/.local/bin/pilot`

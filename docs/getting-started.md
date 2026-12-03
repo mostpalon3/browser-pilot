@@ -76,7 +76,7 @@ pilot site verify SITE     # render each generated route, compare with its captu
 The capture runs in a background tab behind a write guard: links are followed, nothing is submitted. The scaffold
 is generated from the styles the browser computed for every element, written as route files and components in your
 codebase's stack. What a generator cannot do (data behind the API, behaviour, house style) is listed per route in
-`COVERAGE.md`, and the `site-scaffold` skill tells Claude how to finish it.
+`COVERAGE.md`, and the `scaffold` skill tells Claude how to finish it.
 
 ## 5. A screen you cannot reach for real
 

@@ -151,7 +151,7 @@ The version number is in two files that always carry the same number: `extension
    from a copy of the release commit without it:
 
    ```bash
-   d="$(mktemp -d)/browser-pilot" && mkdir -p "$d" && git archive HEAD | tar -x -C "$d" && rm "$d/.claude-plugin/marketplace.json"
+   d="$(mktemp -d)/pilot" && mkdir -p "$d" && git archive HEAD | tar -x -C "$d" && rm "$d/.claude-plugin/marketplace.json"
    ```
 
    and ask Claude Code to publish the plugin in that folder to the organisation. `git archive` takes only committed
