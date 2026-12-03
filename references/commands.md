@@ -13,7 +13,7 @@ agents can each work in a tab of their own without sharing one pinned target.
 
 | Command | Does |
 |---|---|
-| `pilot setup` | Creates the pairing key, links the three skills and the `pilot` command, prints the extension install steps. Installed as a Claude Code plugin, it links nothing, copies the extension to `~/.browser-pilot/extension`, and prints the command's full path. |
+| `pilot setup` | Creates the pairing key, links the four skills and the `pilot` command, prints the extension install steps. Installed as a Claude Code plugin, it links nothing, copies the extension to `~/.browser-pilot/extension`, and prints the command's full path. |
 | `pilot status` | Daemon, connected browsers, each one's active tab, attached tabs. |
 | `pilot tabs [--mine] [--all]` | Tabs of every connected browser. Pilot's own carry a handle (`t3`), their name and how they came about; `--mine` lists only those. `--all` includes internal browser pages. |
 | `pilot use TAB` / `pilot use active` | Pin a tab as the target / follow the active tab again. The pin outlives a restart of the daemon. |
@@ -102,7 +102,8 @@ forgotten the first time it fails.
 | `  --reload` | Reload under the simulation first, so it learns the page's own requests and every frame is covered from its first line. |
 | `  --rules FILE` | Start with the `rules.json` a previous simulation saved. |
 | `  --no-shim` `--no-trace` `--ws pass` `--no-restore` `--ttl MIN` | No in-page part at all / no read tracing / let socket frames through / leave browser storage alone at the end / idle limit (default 60). |
-| `pilot sim off [--keep\|--restore]` | End it: put back localStorage, sessionStorage and deleted cookies, reload the tab onto the live app, write `SIM.md`, and give back the target (the tab pinned before `sim on`, else the active tab). After a `--send-to-server` rule has sent something, storage is left as it is; `--restore` puts it back anyway, for when what was sent only read. `--keep` leaves the simulated screen up; the page then refuses writes until reloaded. |
+| `  --no-walkthrough` | Do not keep the steps for the walkthrough file (below). |
+| `pilot sim off [--keep\|--restore] [--name NAME] [--no-walkthrough]` | End it: write the walkthrough (below), put back localStorage, sessionStorage and deleted cookies, reload the tab onto the live app, write `SIM.md`, and give back the target (the tab pinned before `sim on`, else the active tab). After a `--send-to-server` rule has sent something, storage is left as it is; `--restore` puts it back anyway, for when what was sent only read. `--keep` leaves the simulated screen up; the page then refuses writes until reloaded. |
 | `pilot sim status` / `pilot sim log [N] [--all] [--json]` | What is covered and counted / each held or changed request with its source, the fields the page read or missed, and page errors right after. `N`: the full request and answer of one entry, with the full address (`--json`: that entry as JSON). Errors from the browser's own content blocker (`net::ERR_BLOCKED_BY_CLIENT`) are not counted as page errors. |
 | `pilot sim rule 'MATCH' …` | Shape answers. MATCH: `POST /api/pay`, `/api/orders/*`, a full URL with `*`, `op:GraphQLName`, `re:REGEX`, any of them after a method (`POST re:/orders$`). Later rules win. A CORS preflight (`OPTIONS`) is matched only by a rule that names `OPTIONS`; otherwise it passes untouched. |
 | `  --status N` `--body JSON\|@FILE` `--from-call FILE` `--echo` | Answer here: a status, a body (may use `$id $uuid $int $now $req.a.b $path.-1`), a recorded call from a kit's `api/calls/`, or the request body plus an id. |
@@ -113,10 +114,60 @@ forgotten the first time it fails.
 | `pilot sim rules` / `unrule N\|all` / `release [N]` | List / remove rules; release held requests. |
 | `pilot sim flags [KIT]` | Fields in real answers that look like plan, role, permission or feature switches, with the values the site's code compares them with. |
 | `pilot sim values FIELD [KIT]` | The literal values the site's code compares `.FIELD` with (`===`, `switch`, `[…].includes`, and a list kept in a constant: `l = […]; l.includes(x.FIELD)`). |
+| `pilot sim walkthrough [NAME] [--out FILE\|DIR]` | Write the walkthrough of what was done under the simulation so far, now; the simulation stays on. Default file: `~/Downloads/pilot/<host>-<name>-<time>.html` (`BROWSER_PILOT_DOWNLOADS` changes the folder). |
 | `pilot sim state KIT [NAME]` / `pilot sim mark` | Save what appeared since the last mark as a state of KIT (`states/NAME/`, with the answers it rests on) / set the mark. |
 | `pilot sim variants KIT\|SITE` | For each route, in a background tab: hold back, empty or fail each of the page's own data requests and save what the page shows. `--kinds loading,empty,error` `--max 4` `--only /route` `--all`. |
 | `pilot explore KIT --writes` | With `pilot sim on`: click every submit / save / pay / delete control, save what follows, start the page over each time. |
 | `pilot site add SITE --current [--as /route]` | Add the screen showing in the tab, as it stands, as a route of a site capture. |
+
+**The walkthrough.** While the simulation is on, every `click`, `type`, `fill`, `select`, `check`, `uncheck`,
+`press`, `upload`, `drag`, `goto`, `back`, `forward` and `reload` on the tab is kept as a step: a screenshot of the
+visible part of the page just before it, the box of the control it acted on, and the requests it set off. `sim off`
+and `sim walkthrough` write the steps, plus the screen showing at that moment as the last one, as one self-contained
+HTML file (no network, works offline). Opened in a browser it shows step 1 with its control highlighted; clicking the
+control, or `→`, shows the next screen; the side panel lists the steps and each step's requests (method, path, how
+it was answered, its source). A value typed into a field whose type, name or label says password, card, security
+code, expiry, one-time code, PIN, social security, IBAN, account or routing number, secret or token, and any value
+made only of 12 or more digits, spaces and dashes, is written as `••••`. The screenshots show the page as it was: the file is as private
+as any capture. Not kept: actions done by hand in the browser, `hover`, and the clicks of `explore --writes` and
+`pilot flow part`.
+
+## QA: measure what is wrong with a page
+
+| Command | Does |
+|---|---|
+| `pilot qa [URL]` | Check a page at each width and list what is measurably wrong, worst first. With a URL: opens it in a background tab of pilot's own, watching console and network from the moment it starts loading, and closes the tab afterwards. Without: the target tab as it is (console and network only while checking; `--reload` reloads it first so the load is included); its own size is restored afterwards. |
+| `  --widths 1440,768,390` | The widths to lay the page out at (default). At 480 and below the page is laid out as on a phone, and tap targets are judged. |
+| `  --links 40` | How many links of the page's own site to fetch (GET, with the page's own session, the body is not read); `0`: none. A link whose address or text looks like log out, sign out, delete, remove, unsubscribe, deactivate, revoke, disconnect, cancel, confirm, approve, reject or reset, or that carries `token=`, `action=` or `/api/`, is never fetched. |
+| `  --out DIR` `--json` | Report folder (default `.pilot/qa/<host>-<path>-<time>/`) / print the report as JSON. |
+
+What it reports, each with the element (role, name, selector) and its box at each width where it was found:
+
+| Kind | Severity | Found when |
+|---|---|---|
+| `overflow-x` | error | the page scrolls sideways; names the outermost elements past the edge |
+| `cut-off-x` | warning | content extends past the right edge but the page does not scroll, so it is cut |
+| `broken-image` | error | an image finished loading with no picture |
+| `leftover-text` | error / warning | `undefined`, `NaN`, `[object Object]`, `Invalid Date`, `{{…}}`, `${…}` or a text that is only `null` is on screen / lorem ipsum |
+| `unnamed-control` | error | a link, button or field announces no name (no text, label, `aria-label`, `alt`, `title`) |
+| `console-error` | error | a console error or an uncaught exception (the browser's own "Failed to load resource" lines are reported as `request-failed`) |
+| `request-failed` | error / warning / note | a request failed or got 5xx / 4xx / a missing favicon |
+| `broken-link` | error | a link of the same site answers 400 or more, or cannot be fetched |
+| `clipped-text` | warning / note | a box that hides its overflow cuts its text / it is shortened on purpose with an ellipsis or a line clamp |
+| `overlap` | warning | text is drawn over other text (not covered by an opaque layer) |
+| `placeholder-only` | warning | a field whose only label is its placeholder |
+| `img-alt` | warning | a visible image without an `alt` attribute |
+| `contrast` | warning | text against a solid background below 4.5:1 (3:1 for large text); text over an image or gradient is not judged |
+| `small-target` | warning | at phone width, a control smaller than 24×24 px that is not laid out as text |
+| `duplicate-id` | warning | an id used by more than one element |
+| `no-title`, `no-lang`, `headings` | warning / note / note | no `<title>` / no `lang` on `<html>` / no visible `h1`, or heading levels that skip |
+
+It writes `QA.md` (every finding with its box per width, what was watched, and what it does not cover), `qa.json`,
+and `screens/wN.png` with `screens/wN-marked.png`, where each finding with a place on the page is boxed in its
+severity's colour and numbered as in the report. A later run of the same address (in the same `.pilot/qa/` folder)
+says how many were fixed, are new and are still there, and names the fixed ones. Console errors and failed requests
+only count as fixed when both runs watched the page load. It does not judge behaviour or parity with an original:
+`pilot verify`, `pilot flow check` and `pilot contract` do; the QA skill combines them.
 
 ## Form flows, part by part
 
@@ -209,6 +260,8 @@ Every drive command also reports what the page set off besides changing itself:
 
 ## Files and safety
 
+- `~/Downloads/pilot/`: the walkthroughs `pilot sim off` and `pilot sim walkthrough` write (screenshots of the page;
+  private). `.pilot/qa/`: the reports of `pilot qa`.
 - `~/.browser-pilot/config.json`: port and pairing key (mode 600). `daemon.log` next to it. In a plugin install the
   extension the browser loads is the copy in `~/.browser-pilot/extension/`, with the key in its `pilot.config.json`.
 - Which tabs are pilot's own, and which tab is pinned, is kept in the extension's session storage: tab ids only, gone

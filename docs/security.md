@@ -37,6 +37,13 @@ keyboard input in the signed-in session.
 It can also open tabs and windows of its own in that profile, and close tabs. A tab it opens has the same signed-in
 session as yours. It closes only tabs it opened; closing one of yours takes an explicit `--force`.
 
+`pilot qa` fetches up to 40 links of the checked page's own site (GET, from inside the page, with its session) to
+find broken ones. A link whose address or text looks like log out, sign out, delete, remove, unsubscribe,
+deactivate, revoke, disconnect, cancel, confirm, approve, reject or reset, or that carries `token=`, `action=` or
+`/api/`, is never fetched; `--links 0` fetches none. A GET that a site wrongly uses to change data could still be
+one of the others: point `pilot qa` at your own app, not at an account whose data must not change.
+`test/qa.sh` checks that a "Log out" link is skipped.
+
 It is driven by commands, and in normal use the commands come from Claude Code following the installed skills.
 The skills tell the model to ask before anything that submits, buys, sends or deletes. **That rule is guidance to
 a model, not a technical control.** The technical controls are listed under
@@ -187,6 +194,8 @@ when the loaded build is older; reload the extension once.
 | Clone kits and site captures | `<project>/.pilot/` | **Confidential.** Page text, screenshots, API response bodies, the site's scripts. |
 | Flow specs | `<project>/.pilot/flowspecs/` | **Confidential.** The labels and choices of a form, its validation messages, **the values that were entered while capturing it** (a password field's value is not kept), the body of the request its submit made, and copies of files that were attached (up to 2 MB each). Capture with test values. |
 | Simulation logs | `<project>/.pilot/sim/`, a kit's `sim/` | Request and answer bodies. Card numbers, security codes and password fields are kept out. |
+| Walkthroughs | `~/Downloads/pilot/` (or `BROWSER_PILOT_DOWNLOADS`) | **Confidential.** Screenshots of every screen of a simulated flow in the signed-in account, the labels of the controls used, and each step's request addresses and how they were answered (no bodies). What was typed is in the labels, except into fields that look like a password, card, security code, expiry, one-time code, PIN, social security, IBAN, account or routing number, secret or token, and values made only of 12 or more digits, which are written as dots; a typed value can still be visible in a later screenshot. Outside the project, so `.pilot/.gitignore` does not cover it. |
+| QA reports | `<project>/.pilot/qa/` | **Confidential** when the page is a signed-in one: full-page screenshots, console messages, request and link addresses. |
 | Pilot's own tabs | The extension's session storage, in the browser profile | Tab ids, handle numbers and the names given with `--name`. No addresses or page content. Cleared when the browser quits. |
 | Saved context | `<project>/.pilot/context/context.json`; outside a project `~/.browser-pilot/context/` | **Private.** Notes; for pages pilot acted on, the address without its query string and the label and locator of each control; the last 60 capture and check commands with their one-line outcome. Mode 600. |
 | List of projects with saved context | `~/.browser-pilot/contexts.json` | Folder paths on this machine. |

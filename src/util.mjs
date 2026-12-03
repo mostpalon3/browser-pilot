@@ -76,6 +76,17 @@ export function buildId() {
   return h.digest('hex').slice(0, 12);
 }
 
+/** Command names close to one that does not exist: a typo, or a guess such as "go" for goto. */
+const SAME = { go: 'goto', navigate: 'goto', nav: 'goto', visit: 'goto', refresh: 'reload', screenshot: 'shot', capture: 'shot', find: 'snap', inspect: 'snap', assert: 'expect', tap: 'click', input: 'type' };
+export function suggest(name, all) {
+  const k = String(name || '').toLowerCase(), out = new Set();
+  const d = (a, b) => { const r = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) r[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) r[i][j] = Math.min(r[i - 1][j] + 1, r[i][j - 1] + 1, r[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return r[a.length][b.length]; };
+  for (const [w, c] of Object.entries(SAME)) if (all.includes(c) && d(k, w) <= (w.length > 4 ? 1 : 0)) out.add(c);
+  for (const c of all) if (k.length > 1 && (c.startsWith(k) || k.startsWith(c) && c.length > 2)) out.add(c);
+  for (const [c, n] of all.map((c) => [c, d(k, c)]).sort((a, b) => a[1] - b[1])) if (n <= Math.max(1, Math.ceil(k.length / 3))) out.add(c);
+  return [...out].slice(0, 3);
+}
+
 export function slugify(s, max = 48) {
   const full = String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');

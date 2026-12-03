@@ -63,6 +63,15 @@ ACCESSIBILITY: MISSING FROM THE REBUILD (often a <div>/<span> standing in for a 
 
 `contract` requests every recorded `GET` from your backend and compares the JSON shapes with the recordings.
 
+To go further than the comparison, QA the page:
+
+```bash
+pilot qa http://localhost:3000/the/page     # console errors, broken links, sideways scrolling, "undefined" on screen …
+```
+
+> In Claude Code: *"QA this page and fix what is wrong."* The `QA` skill runs `pilot qa`, `verify` and the page's
+> flows, fixes each defect in the code, checks each fix again, and ends with a summary of what it fixed.
+
 ## 4. A whole site
 
 ```bash
@@ -87,7 +96,8 @@ plan or role the account does not have.
 pilot sim on                                        # nothing that changes data leaves this tab from here on
 pilot click "#pay"                                  # the request is answered in the browser; the app moves on
 pilot site add SITE --current --as /checkout/done   # keep the screen it reached as a route
-pilot sim off                                       # storage restored, tab reloaded onto the live app
+pilot sim off                                       # storage restored, tab reloaded onto the live app;
+                                                    # the steps are written to ~/Downloads/pilot/ as a walkthrough
 ```
 
 > In Claude Code: *"Show me what the app does after payment, without paying."*
@@ -95,7 +105,8 @@ pilot sim off                                       # storage restored, tab relo
 Each held request is reported with the source of its answer (the server's own earlier answer, a recorded resource
 of the same kind, the fields a GraphQL mutation asks for, or a placeholder marked as one) and with the fields the
 page read from it. Read [what the simulation guarantees](security.md#simulation-guarantees) before relying on it,
-and check `pilot sim status` before clicking anything that pays, submits or deletes.
+and check `pilot sim status` before clicking anything that pays, submits or deletes. The walkthrough that
+`pilot sim off` writes is one HTML file: open it and click through the screens the flow went through.
 
 ## 6. Driving the browser directly
 

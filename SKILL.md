@@ -98,7 +98,8 @@ The step after a payment or a submit that must not happen, UI behind a plan or a
 and error states: use the `flow-sim` skill (`pilot sim on`). It answers the app's requests inside the browser so
 nothing that changes data is sent, tells you where each answer's shape came from and which fields the page read,
 and the screens it reaches are captured with the same `pilot clone` / `pilot site add --current`. Never guess such
-a screen from the code or from similar apps when it can be shown.
+a screen from the code or from similar apps when it can be shown. `pilot sim off` also writes the steps taken as one
+HTML file to click through (`~/Downloads/pilot/`), which is what to hand the user when they asked to *see* the flow.
 
 ### Forms and multi-step flows: one part at a time
 
@@ -192,6 +193,11 @@ recorded (`pilot explore KIT`, or `--states` on a site capture), the same way as
 and checks that the same content appears: `states 1/4 … open`, then a `NOT WORKING` list. `pilot scaffold` mounts
 and wires the states it can place (see `SCAFFOLD.md`); wire the rest before calling the page finished. If a control you can see on the original is missing from `KIT/states/STATES.md`, run
 `pilot explore KIT` again with the page open, or drive it yourself (next section) and build what you observe.
+
+**Finishing a page, or asked to QA one:** use the `QA` skill. It adds what `verify` does not measure
+(`pilot qa URL`: console errors, failed requests, broken links, sideways scrolling, cut or overlapping text,
+`undefined`/`NaN` on screen, unnamed controls, contrast, at every width), walks every flow of the page, fixes what
+it finds, proves each fix with the check that found it, and ends with a summary of the fixes.
 
 ### Captured data is private
 

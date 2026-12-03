@@ -11,6 +11,7 @@ import { TELEMETRY_HOST, TELEMETRY_PATH } from './kitdocs.mjs';
 import { pilotDir, outputBase } from './target.mjs';
 import { sleep, slugify, safeJson } from './util.mjs';
 import { codeValues, gateFields, emptyArrays, clone } from './simlib.mjs';
+import { writeWalkthrough, walkDirShown } from './walkthrough.mjs';
 
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(2, 13);
 const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
@@ -20,7 +21,10 @@ const IDENTITY = /(^|\/)(me|self|session|sessions|user|users\/me|account|profile
 const USAGE = `Usage:
   pilot sim on [--from KIT|SITE|FLOW] [--rules FILE] [--reload]     nothing that changes data leaves this tab any more;
                                                                     the tab stays pilot's target until sim off
-  pilot sim off [--keep|--restore]                                  back to the live app (storage restored, tab reloaded)
+  pilot sim off [--keep|--restore] [--name NAME]                    back to the live app (storage restored, tab reloaded); the
+                                                                    flow that was walked is written as a click-through HTML file
+                                                                    to ${walkDirShown()}/ (--no-walkthrough: not written)
+  pilot sim walkthrough [NAME] [--out FILE|DIR]                     write that click-through file now (the simulation stays on)
   pilot sim status | log [N] [--all] [--json]                       what was held, how it was answered, what the page read
   pilot sim rule 'POST /api/pay' --set status=succeeded             shape an answer   (--status --body --from-call --echo
   pilot sim rule 'GET /api/me' --set plan=pro                        --set --del --empty --merge --delay --hold --fail --trace --once)
@@ -54,6 +58,8 @@ async function on(ctx) {
   if (!/^https?:/.test(info.url)) throw new Error(`Only http(s) pages can be simulated (this tab is ${info.url.slice(0, 60)})`);
   const sim = new Sim(s, { shim: !f['no-shim'], trace: !f['no-trace'], ws: f.ws === 'pass' ? 'pass' : 'hold', restore: !f['no-restore'], ttlMin: f.ttl !== undefined && f.ttl !== true ? Number(f.ttl) : 60, cwd: ctx.cwd });
   sim.dir = path.resolve(ctx.cwd, f.out && f.out !== true ? f.out : path.join(pilotDir(ctx.cwd).dir, 'sim', `${slugify(new URL(info.url).hostname.replace(/^www\./, ''), 40)}-${stamp()}`));
+  // every drive action on this tab becomes a step of a click-through walkthrough of the flow (src/walkthrough.mjs)
+  sim.walk = f['no-walkthrough'] ? null : { steps: [], name: f.name && f.name !== true ? String(f.name) : null };
   for (const d of list(f.from)) sim.loadKit(path.resolve(ctx.cwd, d));
   // Captures of this same site that already sit in the project carry the server's real answers: use them unasked.
   if (!list(f.from).length && !f['no-auto']) for (const d of recentCaptures(ctx.cwd, new URL(info.url).origin)) { try { sim.loadKit(d); sim.sources[sim.sources.length - 1].auto = true; } catch {} }
@@ -82,6 +88,7 @@ async function on(ctx) {
     sim.known.length || f.reload ? '' : '           nothing yet, so a held request can only be answered with a placeholder. `pilot reload` now lets it learn from the requests this page makes itself; `--from KIT` loads a capture.',
     sv ? `  undo     ${Object.keys(sv.l || {}).length + Object.keys(sv.s || {}).length} storage keys and ${sv.cookies.length} cookies remembered: \`pilot sim off\` puts them back and reloads the tab` : '  undo     browser storage is not restored (--no-restore)',
     '  target   this tab stays pilot\'s target while the simulation is on, also when another tab is opened or chosen (other tabs: --tab)',
+    sim.walk ? `  steps    every action on this tab is kept with its screen; \`pilot sim off\` writes them as a click-through HTML file to ${walkDirShown()}/` : '  steps    not kept (--no-walkthrough)',
     sim.opts.ttlMin ? `  ends     by itself after ${sim.opts.ttlMin} min without a pilot command; the page then refuses writes until it is reloaded` : '',
     ...sim.notes.map((n) => '  note     ' + n),
     sim.rules.length ? `  rules    ${sim.rules.length} loaded` : '',
@@ -109,6 +116,9 @@ async function off(ctx) {
   if (!sim) return 'the simulation is already off for this tab';
   const keep = !!ctx.flags.keep, restore = !!ctx.flags.restore, w = sim.log.filter((e) => e.write && /answered here/.test(e.action)).length;
   if (keep && restore) throw new Error('--keep leaves the simulated screen and its storage as they are; --restore puts storage back. Use one of them.');
+  // the walkthrough ends on the screen the flow reached, so it is written before the tab goes back to the live app
+  let walk = null;
+  if (sim.walk && sim.walk.steps.length && !ctx.flags['no-walkthrough']) walk = await writeWalkthrough(s, sim, { name: ctx.flags.name && ctx.flags.name !== true ? String(ctx.flags.name) : null }).catch((e) => ({ error: e.message }));
   const r = await sim.stop({ keep, restore, reason: keep ? 'the simulation was switched off (--keep)' : '' });
   // give the target back: to the tab pinned before `sim on`, else to the active tab
   const pin = ctx.state.pinned;
@@ -124,7 +134,15 @@ async function off(ctx) {
   if (keep) L.push('kept     the tab still shows the simulated screen. It refuses to send anything that changes data until it is reloaded; browser storage was left as the page changed it.');
   else { const x = r.restored; L.push(`restored ${!x ? 'nothing to restore' : x.error ? 'could not restore storage: ' + x.error : x.skipped ? x.skipped : `${x.storage} storage key${x.storage === 1 ? '' : 's'} and ${x.cookies} cookie${x.cookies === 1 ? '' : 's'} put back`}; the tab was reloaded and shows the live app again`); }
   if (sim.log.length) { sim.save(sim.dir); L.push(`log      ${path.join(sim.dir, 'SIM.md')}`); }
+  if (walk) L.push(walkLine(walk));
   return L.join('\n');
+}
+
+/** The line that says where a walkthrough went. */
+function walkLine(w) {
+  if (!w) return 'walkthrough  not written: no action was taken under the simulation';
+  if (w.error) return `walkthrough  NOT written: ${w.error}`;
+  return `walkthrough  ${w.file}\n             ${w.steps} step${w.steps === 1 ? '' : 's'}, ${w.screens} screens, ${(w.bytes / 1048576).toFixed(1)} MB. Open it in a browser and click the highlighted control to go on. It holds screenshots of this page: keep it private.`;
 }
 
 async function logCmd(ctx, s) {
@@ -338,12 +356,20 @@ export const commands = {
     if (a === 'values') return valuesCmd(ctx);
     if (a === 'flags') return flagsCmd(ctx);
     const t = await ctx.target(), s = t.session;
-    if (a === 'status') { if (!s.state.sim) return 'the simulation is off for this tab (pilot sim on)'; await s.state.sim._beat().catch(() => {}); return s.state.sim.statusText(); }
+    if (a === 'status') { if (!s.state.sim) return 'the simulation is off for this tab (pilot sim on)'; const sim = s.state.sim; await sim._beat().catch(() => {}); return sim.statusText() + (sim.walk ? `\n  steps    ${sim.walk.steps.length} kept for the walkthrough (pilot sim walkthrough, or written by pilot sim off)` : ''); }
     if (a === 'log') return logCmd(ctx, s);
     if (a === 'rule' || a === 'rules' || a === 'unrule') return ruleCmd(ctx, s);
     if (a === 'release') { const n = need(ctx, s).release(ctx.args[1] || 'all'); return `released ${n} held request${n === 1 ? '' : 's'}${s.state.sim._gates().length ? ' and every write that was waiting in the page' : ''}`; }
     if (a === 'state') return stateCmd(ctx, t);
     if (a === 'mark') { const sim = need(ctx, s); await s.call('markVisible'); sim.stateMark = sim.log.length; return 'marked: `pilot sim state KIT NAME` will save what appears from here on'; }
+    if (a === 'walkthrough') {
+      const sim = need(ctx, s);
+      if (!sim.walk) return 'steps are not being kept for this simulation (it was started with --no-walkthrough)';
+      if (!sim.walk.steps.length) return 'nothing to write yet: no action has been taken on this tab since `pilot sim on` (click, type, press, goto …)';
+      if (ctx.args[1]) sim.walk.name = String(ctx.args[1]);
+      const o = ctx.flags.out && ctx.flags.out !== true ? path.resolve(ctx.cwd, String(ctx.flags.out)) : null;
+      return walkLine(await writeWalkthrough(s, sim, { out: o })) + '\n         the simulation is still on; later steps are added to the file `pilot sim off` writes';
+    }
     if (a === 'save') { const sim = need(ctx, s); await sim._beat().catch(() => {}); const d = sim.save(ctx.args[1] ? path.join(path.resolve(ctx.cwd, ctx.args[1]), 'sim') : sim.dir); return `saved    ${path.join(d, 'SIM.md')} · rules.json · log.json`; }
     throw new Error(`Unknown: pilot sim ${a}\n${USAGE}`);
   },

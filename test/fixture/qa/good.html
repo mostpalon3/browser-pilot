@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QA fixture: a clean page</title>
+<!-- Invented content. `pilot qa` must find no error and no warning here (test/qa.sh). -->
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; padding: 24px; color: #1a1a1a; background: #fff; }
+  form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; max-width: 100%; }
+  label { display: block; font-size: 14px; }
+  input { font: inherit; padding: 8px 10px; max-width: 100%; }
+  button { font: inherit; padding: 10px 16px; }
+</style>
+</head>
+<body>
+<h1>Your order</h1>
+<p>Two items, delivered on Friday.</p>
+<img src="../img/a.svg" alt="Product photo" width="120" height="80">
+<form onsubmit="return false">
+  <div><label for="email">Email</label><input id="email" type="email" autocomplete="email"></div>
+  <button type="button">Continue</button>
+</form>
+<p><a href="/qa/bad.html">Another page</a></p>
+</body>
+</html>

@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"; PILOT="$ROOT/scripts/pilot"; TMP="$(mk
 export BROWSER_PILOT_HOME="$TMP/home" BROWSER_PILOT_PORT="${BROWSER_PILOT_PORT:-17587}" BROWSER_PILOT_NO_CONTEXT=1
 BROWSER="${BROWSER_BIN:-/Applications/Brave Browser.app/Contents/MacOS/Brave Browser}"
 [ -x "$BROWSER" ] || { echo "Set BROWSER_BIN to a Chromium-based browser that accepts --load-extension"; exit 2; }
-cleanup() { "$PILOT" stop >/dev/null 2>&1 || true; kill "${SITE_PID:-}" "${BR_PID:-}" 2>/dev/null || true; rm -rf "$TMP"; }
+cleanup() { "$PILOT" stop >/dev/null 2>&1 || true; kill "${SITE_PID:-}" "${BR_PID:-}" "${WALK_PID:-}" 2>/dev/null || true; rm -rf "$TMP"; }
 trap cleanup EXIT
 node "$ROOT/test/server.mjs" $SP >/dev/null 2>&1 & SITE_PID=$!; disown $SITE_PID 2>/dev/null || true
 "$PILOT" status >/dev/null 2>&1 || true
@@ -72,6 +72,7 @@ check "still nothing reached the server"                    "writes=$(sent)" '^w
 
 # ---- 5. switching off, and being cut off
 out=$("$PILOT" sim off 2>&1);                               check "off restores and reloads"                        "$out" 'the tab was reloaded and shows the live app again'
+check "… and writes the flow as a walkthrough to click through" "$out" 'walkthrough +.*/Downloads/pilot/.*\.html'
 out=$("$PILOT" sim variants "$TMP/kit" 2>&1)
 check "loading, empty and error variants are captured"      "$out" '3 variants: loading-api-cart, empty-api-cart, error-api-cart'
 "$PILOT" sim on >/dev/null 2>&1
@@ -87,6 +88,7 @@ check "control: without the simulation the same click does reach the server" "wr
 out=$("$PILOT" sim values accountType 2>&1);                check "values in a list kept in a constant are found"  "$out" '"CARD" +×1 +one of a list'
 "$PILOT" eval "localStorage.setItem('bp-test', 'before'); 1" >/dev/null 2>&1
 out=$("$PILOT" sim on 2>&1);                               check "sim on says the tab stays the target"           "$out" "target +this tab stays pilot's target"
+check "… and that every action is kept for the walkthrough" "$out" 'steps +every action on this tab is kept with its screen'
 "$PILOT" open "$B/index.html" --keep-target >/dev/null 2>&1      # another tab comes to the front, as when the user opens one
 check "… and commands stay on it while another tab is active" "$("$PILOT" eval 'location.pathname' 2>&1)" '^/shop.html$'
 "$PILOT" close --all >/dev/null 2>&1
@@ -116,5 +118,32 @@ check "… and the target follows the active tab again"       "$("$PILOT" status
 out=$("$PILOT" sim off --restore 2>&1)
 check "off --restore puts storage back after a send"        "$out" 'restored [1-9][0-9]* storage keys? and'
 check "… to what it was before"                             "$("$PILOT" eval "localStorage.getItem('bp-test')" 2>&1)" 'before'
+
+# ---- 7. the walkthrough: what was done under the simulation, as one HTML file that is clicked through like the app
+"$PILOT" goto "$B/shop.html" >/dev/null 2>&1
+"$PILOT" sim on >/dev/null 2>&1; w7=$(sent)
+"$PILOT" fill 'input[name=note]' '4242 4242 4242 4242' >/dev/null 2>&1
+"$PILOT" click '#pay' >/dev/null 2>&1; sleep 0.5
+out=$("$PILOT" sim walkthrough "card payment" 2>&1)
+check "a walkthrough can be written while the simulation is on" "$out" 'walkthrough +.*/Downloads/pilot/127-0-0-1-[0-9]+-card-payment-[0-9-]+\.html'
+check "… with each step and the screen the flow ended on"  "$out" '2 steps, 3 screens'
+out=$("$PILOT" sim off --name checkout 2>&1)
+check "sim off writes the walkthrough of the flow"          "$out" 'walkthrough +.*/Downloads/pilot/127-0-0-1-[0-9]+-checkout-[0-9-]+\.html'
+file=$(echo "$out" | sed -n 's/^walkthrough *\(.*\.html\)$/\1/p')
+check "it is in pilot's Downloads folder (here the isolated home's)" "$file" "^$BROWSER_PILOT_HOME/Downloads/pilot/"
+check "the card number typed during the flow is not in it" "found=$(sed -E 's#data:image/jpeg;base64,[A-Za-z0-9+/=]+##g' "$file" | grep -c '4242' || true)" '^found=0$'
+check "… the step shows that a value was typed, hidden"    "$(grep -o 'Fill [^"]*' "$file" | head -1)" 'Fill .*••••'
+WP=$((SP + 3))
+node -e "const h=require('http'),f=require('fs'),p=require('path'),d=process.argv[1];h.createServer((q,r)=>{const x=p.join(d,decodeURIComponent(q.url.split('?')[0]));if(!x.startsWith(d)||!f.existsSync(x)||f.statSync(x).isDirectory()){r.writeHead(404);return r.end()}r.writeHead(200,{'content-type':'text/html; charset=utf-8'});f.createReadStream(x).pipe(r)}).listen(+process.argv[2],'127.0.0.1')" "$(dirname "$file")" $WP >/dev/null 2>&1 & WALK_PID=$!; disown $WALK_PID 2>/dev/null || true
+sleep 0.5
+"$PILOT" open "http://127.0.0.1:$WP/$(basename "$file")" >/dev/null 2>&1
+check "the file opens on the first step"                    "$("$PILOT" text '.bar' 2>&1)" 'Step 1 of 2'
+"$PILOT" click '[data-hot]' >/dev/null 2>&1
+check "clicking the highlighted control goes on to the next screen" "$("$PILOT" text '.bar' 2>&1)" 'Step 2 of 2'
+check "… which lists the requests that step set off"        "$("$PILOT" text '#reqs' 2>&1)" 'POST /api/payments · not sent, answered here'
+"$PILOT" click '[data-hot]' >/dev/null 2>&1
+check "the last screen is the one the flow ended on"        "$("$PILOT" text '.bar' 2>&1)" 'End of the flow'
+check "nothing in it reached the server"                    "writes=$(( $(sent) - w7 ))" '^writes=0$'
+"$PILOT" close --all >/dev/null 2>&1
 "$PILOT" detach >/dev/null 2>&1 || true
 [ $fail = 0 ] && echo "ALL PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

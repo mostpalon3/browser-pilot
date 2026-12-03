@@ -9,8 +9,38 @@ the browser's extensions page in every profile.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
+No change to the extension's code; its version follows the plugin's. Reloading it is not needed.
+
 ### Added
 
+- **A walkthrough of every simulated flow, as one HTML file to click through.** While `pilot sim` is on, each
+  `click`, `type`, `fill`, `select`, `check`, `uncheck`, `press`, `upload`, `drag`, `goto`, `back`, `forward` and
+  `reload` on the tab is kept with a screenshot of the screen it was done on. `pilot sim off` writes them to
+  `~/Downloads/pilot/<host>-<name>-<time>.html`: open it, click the highlighted control and the next screen comes
+  up, the way the app went, with each step's requests and how they were answered; the last screen is where the flow
+  ended. No network access, works offline. Typed passwords, card numbers and codes are written as `••••`.
+  - `pilot sim walkthrough [NAME] [--out FILE|DIR]` writes it without ending the simulation; `pilot sim off --name
+    NAME` names it; `--no-walkthrough` (on `sim on` or `sim off`) skips it. `BROWSER_PILOT_DOWNLOADS` changes the
+    folder. `pilot sim status` counts the steps kept.
+  - The flow-sim skill hands this file to the user when they asked to see what comes next.
+- **`pilot qa`: a quality sweep of a page at several widths** (default 1440, 768, 390). It reports, worst first and
+  each with its element and box: sideways scrolling and content cut at the edge, images that did not load, text cut
+  off by its box or drawn over other text, `undefined` / `NaN` / `[object Object]` / `{{…}}` on screen, controls
+  without a name, fields with only a placeholder, images without `alt`, low contrast, small tap targets at phone
+  width, duplicate ids, a missing title or `lang`, skipped headings, console errors, failed requests, and same-site
+  links that are broken (fetched with GET; links that could end the session are never fetched). With a URL it
+  watches the page load in a background tab of its own. Writes `QA.md`, `qa.json` and numbered, boxed screenshots
+  to `.pilot/qa/`, and the next run of the same page lists what was fixed.
+- **The `QA` skill** (`/QA`, `/pilot:QA` in the plugin): checks a page, route or flow of the codebase's app against
+  its reference (a kit, a site capture, a flow spec, or measurable quality only), drives every flow, fixes the cause
+  of each defect, proves each fix with the check that found it, re-runs everything at every width, and ends with a
+  summary of the fixes in the chat. A bug someone describes is reproduced, fixed and re-run the same way. `pilot
+  setup` links it into `~/.claude/skills/qa`; run `./install.sh` again to get it on a script install.
+- `test/qa.sh` (a fixture page with one of each defect, a clean page, and the comparison with the previous run) and
+  a walkthrough section in `test/sim.sh` (the typed card number is not in the file; the file is clicked through in
+  the browser).
 - **Install as a Claude Code plugin.** The repository is now also a plugin and a plugin marketplace
   (`.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`): install it from your organisation's plugin
   library, or with `claude plugin marketplace add mostpalon3/browser-pilot` and
@@ -23,7 +53,8 @@ the browser's extensions page in every profile.
   - The skills give Claude the command's full path through `${CLAUDE_SKILL_DIR}`, which works in both kinds of
     install.
 - `test/install.sh` installs a copy of the working tree as a plugin and with `./install.sh` in throwaway home
-  folders and checks what each leaves behind (22 checks, no browser needed).
+  folders and checks what each leaves behind (25 checks, no browser needed), including that every skill's
+  description fits the 1024 characters claude.ai accepts.
 - **Form flows, part by part: `pilot flow`.** A multi-step form is taken from the original one part at a time and a
   rebuild is checked one part at a time, so that nothing about the flow has to be guessed.
   - `pilot flow start NAME`, then for each step `pilot flow part "NAME" --next BUTTON`: records the fields with the
@@ -116,6 +147,10 @@ the browser's extensions page in every profile.
 
 ### Fixed
 
+- **The `QA`, `flow-sim` and `scaffold` skills each carry their own `pilot` launcher** (`skills/NAME/pilot`) and
+  tell Claude to run `"${CLAUDE_SKILL_DIR}/pilot"` when `pilot` is not on `PATH`. The path they gave before,
+  `${CLAUDE_SKILL_DIR}/../../scripts/pilot`, only works when the `../..` is resolved after following the skill's
+  link; in a first QA run Claude shortened it by hand to `~/.claude/scripts/pilot`, which does not exist.
 - `design/outline.txt` and each section's `outline.txt` left out everything inside a `display: contents` element
   (a nav's buttons wrapped in one, for instance). Its children now take its place in the outline.
 - `pilot snap` left out a text of one character, so a value such as `5` on a review screen was missing. One

@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QA fixture: a page with known defects</title>
+<!-- Invented content. Each defect below is one that `pilot qa` must find; test/qa.sh checks them by name. -->
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; padding: 24px; color: #222; background: #fff; }
+  .wide { width: 620px; height: 40px; background: #eef; }                       /* wider than a phone */
+  .clip { width: 140px; height: 22px; overflow: hidden; white-space: nowrap; }   /* cuts its own text */
+  .stack { position: relative; height: 60px; }
+  .stack span { position: absolute; left: 0; top: 0; font-size: 18px; }       /* two labels on one spot */
+  .faint { color: #c8c8c8; }                                                    /* too light on white */
+  .tiny { display: inline-block; width: 14px; height: 14px; padding: 0; border: 1px solid #999; background: #fff; }
+</style>
+</head>
+<body>
+<h2>Order summary</h2>
+<img src="../img/missing-logo.png" alt="Shop logo">
+<img src="../img/a.svg" width="40" height="40">
+<div class="wide">A banner that is wider than a phone screen</div>
+<div class="clip">A long label that does not fit in its box at all</div>
+<div class="stack"><span>Delivery date</span><span>Payment method</span></div>
+<p>Total: <span id="total">$NaN</span></p>
+<p id="greet">Hello undefined</p>
+<p class="faint">Faint text that is hard to read</p>
+<button class="icon"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 2h12v12H2z"/></svg></button>
+<input type="search" placeholder="Search orders">
+<button class="tiny" aria-label="Close"></button>
+<div id="dup">one</div><div id="dup">two</div>
+<p><a href="/qa/nope.html">A page that is missing</a> · <a href="/qa/good.html">A page that exists</a> · <a href="/logout">Log out</a></p>
+<script>
+  console.error('qa fixture: the order total could not be computed');
+  fetch('/api/reports');
+  setTimeout(() => { null.boom; }, 0);
+</script>
+</body>
+</html>

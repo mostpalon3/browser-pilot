@@ -13,7 +13,7 @@ pilot scaffold SITE            # 2. write all of them into this codebase, in its
 pilot site verify SITE         # 3. render every route of the rebuild and compare it with its capture
 ```
 
-`pilot` is the Browser Pilot CLI (`"${CLAUDE_SKILL_DIR}/../../scripts/pilot"` if it is not on PATH). If
+`pilot` is the Browser Pilot CLI (`"${CLAUDE_SKILL_DIR}/pilot"` if it is not on PATH: run that path exactly as written, quoted). If
 `pilot status` shows no browser, follow the clone skill's setup first. `pilot help COMMAND` (or
 `pilot COMMAND --help`) prints one command's options and runs nothing: use it instead of reading the source.
 
@@ -215,6 +215,9 @@ are the work the generator cannot do:
    matches one, rename generated component and field names, split or join files to fit size rules.
 4. Re-run `pilot site verify SITE` after each round. Stop when every route passes and the ledger's other
    columns are done or explicitly out of scope.
+5. Then QA the routes that matter with the `QA` skill: it measures what `site verify` does not (console errors,
+   failed requests, broken links, sideways scrolling at phone width, `undefined` on screen), walks each flow, and
+   proves each fix.
 
 ## Rules
 

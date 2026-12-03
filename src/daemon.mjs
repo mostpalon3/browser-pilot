@@ -2,7 +2,7 @@
 // Listens on 127.0.0.1 only. CLI calls need the token from ~/.browser-pilot/config.json; browsers cannot forge them.
 import http from 'node:http';
 import { Bridge, isInternalUrl } from './bridge.mjs';
-import { ensureConfig, buildId, readBody, safeJson, parseArgs, sleep } from './util.mjs';
+import { ensureConfig, buildId, readBody, safeJson, parseArgs, sleep, suggest } from './util.mjs';
 import { handleOf } from './tabs.mjs';
 import { logged } from './context.mjs';
 
@@ -18,7 +18,7 @@ const BOOLS = ['reload', 'full', 'bg', 'main', 'json', 'clear', 'enter', 'all', 
   'echo', 'fail', 'trace', 'once', 'hold', 'send-to-server', 'current', 'writes', 'strict', 'retry', 'gone', 'open-routes', 'live-timers', 'no-forms', 'no-carousels', 'right', 'always', 'mobile', 'nested',
   'mine', 'window', 'keep-target', 'delete', 'diff', 'reuse', 'projects', 'hashed-classes', 'tree', 'summary', 'no-probe', 'buttons-only'];
 // Commands that run for minutes: their start, progress and end go to the daemon log, so a run can be read afterwards.
-const LONG = new Set(['site', 'crawl', 'clone', 'scaffold', 'explore', 'verify', 'contract', 'record']);
+const LONG = new Set(['site', 'crawl', 'clone', 'scaffold', 'explore', 'verify', 'contract', 'record', 'qa']);
 const MULTI = ['set', 'del', 'from'];
 
 const NO_BROWSER = `No browser is connected to Browser Pilot.
@@ -26,7 +26,7 @@ const NO_BROWSER = `No browser is connected to Browser Pilot.
   - Already installed? Click the Browser Pilot toolbar icon and switch on "Allow Claude to connect".`;
 
 const commands = {};
-for (const mod of ['control', 'clone', 'verify', 'flow', 'target', 'scaffold', 'site', 'simcmd', 'context', 'query', 'flowspec']) {
+for (const mod of ['control', 'clone', 'verify', 'flow', 'target', 'scaffold', 'site', 'simcmd', 'context', 'query', 'flowspec', 'qa']) {
   try { Object.assign(commands, (await import(`./${mod}.mjs`)).commands); }
   catch (e) { console.error(`[daemon] module ${mod} failed to load:`, e.stack || e); }
 }
@@ -143,7 +143,7 @@ const server = http.createServer(async (req, res) => {
       const fn = commands[name];
       res.writeHead(200, { 'content-type': 'application/x-ndjson' });
       const emit = (o) => { try { res.write(JSON.stringify(o) + '\n'); } catch {} };
-      if (!fn) { emit({ ok: false, error: `Unknown command "${name}". Run: pilot help` }); return res.end(); }
+      if (!fn) { const near = suggest(name, Object.keys(commands).filter((k) => !k.startsWith('_'))); emit({ ok: false, error: `Unknown command "${name}".${near.length ? ` Did you mean: ${near.map((c) => 'pilot ' + c).join(', ')}?` : ''} All commands: pilot help` }); return res.end(); }
       const { _: args, flags } = parseArgs(rest, BOOLS, name === 'sim' ? MULTI : []);
       // PILOT_TAB / PILOT_BROWSER in the caller's environment: its own default target, so several agents can each keep
       // working in their own tab without passing --tab every time and without sharing one pinned tab.

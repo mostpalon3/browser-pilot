@@ -25,12 +25,13 @@ Check counts are the numbers of `ok` lines a passing run prints.
 |---|---|---|
 | `test/smoke.sh` | 7 | Snapshot refs, a clone whose mirror is at least 99.5% pixel-identical, API recording, `verify` passing on the mirror, accessibility comparison, a component clone, the codebase profiler. |
 | `test/scaffold.sh` | 19 | A three-route site is captured, generated as static files (with readable class names, colour variables, and `--hashed-classes` for the short names) and as Next.js + Tailwind + TypeScript, existing files are not overwritten, shared sections are written once, repeated cards become one template, breakpoints and theme tokens are used. |
-| `test/sim.sh` | 50 | Under simulation no write reaches a server that records everything it receives, including from a cross-site frame, over a WebSocket and after the daemon is killed; answers carry their source; gated UI, held states, variants and storage restore work. A rule's answer reaches a cross-origin request with its CORS preflight left alone; commands stay on the simulated tab while another tab is in front; storage after `--send-to-server` is kept, or restored with `--restore`; values in a constant list are found; long addresses keep their end; content-blocker refusals are not reported as page errors. |
+| `test/sim.sh` | 63 | Under simulation no write reaches a server that records everything it receives, including from a cross-site frame, over a WebSocket and after the daemon is killed; answers carry their source; gated UI, held states, variants and storage restore work. A rule's answer reaches a cross-origin request with its CORS preflight left alone; commands stay on the simulated tab while another tab is in front; storage after `--send-to-server` is kept, or restored with `--restore`; values in a constant list are found; long addresses keep their end; content-blocker refusals are not reported as page errors. The walkthrough of a simulated flow is written while the simulation is on and by `sim off`, into the isolated home's `Downloads/pilot`; a card number typed during the flow is not in it; opened in the test browser, it starts at step 1, the highlighted control leads to step 2 with that step's requests, and then to the screen the flow ended on. |
 | `test/forms.sh` | 45 | A four-step form is driven to its confirmation and the server received exactly the typed values: nested fieldsets, a group a radio reveals, a select that fills another, validation messages, added and removed rows, a listbox that is not a `<select>` by mouse and by keyboard, a date and a slider (and the refusal of a value they do not take), a form inside a same-origin iframe, a field in a shadow root, a dialog with its own form, a file, a contenteditable, going back and forward. Under `pilot sim on` the same submit shows the confirmation and the server receives nothing. |
 | `test/verify.sh` | 21 | `verify` calls a much shorter rebuild partial and gives the `--clip` to use; the clipped band passes; a button without the original's inner span is not a difference and a wrong colour on it still is. `query` finds elements by text, tag and attribute, with inherited text style, the parent's box and position, in under 1.5 KB for one element. |
 | `test/flow.sh` | 47 | A four-part form is captured as a flow spec under a simulation: fields inside nested groups, a frame and a shadow root; a radio that reveals a group and a select that fills another; the messages for an empty part and for wrong values, each at its own field; the way through; the held request with 23 of 25 values traced to an entry. The check passes the unchanged form and fails six wrong builds at the right part: a reworded message, a lost fieldset, other choices in a dependent list, a missing field, a part that lets an empty form through, and a request with a renamed field and a wrong type. The server receives nothing. |
+| `test/qa.sh` | 28 | `pilot qa` on a fixture page with one of each defect finds each by kind and element (a sideways scroll and a small tap target only at 390 px), skips a "Log out" link and does not report it, watches the page load, writes the report and a marked screenshot per width, and closes its tab; a clean page gives no error and no warning; after a fix, the next run of the same page lists it as fixed and restores the tab's size. |
 | `test/hidden.sh` | 9 | Capturing and driving a background tab and a minimised window. Opens a visible browser window. |
-| `test/install.sh` | 22 | A copy of the working tree installed as a plugin (in a versioned folder under `~/.claude/plugins/cache`) links nothing, keeps the extension and its key in `~/.browser-pilot/extension`, writes nothing into its own folder, prints the command's full path, and after an update to a new folder the same extension folder has the new files. Installed with `./install.sh`, it links the three skills and `pilot`, and names them `/clone`, `/scaffold` and `/flow-sim`; the plugin is called `pilot`. It replaces a `~/.local/bin/pilot` link left by the `bin/pilot` layout, leaves a link to another program alone, and can run twice. Uses throwaway home folders; no browser. |
+| `test/install.sh` | 25 | A copy of the working tree installed as a plugin (in a versioned folder under `~/.claude/plugins/cache`) links nothing, keeps the extension and its key in `~/.browser-pilot/extension`, writes nothing into its own folder, prints the command's full path, and after an update to a new folder the same extension folder has the new files. Installed with `./install.sh`, it links the four skills and `pilot`, and names them `/clone`, `/scaffold`, `/flow-sim` and `/QA`; the plugin is called `pilot`. Each skill's own `pilot` runs in both layouts, no skill text sends Claude through `../..`, and every skill's description fits the 1024 characters claude.ai accepts. It replaces a `~/.local/bin/pilot` link left by the `bin/pilot` layout, leaves a link to another program alone, and can run twice. Uses throwaway home folders; no browser. |
 | `test/context.sh` | 42 | A control pilot acted on is remembered by a steady locator and one that nothing tells apart is not; typed text, a password and a query string are not in the store; notes; `snap --diff` is shorter than the snapshot; `clone --reuse` does not capture again; a check result and the last commands show in the briefing; a new daemon acts on a remembered control without a snapshot; a locator that stops matching is forgotten; `off` stops saving; `--delete` removes the store and leaves the capture. |
 | `test/tabs.sh` | 49 | Pilot opens tabs of its own (one, several, named, in a new window), drives four at once, picks up tabs opened by a link and by `window.open` from a background tab, does not take over a tab it did not cause, answers alert, confirm and prompt, fills file inputs, refuses to close a tab it did not open, still knows its tabs and its target after the daemon restarts, and captures a page that raises dialogs while loading. |
 
@@ -41,6 +42,12 @@ real application.
 
 These paths exist in the code and have not been run against the situation they are for:
 
+- the walkthrough of a flow in a real application, and of a single-page app whose screen changes without a page
+  load (the test uses the fixture shop); its `select`, `upload`, `drag`, `back` and `forward` steps (the tests use
+  `fill`, `click`, `goto` and `reload`); a long flow (the size grows by one screenshot per step);
+- `pilot qa` on a real application (the test uses the two fixture pages), with `--reload` on the target tab, and on
+  a page behind a sign-in;
+- the `QA` skill end to end: it has been loaded and listed (`/QA`, `/pilot:QA`), not yet used on a codebase;
 - setup and connecting the browser after installing the plugin from an organisation's library (one teammate
   installed it from a library and its skills were listed; the rest was exercised only with a plugin installed by
   `claude plugin marketplace add` from a local folder into a throwaway Claude Code configuration, and one session
@@ -178,6 +185,22 @@ Technical:
 - Sites that verify their own built-in functions may detect the in-page part. `--no-shim` keeps only the network
   part, which gives up WebSocket holding, read tracing and the protection that applies when the simulation is cut
   off.
+- The walkthrough shows the visible part of each screen (the viewport), not the whole page; what was below the fold
+  at a step is not in it. Clicks made by hand in the browser, `hover`, and the clicks of `explore --writes` and
+  `pilot flow part` are not steps. A simulation that ends without `pilot sim off` (stopped daemon, idle limit) writes
+  no walkthrough.
+
+## QA sweep
+
+- `pilot qa` checks the page's own document: elements inside an `<iframe>` or a shadow root are not scanned
+  (their requests and console errors are still seen).
+- Contrast is judged against the nearest solid background only; text over an image or a gradient is not judged.
+  Opacity is taken from the element itself, not from its ancestors.
+- Overlapping text is found from text rectangles; two layers of text meant to sit on one spot are reported too.
+- Links are checked with GET from inside the page, at most 40 by default; a site that changes data on a GET to an
+  address not caught by the list of risky words would see that request.
+- Behaviour is not judged: an unresponsive button or a wrong total that is a well-formed number is found by driving
+  the page (the QA skill does), not by the sweep.
 
 ## Distribution
 

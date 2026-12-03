@@ -9,20 +9,20 @@ removing it. For a first walk through the features, continue with [Getting start
 |---|---|
 | Node.js | Version 20 or newer. Browser Pilot installs no npm packages. |
 | Browser | A Chromium-based browser, version 120 or newer, that can load an unpacked extension: Brave, Chrome, Edge, Arc. |
-| Claude Code | Needed to use the three skills. The `pilot` command works without it. |
+| Claude Code | Needed to use the four skills. The `pilot` command works without it. |
 | Git | For a script install, and for a plugin installed from the repository rather than from your organisation's library. |
 | Operating system | macOS is the tested platform. See the [support matrix](limitations.md#support-matrix). |
 
 ## Install
 
-Browser Pilot installs in one of two ways. Both give the same three skills and the same `pilot` command, and both
+Browser Pilot installs in one of two ways. Both give the same four skills and the same `pilot` command, and both
 end with the same manual step: loading the extension in the browser.
 
 | | As a Claude Code plugin | With the installer script |
 |---|---|---|
 | Suits | People who use Browser Pilot through Claude Code | Working on Browser Pilot itself, or using `pilot` in a terminal |
 | Where the code comes from | Claude Code installs it, from your organisation's plugin library or from the repository | `git clone` |
-| The skills | Loaded by Claude Code from the plugin, as `/pilot:clone`, `/pilot:scaffold` and `/pilot:flow-sim` | Linked into `~/.claude/skills/`, as `/clone`, `/scaffold` and `/flow-sim` |
+| The skills | Loaded by Claude Code from the plugin, as `/pilot:clone`, `/pilot:scaffold`, `/pilot:flow-sim` and `/pilot:QA` | Linked into `~/.claude/skills/`, as `/clone`, `/scaffold`, `/flow-sim` and `/QA` |
 | The `pilot` command | Not put on `PATH`. The skills give Claude its full path inside the plugin. | Linked into `~/.local/bin/` |
 | The extension folder to load | `~/.browser-pilot/extension`, a copy that stays where it is when the plugin updates | `extension/` in the repository |
 | Updating | Claude Code updates the plugin | `git pull` |
@@ -76,7 +76,7 @@ folder, then install again.
 
 ```
 paired   key stored in /Users/you/.browser-pilot/config.json (this Mac only, mode 600)
-plugin   skills come from the Claude Code plugin; the command is "/Users/you/.claude/plugins/cache/browser-pilot/pilot/0.3.0/scripts/pilot"
+plugin   skills come from the Claude Code plugin; the command is "/Users/you/.claude/plugins/cache/browser-pilot/pilot/0.4.0/scripts/pilot"
 
 One step left, once per browser profile (about 30 seconds):
   1. In Brave/Chrome open   brave://extensions   or   chrome://extensions
@@ -97,8 +97,8 @@ The installer:
 
 1. generates a pairing key and stores it, with the port, in `~/.browser-pilot/config.json` (readable by your user
    only), and writes the copy the extension reads to `extension/pilot.config.json` (ignored by git);
-2. links the skills into `~/.claude/skills/` (in folders named `browser-pilot`, `site-scaffold` and `flow-sim`),
-   where Claude Code lists them as `/clone`, `/scaffold` and `/flow-sim`;
+2. links the skills into `~/.claude/skills/` (in folders named `browser-pilot`, `site-scaffold`, `flow-sim` and
+   `qa`), where Claude Code lists them as `/clone`, `/scaffold`, `/flow-sim` and `/QA`;
 3. links the `pilot` command into `~/.local/bin/` (creating the folder if needed), and says so when that folder is
    not on your `PATH`. A link left there that leads nowhere, such as one to `bin/pilot` from before the command moved
    to `scripts/pilot`, is replaced;
@@ -111,6 +111,7 @@ paired   key stored in /Users/you/.browser-pilot/config.json (this Mac only, mod
 skill    /clone linked at /Users/you/.claude/skills/browser-pilot
 skill    /scaffold linked at /Users/you/.claude/skills/site-scaffold
 skill    /flow-sim linked at /Users/you/.claude/skills/flow-sim
+skill    /QA linked at /Users/you/.claude/skills/qa
 command  /Users/you/.local/bin/pilot
 
 One step left, once per browser profile (about 30 seconds):
@@ -153,8 +154,8 @@ browser  b1  Brave 156  (8 tabs, via extension)
 A `browser` line means the installation is complete. If it reports that no browser is connected, see
 [Troubleshooting](troubleshooting.md#no-browser-is-connected).
 
-In Claude Code, start a new session. The skills `clone`, `scaffold` and `flow-sim` are listed (as
-`/pilot:clone` and so on in a plugin install), and Claude uses them when you ask for something they cover ("clone
+In Claude Code, start a new session. The skills `clone`, `scaffold`, `flow-sim` and `QA` are listed
+(as `/pilot:clone` and so on in a plugin install), and Claude uses them when you ask for something they cover ("clone
 this page into the app").
 
 ## The `pilot` command is not found
@@ -209,6 +210,8 @@ Browser Pilot works without configuration. These are the files and settings that
 | `<repository>/extension/pilot.config.json` | The copy of port and key that the extension reads, in a script install. Ignored by git. Rewritten by any `pilot` command when it differs from the config. |
 | `~/.browser-pilot/extension/` | In a plugin install: the copy of the extension the browser loads, with its `pilot.config.json`. Any `pilot` command refreshes the files from the installed plugin version. |
 | `<project>/.pilot/context/context.json` | What pilot saved about that project for later sessions: notes, known controls, a log. See [Saved context](user-guide.md#saved-context-picking-up-where-the-last-session-stopped). |
+| `~/Downloads/pilot/` | The walkthroughs `pilot sim off` writes: one HTML file per simulated flow, with screenshots of the page. Created when the first one is written. |
+| `<project>/.pilot/qa/` | The reports of `pilot qa`: `QA.md`, `qa.json` and the screenshots of each run. |
 | `~/.browser-pilot/contexts.json`, `~/.browser-pilot/context/` | The list of projects that have saved context; the store used outside a project. |
 
 | Environment variable | Effect |
@@ -217,6 +220,7 @@ Browser Pilot works without configuration. These are the files and settings that
 | `BROWSER_PILOT_HOME` | A different home folder. This creates an isolated instance with its own key, port, daemon and its own copy of the extension in `$BROWSER_PILOT_HOME/extension`. Used by the tests. |
 | `BROWSER_PILOT_IDLE_MIN` | Minutes without a command before the daemon exits. Default `120`. |
 | `BROWSER_PILOT_DEBUG` | When set, errors include stack traces. |
+| `BROWSER_PILOT_DOWNLOADS` | Another folder for walkthroughs instead of `~/Downloads/pilot` (with `BROWSER_PILOT_HOME` set, the default is `$BROWSER_PILOT_HOME/Downloads/pilot`). |
 | `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_PLUGIN_CACHE_DIR` | Claude Code's own settings. A `pilot` that runs from inside `$CLAUDE_CONFIG_DIR/plugins/` (default `~/.claude/plugins/`) or `$CLAUDE_CODE_PLUGIN_CACHE_DIR` treats itself as a plugin install. |
 | `BROWSER_PILOT_NO_CONTEXT` | When set in the environment the daemon starts in, nothing is saved to the context store. |
 | `PILOT_TAB`, `PILOT_BROWSER` | Read by each `pilot` command: the default target tab and browser for that shell. |
@@ -276,7 +280,7 @@ rm -rf ~/.browser-pilot
 In a script install:
 
 ```bash
-rm ~/.claude/skills/browser-pilot ~/.claude/skills/site-scaffold ~/.claude/skills/flow-sim
+rm ~/.claude/skills/browser-pilot ~/.claude/skills/site-scaffold ~/.claude/skills/flow-sim ~/.claude/skills/qa
 rm ~/.local/bin/pilot
 rm -rf ~/.browser-pilot
 ```
@@ -287,3 +291,4 @@ Then remove **Browser Pilot** on the browser's extensions page, in every profile
 
 Captures are not removed by this. They live in the `.pilot/` folder of each project you captured into (or in
 `clones/` where there was no project) and contain data from signed-in sessions. Delete the ones you no longer need.
+The same goes for the walkthroughs in `~/Downloads/pilot/`.

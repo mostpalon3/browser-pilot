@@ -1,6 +1,6 @@
 ---
 name: flow-sim
-description: See and clone the screens of a real web app that cannot be reached for real, without sending anything that changes data - what comes after paying, submitting, deleting or upgrading; UI gated by plan, role or feature flag; loading, empty and error states. Works in the user's own signed-in browser by answering the app's requests inside the browser's network layer (DevTools-level interception), each answer labelled with where its shape came from, and by watching which fields the page reads. Use when a flow is blocked by a payment or a submit that must not really happen, when asked to "see the next step without doing it", "mock / intercept / inject a response", "simulate success", to reach a locked or inaccessible page, to capture error / empty / loading states, or when a clone needs screens the account cannot open. Pairs with the clone skill (one page) and the scaffold skill (whole site).
+description: See and clone the screens of a real web app that cannot be reached for real, without sending anything that changes data - what comes after paying, submitting, deleting or upgrading; UI gated by plan, role or feature flag; loading, empty and error states. Works in the user's own signed-in browser by answering the app's requests inside the browser's network layer (DevTools-level interception), each answer labelled with where its shape came from, and by watching which fields the page reads. Use when a flow is blocked by a payment or a submit that must not really happen, when asked to "see the next step without doing it", "mock / intercept / inject a response", "simulate success", to reach a locked or inaccessible page, to capture error / empty / loading states, or when a clone needs screens the account cannot open. Saves each flow as a click-through HTML file in ~/Downloads/pilot. Pairs with the clone skill (one page) and the scaffold skill (whole site).
 ---
 
 # Flow simulation
@@ -11,7 +11,7 @@ pilot click "#pay"      # use the page as usual; each action reports what was he
 pilot sim off           # back to the live app: browser storage restored, tab reloaded
 ```
 
-`pilot` is the Browser Pilot CLI (`"${CLAUDE_SKILL_DIR}/../../scripts/pilot"` if it is not on PATH). If
+`pilot` is the Browser Pilot CLI (`"${CLAUDE_SKILL_DIR}/pilot"` if it is not on PATH: run that path exactly as written, quoted). If
 `pilot status` shows no browser, follow the clone skill's setup first.
 
 ## What it guarantees, and what it does not
@@ -100,6 +100,23 @@ case, with the data shaped from evidence, never the real data. Say so when it ma
 `pilot sim rule 'POST /api/payments' --hold`, click, capture the "Paying…" screen, `pilot sim release`.
 `--delay MS` does the same on a timer.
 
+## The walkthrough: the flow as one file to click through
+
+Every action on the simulated tab (`click`, `type`, `fill`, `select`, `check`, `uncheck`, `press`, `upload`,
+`drag`, `goto`, `back`, `forward`, `reload`) is kept with the screen it was taken on. `pilot sim off` writes them as
+one self-contained HTML file in `~/Downloads/pilot/` (`<host>-<name>-<time>.html`, printed on the `walkthrough`
+line). Opened in a browser, it shows the first screen with the control that was used highlighted; clicking it
+brings up the next screen, the way the app went, and each step lists the requests it set off and how they were
+answered. The last screen is the one the flow reached. Typed passwords, card numbers and codes appear as `••••`.
+
+- **When the user asked to see what comes next** ("show me the screen after paying"), this file is the answer to
+  hand over: name it, `pilot sim off --name "after payment"`, and give them the path. `pilot sim walkthrough NAME`
+  writes it without ending the simulation (later steps go into the file `sim off` writes).
+- Only what pilot does is kept: not clicks made by hand in the browser, not `hover`, not the clicks of
+  `explore --writes` or `pilot flow part`. Each screen is the visible part of the page, as a screenshot.
+- It holds screenshots of a signed-in page: private, like any capture. `--no-walkthrough` (on `sim on` or `sim off`)
+  skips it.
+
 ## A form that ends in a submit: capture it part by part
 
 When the blocked step is the end of a form (a checkout, an application, an onboarding wizard), the screen after
@@ -172,8 +189,8 @@ Both write into the kit's `states/` (see `STATES.md`), and `pilot scaffold` turn
 - **Get the answer right before a step that cannot be repeated.** Many apps clear a cart or a form after a submit
   fails. Before pressing the button, find out what the client expects (step 4); after a failure, check whether
   the state you need is still there before trying again.
-- **Finish with `pilot sim off`.** It puts back the storage and cookies the page changed while it believed the
-  answers, and reloads the tab onto real data. `--keep` leaves the simulated screen up instead; the page then
+- **Finish with `pilot sim off`.** It writes the walkthrough first (above), then puts back the storage and cookies
+  the page changed while it believed the answers, and reloads the tab onto real data. `--keep` leaves the simulated screen up instead; the page then
   refuses writes until it is reloaded. When the user wants to keep looking at the screen, leave the simulation on
   and say so: the tab refuses writes on its own once it ends.
 - The clone skill's rules still hold: captured data is private, and the codebase's own rule files win.

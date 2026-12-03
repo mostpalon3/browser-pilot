@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
-import { ROOT, HOME, EXT_DIR, PLUGIN, CLI, ensureConfig, buildId, sleep, ensureDir } from './util.mjs';
+import { ROOT, HOME, EXT_DIR, PLUGIN, CLI, ensureConfig, buildId, sleep, ensureDir, suggest } from './util.mjs';
 
 const HELP = `Browser Pilot: drive and clone pages in the browser you are already using (Brave/Chrome/Edge/Arc).
 
@@ -84,7 +84,20 @@ SIMULATE (screens that cannot be reached for real: after a payment or submit, be
   pilot sim flags | values FIELD   fields that gate UI in real answers / the values the site's code compares a field with
   pilot sim state KIT NAME         save what appeared as a state of a kit  ·  pilot site add SITE --current --as /route
   pilot sim variants SITE|KIT      each route's loading / empty / error state  ·  pilot explore KIT --writes
-  pilot sim off [--keep|--restore] back to the live app (storage restored, tab reloaded)
+  pilot sim off [--keep|--restore] back to the live app (storage restored, tab reloaded). Everything done under the
+                                   simulation is also written as ONE HTML file to click through, like the app itself:
+                                   every action with the screen it was taken on and the requests it set off, typed
+                                   secrets hidden, into ~/Downloads/pilot/.  --name NAME  --no-walkthrough
+  pilot sim walkthrough [NAME]     write that file now; the simulation stays on (--out FILE|DIR)
+
+QA (check a page of the app in this codebase, measure what is wrong, prove each fix)
+  pilot qa [URL] [--widths 1440,768,390]   a quality sweep at each width: console errors, failed requests, broken links
+                                   and images, sideways scrolling, text cut off or drawn over other text, "undefined" /
+                                   "NaN" on screen, controls without a name, fields without a label, low contrast, small
+                                   tap targets. With a URL: in a background tab, watching the page load. Without: the
+                                   target tab as it is (--reload includes the load). Writes QA.md, qa.json and numbered,
+                                   boxed screenshots to .pilot/qa/; the next run of the same page lists what was fixed.
+      --links 40 (same-site links fetched; 0: none. Links that could end the session are never fetched)  --out DIR  --json
 
 SAVED CONTEXT (what pilot already knows about this project, kept on disk for every later session)
   pilot context                    the briefing: captures and their check results, notes, pages acted on, what was done
@@ -150,7 +163,9 @@ function helpFor(name) {
     out.push(lines[i]);
     while (i + 1 < lines.length && /^ {6,}\S/.test(lines[i + 1])) out.push(lines[++i]);
   }
-  return out.length ? [`pilot ${name}`, '', ...out, '', 'Nothing was run. All commands: pilot help'].join('\n') : HELP;
+  if (out.length) return [`pilot ${name}`, '', ...out, '', 'Nothing was run. All commands: pilot help'].join('\n');
+  const names = [...new Set([...HELP.matchAll(/(?:^  pilot |[|·] (?:pilot )?)([a-z][\w-]*)/gm)].map((m) => m[1]))], near = suggest(name, names);
+  return `There is no command "${name}".${near.length ? ` Did you mean: ${near.map((c) => 'pilot ' + c).join(', ')}?` : ''} All commands: pilot help`;
 }
 const dashes = argv.indexOf('--'), own = dashes < 0 ? argv : argv.slice(0, dashes);
 const wantsHelp = !!cmd && cmd !== 'help' && (own.slice(1).includes('--help') || own[1] === '-h' || own[1] === 'help');
@@ -217,9 +232,9 @@ async function setup() {
   if (PLUGIN) notes.push(`plugin   skills come from the Claude Code plugin; the command is ${run}`);
   // Otherwise make the skills visible to Claude Code and put `pilot` on PATH (plain symlinks back to this folder).
   const skills = path.join(os.homedir(), '.claude', 'skills');
-  // The command a skill gets is the `name:` in its SKILL.md (/clone, /scaffold, /flow-sim); the link folders keep the
+  // The command a skill gets is the `name:` in its SKILL.md (/clone, /scaffold, /flow-sim, /QA); the link folders keep the
   // names earlier installs used, so updating does not leave a second link to the same skill.
-  if (!PLUGIN && !ROOT.startsWith(skills)) for (const [dir, target, cmd] of [['browser-pilot', ROOT, 'clone'], ['site-scaffold', path.join(ROOT, 'skills', 'site-scaffold'), 'scaffold'], ['flow-sim', path.join(ROOT, 'skills', 'flow-sim'), 'flow-sim']]) {
+  if (!PLUGIN && !ROOT.startsWith(skills)) for (const [dir, target, cmd] of [['browser-pilot', ROOT, 'clone'], ['site-scaffold', path.join(ROOT, 'skills', 'site-scaffold'), 'scaffold'], ['flow-sim', path.join(ROOT, 'skills', 'flow-sim'), 'flow-sim'], ['qa', path.join(ROOT, 'skills', 'qa'), 'QA']]) {
     const link = path.join(skills, dir);
     try {
       ensureDir(skills);

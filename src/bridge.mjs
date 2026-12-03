@@ -14,7 +14,7 @@ export const isInternalUrl = (u) => !u || INTERNAL.test(u);
 
 let LIB = null;
 export function pageLib() {
-  if (!LIB) LIB = ['shared.js', 'lib.js', 'analyze.js', 'flow.js', 'ir.js'].map((f) => fs.readFileSync(path.join(ROOT, 'src/page', f), 'utf8')).join('\n;\n');
+  if (!LIB) LIB = ['shared.js', 'lib.js', 'analyze.js', 'flow.js', 'ir.js', 'qa.js'].map((f) => fs.readFileSync(path.join(ROOT, 'src/page', f), 'utf8')).join('\n;\n');
   return LIB;
 }
 

@@ -22,6 +22,8 @@ mkdir -p "$TMP/work" && cd "$TMP/work"
 echo hello > a.txt; echo x > b.txt
 "$PILOT" goto "$B/" >/dev/null 2>&1
 out=$("$PILOT" click "text=Asha Rao" 2>&1);                 check "several matches: the first is used and the others are named" "$out" 'warning: 2 elements match .*button "Asha Rao"'
+out=$("$PILOT" go "$B/drive.html" 2>&1 || true);            check "a guessed command name is answered with the real one" "$out" 'Unknown command "go"\. Did you mean: pilot goto\?'
+out=$("$PILOT" help clik 2>&1);                             check "… and help for a name that does not exist says so"    "$out" 'There is no command "clik"\. Did you mean: pilot click\?'
 out=$("$PILOT" click "text=Asha Rao >> nth=1" 2>&1);        check "nth picks another match"                        "$out" 'clicked e[0-9]+ button "Asha Rao"'
 out=$("$PILOT" click 'role=button[name="Asha Rao"]' 2>&1);  check "role locator with a name"                       "$out" 'clicked e[0-9]+ button "Asha Rao"'
 out=$("$PILOT" click "#late" 2>&1);                         check "click waits for a disabled button to be enabled" "$out" 'draft saved'

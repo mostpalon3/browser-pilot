@@ -13,6 +13,7 @@ code for each part lives. Intended for engineers who review, operate or change i
 - [Code that runs inside a page](#code-that-runs-inside-a-page)
 - [Capture and code generation](#capture-and-code-generation)
 - [Request interception: guard and simulation](#request-interception-guard-and-simulation)
+- [QA sweep](#qa-sweep)
 - [Files on disk](#files-on-disk)
 - [Source map](#source-map)
 - [Design decisions](#design-decisions)
@@ -22,7 +23,7 @@ code for each part lives. Intended for engineers who review, operate or change i
 ```mermaid
 flowchart LR
   subgraph machine["One workstation"]
-    cc["Claude Code<br/>three skills"] --> cli["pilot CLI"]
+    cc["Claude Code<br/>four skills"] --> cli["pilot CLI"]
     cli -- "HTTP on 127.0.0.1<br/>pairing key in a header" --> d["Daemon<br/>127.0.0.1:17373"]
     d --> kits[("Captures<br/>project/.pilot/")]
     subgraph browser["Browser profile, signed in"]
@@ -41,7 +42,7 @@ in the tab.
 
 | Component | Where | Role |
 |---|---|---|
-| Skills | `SKILL.md`, `skills/site-scaffold/`, `skills/flow-sim/` | Instructions Claude Code loads: when to use which command, in what order, and the rules for handling what is captured. |
+| Skills | `SKILL.md`, `skills/site-scaffold/`, `skills/flow-sim/`, `skills/qa/` | Instructions Claude Code loads: when to use which command, in what order, and the rules for handling what is captured. |
 | Plugin manifest | `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` | Make the repository a Claude Code plugin (its root `SKILL.md` through `"skills": ["."]`, the other two from `skills/`) and a one-plugin marketplace. |
 | CLI | `scripts/pilot`, `src/cli.mjs` | A thin client. Starts the daemon when needed, forwards the command, prints the answer. `setup` and `stop` are handled in the CLI itself. |
 | Daemon | `src/daemon.mjs` and the command modules | One background process per user. Holds the connection to each browser, the per-tab sessions and all capture, verification, generation and simulation logic. |
@@ -214,7 +215,7 @@ A page has two JavaScript worlds, and Browser Pilot uses both deliberately.
 
 | World | Files | Why |
 |---|---|---|
-| Isolated world: same DOM, separate globals | `src/page/lib.js`, `analyze.js`, `ir.js`, `flow.js`, `shared.js` | Reading the DOM and computed styles without the page being able to see or alter the code doing it |
+| Isolated world: same DOM, separate globals | `src/page/lib.js`, `analyze.js`, `ir.js`, `flow.js`, `qa.js`, `shared.js` | Reading the DOM and computed styles without the page being able to see or alter the code doing it |
 | The page's own world | `src/page/main.js` | The only place framework internals (component trees, stores, routers) are visible |
 | The page's own world, in every frame, only while a simulation is on | `src/page/shim.js` | Holding WebSocket frames, refusing writes if the simulation is cut off, tracing which fields the page reads |
 
@@ -294,6 +295,26 @@ The simulation (`src/sim.mjs`) adds three things to plain interception:
 Identifiers minted by a simulated answer are remembered. A later request that carries one is answered in the
 browser too, and a minted value found in a request header is removed before a read is sent.
 
+**The walkthrough** (`src/walkthrough.mjs`). While a simulation is on, each drive command on its tab calls
+`walkStep` just before it sends its input: a JPEG of the viewport (pilot's pointer hidden), the control's box in
+viewport pixels, a label (typed secrets replaced by dots) and the position in the simulation's log. The steps live in
+memory on the simulation object. `pilot sim off` and `pilot sim walkthrough` add the screen showing at that moment
+and write one HTML file with the data embedded as JSON and a small viewer script: no network access, nothing loaded
+from elsewhere. A simulation that ends any other way (daemon stopped, idle limit) writes no walkthrough.
+
+## QA sweep
+
+`pilot qa` (`src/qa.mjs`) opens the page in a background tab of pilot's own with console, log and network capture
+switched on before it navigates (or uses the target tab as it is), then for each width: lays the page out with
+`Emulation.setDeviceMetricsOverride` (phone metrics at 480 px and below), scrolls through it once to load lazy
+content, and runs `qaScan` from `src/page/qa.js` in the isolated world. `qaScan` reads only the DOM and computed
+styles: element boxes against the viewport, text node rectangles for overlaps, overflow against content size,
+accessible names, colours against the nearest solid background. The daemon adds console errors, failed requests
+from the network recorder, and same-site links fetched with GET from inside the page (`qaLinks`, `qaFetch`; risky
+addresses are left out). Findings at several widths are merged by kind and element. A full-page screenshot per
+width is marked with a box and a number per finding (`png.mjs` encodes it; the digits are a 5×7 bitmap font in
+`qa.mjs`). The previous run of the same address is found in the same folder by `qa.json`'s `key`.
+
 ## Files on disk
 
 | Location | Contents |
@@ -306,6 +327,8 @@ browser too, and a minted value found in a request header is removed before a re
 | `<project>/.pilot/sites/` | Site captures |
 | `<project>/.pilot/sim/` | Rules and logs of simulation sessions |
 | `<project>/.pilot/context/context.json` | Saved context of the project: notes, known controls, log. Mode 600 |
+| `<project>/.pilot/qa/` | `pilot qa` reports: `QA.md`, `qa.json`, `screens/wN.png`, `screens/wN-marked.png` |
+| `~/Downloads/pilot/` | Walkthroughs of simulated flows, one HTML file each (`BROWSER_PILOT_DOWNLOADS` to change; `$BROWSER_PILOT_HOME/Downloads/pilot` for an isolated instance) |
 | `~/.browser-pilot/context/`, `~/.browser-pilot/contexts.json` | Saved context for work outside a project; the list of projects that have saved context |
 | `<project>/.pilot/.gitignore` | Ignores everything in `.pilot/` |
 | The extension's session storage | Ids of pilot's own tabs with their handles and names, and the pinned tab. Gone when the browser quits. |
@@ -315,6 +338,7 @@ browser too, and a minted value found in a request header is removed before a re
 | File | Responsibility |
 |---|---|
 | `scripts/pilot` | Entry point: checks the Node version and loads `src/cli.mjs` |
+| `skills/qa/pilot`, `skills/flow-sim/pilot`, `skills/site-scaffold/pilot` | The same entry point, reached from a skill's own folder (`${CLAUDE_SKILL_DIR}/pilot`), so no skill gives Claude a path with `../..` in it |
 | `src/cli.mjs` | CLI client, `setup` (for a script install or a plugin install), daemon start and restart |
 | `src/daemon.mjs` | HTTP server, command dispatch, target-tab resolution, housekeeping |
 | `src/bridge.mjs` | Browser transports, extension endpoints, per-tab sessions, child sessions for frames and workers |
@@ -336,6 +360,9 @@ browser too, and a minted value found in a request header is removed before a re
 | `src/scaffold.mjs`, `src/emit.mjs` | Generating code from the intermediate representation |
 | `src/sim.mjs`, `src/simcmd.mjs`, `src/simlib.mjs` | The simulation engine, its commands, and pure helpers |
 | `src/png.mjs` | PNG decode, encode, stitch, crop and diff |
+| `src/walkthrough.mjs` | The steps of a simulated flow and the click-through HTML file they are written as |
+| `src/qa.mjs` | `pilot qa`: the sweep at each width, console, network and link findings, the marked screenshots, the comparison with the previous run |
+| `src/page/qa.js` | In-page part of `pilot qa`: layout, text, image, control, contrast and document checks; the page's own links |
 | `src/util.mjs` | Configuration, the extension folder and whether this is a plugin install, argument parsing, shared helpers |
 | `src/kit-server.mjs` | Static and replay server for a kit |
 

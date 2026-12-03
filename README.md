@@ -1,12 +1,12 @@
 # Browser Pilot
 
 Browser Pilot lets Claude Code work in **the browser you are already signed into**, and turn what it sees there
-into code with measured, checkable fidelity. It consists of three Claude Code skills, a command-line tool
+into code with measured, checkable fidelity. It consists of four Claude Code skills, a command-line tool
 (`pilot`), a local daemon and a small browser extension.
 
 | | |
 |---|---|
-| **Version** | 0.3.0 ([changelog](CHANGELOG.md)) |
+| **Version** | 0.4.0 ([changelog](CHANGELOG.md)) |
 | **Status** | Pre-1.0. Used in development work; interfaces may still change. |
 | **Tested on** | macOS with Brave. Other Chromium browsers are expected to work ([support matrix](docs/limitations.md#support-matrix)). |
 | **Requires** | Node.js 20+, a Chromium-based browser (120+), Claude Code for the skills. No other dependencies. |
@@ -31,7 +31,8 @@ into code with measured, checkable fidelity. It consists of three Claude Code sk
 |---|---|---|---|
 | **Clone a page or a component** | `clone` | `pilot clone`, `pilot query`, `pilot verify`, `pilot contract` | A *clone kit*: an exact static copy, sections with measured styles, design tokens, the accessibility tree, recorded API calls, and a plan for building the page in your codebase's own stack. `pilot query` returns the exact styles of just the elements asked for, so the kit does not have to be read through. A rebuild, or one band of it, is then checked against the kit in numbers. |
 | **Scaffold a whole site** | `scaffold` | `pilot site`, `pilot scaffold`, `pilot site verify` | Every route captured, then generated as route files and components from the styles the browser computed, with a coverage report per route. |
-| **See screens that cannot be reached for real** | `flow-sim` | `pilot sim on`, `pilot sim rule`, `pilot sim off` | What comes after a payment or a submit, UI behind a plan or role, loading, empty and error states, with nothing that changes data leaving the tab. |
+| **See screens that cannot be reached for real** | `flow-sim` | `pilot sim on`, `pilot sim rule`, `pilot sim off` | What comes after a payment or a submit, UI behind a plan or role, loading, empty and error states, with nothing that changes data leaving the tab. The flow is also saved as one HTML file in `~/Downloads/pilot/` that is clicked through like the app: each screen, the control used on it, and the requests it set off. |
+| **QA a page and fix it** | `QA` | `pilot qa`, `pilot verify`, `pilot flow check` | What is measurably wrong at each width (console errors, failed requests, broken links and images, sideways scrolling, cut or overlapping text, `undefined` on screen, unnamed controls, low contrast) with numbered, boxed screenshots; parity with the original and every flow walked; each defect fixed in the code and proven fixed by the check that found it, then a summary of the fixes. A bug someone describes is reproduced, fixed and re-run the same way. |
 | **Capture a form's behaviour and hold a rebuild to it** | `clone` | `pilot flow part`, `pilot flow try`, `pilot flow check` | A *flow spec*, taken from the live form one step at a time without submitting anything: fields and how they nest, what each choice reveals, the exact validation messages, the way through, and the request the submit makes. A rebuild is then checked step by step against it. |
 | **Drive the browser by itself** | `clone` | `pilot open`, `pilot click`, `pilot close --all` | Tabs of its own in your signed-in browser, as many as the work needs: opened in the background, driven, and closed again. Tabs that a click opens are followed, JavaScript dialogs are answered, files are uploaded, and long forms are filled in, including fields inside a same-origin iframe or a shadow root, date and slider fields, and custom dropdowns. Your own tabs are never closed unless you say so. |
 
@@ -248,6 +249,7 @@ docs/                   documentation for people
 SKILL.md                the clone skill (instructions Claude Code loads)
 skills/site-scaffold/   the scaffold skill (a whole site)
 skills/flow-sim/        the flow-sim skill (simulation)
+skills/qa/              the QA skill (check a page, fix it, prove it)
 references/             command reference, kit anatomy, notes for reference-clone environment repositories
 scripts/pilot           CLI entry point
 install.sh              runs `pilot setup`

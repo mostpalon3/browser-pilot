@@ -33,7 +33,8 @@ useful reading for people too, but they address the model.
 |---|---|
 | [`SKILL.md`](../SKILL.md) | `clone`: one page or component, checking a rebuild, driving the browser |
 | [`skills/site-scaffold/SKILL.md`](../skills/site-scaffold/SKILL.md) | `scaffold`: every route of a site, as code |
-| [`skills/flow-sim/SKILL.md`](../skills/flow-sim/SKILL.md) | `flow-sim`: screens that cannot be reached for real |
+| [`skills/flow-sim/SKILL.md`](../skills/flow-sim/SKILL.md) | `flow-sim`: screens that cannot be reached for real, saved as a click-through walkthrough |
+| [`skills/qa/SKILL.md`](../skills/qa/SKILL.md) | `QA`: check a page or flow, fix what is wrong, prove each fix, summarise the fixes |
 | [`references/rl-environment.md`](../references/rl-environment.md) | Using a kit in a reference-clone environment repository |
 
 ## Conventions used in these documents

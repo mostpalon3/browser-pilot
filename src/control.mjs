@@ -9,6 +9,7 @@ import * as saved from './context.mjs';
 import { Recorder, Guard, isApi } from './net.mjs';
 import * as png from './png.mjs';
 import { pilotDir } from './target.mjs';
+import { walkStep } from './walkthrough.mjs';
 
 /**
  * A tab that is not on screen (background tab, minimised or covered window) is not painted: no animation frames,
@@ -169,6 +170,12 @@ export async function sideEffects(s) {
       if (!t) continue;                                   // it closed itself again (a popup that only passes something on)
       const h = handleOf(e);
       out.push(`opened a new tab ${h}: ${t.title ? quote(t.title, 60) + ' ' : ''}${t.url.slice(0, 120) || '(still loading)'}\n  it is pilot's own: carry on there with --tab ${h}, close it with \`pilot close ${h}\``);
+      // pilot was working behind the tab the user had in front, and the browser has just put the new tab over it: give the
+      // user their tab back. The new tab is driven where it is, like every background tab (pilot focus shows it).
+      if (s.frontBefore && s.frontBefore !== s.tabId && t.active) {
+        await s.browser.chrome('tabs.update', s.frontBefore, { active: true }).catch(() => {});
+        out.push(`  the browser brought it to the front; the tab that was in front was put back (pilot focus ${h} shows it)`);
+      }
     }
   }
   return out.length ? '\n' + out.join('\n') : '';
@@ -289,6 +296,8 @@ async function withSession(ctx, fn, { sticky = true, awake = false } = {}) {
   if (sticky) t.session.sticky = true;
   const run = async () => { const out = await fn(t.session, t); return typeof out === 'string' ? out + (await sideEffects(t.session)) : out; };
   if (!awake) return run();
+  // which tab is in front of this one's window right now: a tab this action opens must not stay in front of it (sideEffects)
+  t.session.frontBefore = t.browser.kind === 'extension' && t.tab && t.tab.windowId != null ? await t.browser.chrome('tabs.query', { active: true, windowId: t.tab.windowId }).then((x) => (x && x[0] ? x[0].id : null), () => null) : null;
   const stop = await keepAwake(t.session, { screencast: false });
   try { return await run(); } finally { await stop().catch(() => {}); }
 }
@@ -372,11 +381,12 @@ export const commands = {
   },
   async goto(ctx) {
     const url = need(ctx.args[0], 'goto URL');
-    return withSession(ctx, async (s) => { await navigate(s, fixUrl(String(url))); const i = await s.call('info'); return `${i.title}\n${i.url}` + saved.hint(ctx.cwd, i.url) + (await simBrief(s)); }, ACT);
+    return withSession(ctx, async (s) => { await walkStep(s, 'goto', null, { url: fixUrl(String(url)) }); await navigate(s, fixUrl(String(url))); const i = await s.call('info'); return `${i.title}\n${i.url}` + saved.hint(ctx.cwd, i.url) + (await simBrief(s)); }, ACT);
   },
   async reload(ctx) {
     return withSession(ctx, async (s) => {
       await s.enable('Page');
+      await walkStep(s, 'reload', null);
       const loaded = s.waitEvent('Page.loadEventFired', () => true, s.state.sim ? 8000 : 30000).then(() => true, () => false);
       await s.send('Page.reload', {}); const ok = await loaded; s.ctx = null; await settle(s);
       return (ok ? 'reloaded ' : 'NOT reloaded ') + (await s.call('info')).url + (await simBrief(s));
@@ -462,6 +472,7 @@ export const commands = {
       if (found.found && files.length > 1 && !found.multiple) throw one(found.desc);
       if (ref) await flowAct(s, 'upload', ref, { files });
       await simMark(s);
+      if (s.state.sim && s.state.sim.walk) await walkStep(s, 'upload', ref ? await s.call('point', ref, hintFor(s, ref)).catch(() => null) : null, { files: files.map((f) => path.basename(f)) });
       const eff = await effectBegin(s);
       let into = found.desc, how = '';
       if (found.found) await fill();
@@ -526,6 +537,7 @@ export const commands = {
       const before = await s.call('info'), p = await pointOf(ctx, s, before, t, () => actionPoint(s, t, hintFor(s, t), waitMs(ctx), { force: !!ctx.flags.force }));
       await simMark(s); await noteAct(s, /^(input|textarea)$/.test(p.tag) && !/^(checkbox|radio|button|submit|file)$/.test(p.type) ? 'focus' : 'click', t);
       await flowAct(s, 'click', t);
+      await walkStep(s, 'click', p, { right: !!ctx.flags.right, double: !!ctx.flags.double });
       await showPointer(ctx, s, p.x, p.y, 'click');
       const eff = await effectBegin(s);
       await clickAt(s, p.x, p.y, { count: ctx.flags.double ? 2 : 1, button: ctx.flags.right ? 'right' : 'left' });
@@ -554,6 +566,7 @@ export const commands = {
       const before = await s.call('info'), p = await pointOf(ctx, s, before, t, () => actionPoint(s, t, hintFor(s, t), waitMs(ctx), { force: !!ctx.flags.force }));
       await simMark(s); await noteAct(s, text ? 'type' : 'focus', t, text ? { text: text.slice(0, 60) } : {});
       await flowAct(s, ctx.flags.clear ? 'fill' : 'type', t, { value: text, ...(ctx.flags.enter ? { enter: true } : {}) });
+      await walkStep(s, !text ? 'clear' : ctx.flags.clear ? 'fill' : 'type', p, { value: text, enter: !!ctx.flags.enter });
       await showPointer(ctx, s, p.x, p.y, 'click');
       const eff = ctx.flags.enter ? null : await effectBegin(s);
       // A date, time, colour or slider is not typed into (and a click on a slider moves it): its value is set directly.
@@ -576,11 +589,11 @@ export const commands = {
   },
   async press(ctx) {
     const k = need(ctx.args[0], 'press KEY   (Enter, Tab, Escape, ArrowDown, Meta+k …)');
-    return withSession(ctx, async (s) => { const before = await s.call('info'); await simMark(s); await flowAct(s, 'press', null, { key: k }); await pressKey(s, k); return 'pressed ' + k + (await afterAction(s, before)); }, ACT);
+    return withSession(ctx, async (s) => { const before = await s.call('info'); await simMark(s); await flowAct(s, 'press', null, { key: k }); await walkStep(s, 'press', null, { key: k }); await pressKey(s, k); return 'pressed ' + k + (await afterAction(s, before)); }, ACT);
   },
   async select(ctx) {
     const t = need(ctx.args[0], 'select REF VALUE'), v = String(need(ctx.args[1], 'select REF VALUE'));
-    return withSession(ctx, async (s) => { const before = await s.call('info'); await simMark(s); await flowAct(s, 'select', t, { value: v }); const eff = await effectBegin(s); const r = await s.call('selectOption', t, hintFor(s, t), v); return 'selected ' + r + (await afterAction(s, before)) + (await effectEnd(s, eff)); }, ACT);
+    return withSession(ctx, async (s) => { const before = await s.call('info'); await simMark(s); await flowAct(s, 'select', t, { value: v }); if (s.state.sim && s.state.sim.walk) await walkStep(s, 'select', await s.call('point', t, hintFor(s, t)).catch(() => null), { value: v }); const eff = await effectBegin(s); const r = await s.call('selectOption', t, hintFor(s, t), v); return 'selected ' + r + (await afterAction(s, before)) + (await effectEnd(s, eff)); }, ACT);
   },
   /** type with --clear: replace what the field holds. */
   async fill(ctx) { ctx.flags.clear = true; return commands.type(ctx); },
@@ -594,6 +607,7 @@ export const commands = {
     return withSession(ctx, async (s) => {
       const before = await s.call('info'), a = await actionPoint(s, from, hintFor(s, from), waitMs(ctx), { force: !!ctx.flags.force });
       await simMark(s);
+      await walkStep(s, 'drag', a, { to: by ? `${by[0]},${by[1]} away` : to });
       const eff = await effectBegin(s);
       await showPointer(ctx, s, a.x, a.y, 'down');
       const mouse = (type, x, y, extra = {}) => s.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, ...extra });
@@ -794,6 +808,7 @@ async function setChecked(ctx, on) {
     if (p.checked === on) return `${p.desc} is already ${on ? 'checked' : 'unchecked'}`;
     if (!on && p.type === 'radio') throw new Error(`${p.desc} is a radio button: it is unchecked by choosing another one of its group.`);
     await simMark(s);
+    await walkStep(s, on ? 'check' : 'uncheck', p);
     await showPointer(ctx, s, p.x, p.y, 'click');
     const eff = await effectBegin(s);
     await clickAt(s, p.x, p.y);
@@ -808,6 +823,7 @@ async function history(ctx, delta) {
     const h = await s.send('Page.getNavigationHistory');
     const e = h.entries[h.currentIndex + delta];
     if (!e) throw new Error(delta < 0 ? 'No earlier page in this tab' : 'No later page in this tab');
+    await walkStep(s, delta < 0 ? 'back' : 'forward', null);
     await s.send('Page.navigateToHistoryEntry', { entryId: e.id });
     s.ctx = null; await sleep(300); await settle(s);
     return (await s.call('info')).url + (await simBrief(s));

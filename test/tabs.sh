@@ -48,6 +48,8 @@ out=$(BROWSER_PILOT_DEBUG=1 "$PILOT" _chrome tabs.get "[$THEIRS]" 2>&1 || true);
 out=$(p click "#blank");                                                 check "a link that opens a new tab is noticed"      "$out" 'opened a new tab t6: .*docs.html'
 out=$(p eval "location.pathname" --tab t6);                              check "… and can be driven straight away"           "$out" '^/docs.html'
 out=$(p click "#popup");                                                 check "so is one opened by window.open, from a tab that is not in front" "$out" 'opened a new tab t7: .*pricing.html'
+                                                                         check "… and the tab that was in front is put back in front" "$out" 'the tab that was in front was put back'
+check "… so t6 is in front again, not the new t7"                        "$(p tabs | grep -E ' t[67] ')" '^ *[▶•] +[0-9]+ +t6 .* [0-9]+ +t7 '
 out=$(p tabs --mine);                                                    check "both are pilot's own now"                    "$out" 't6 \(from a click\).*t7 \(from a click\)'
 # A tab that appears next to pilot's without any page pilot drives having opened it stands for one the user opened.
 T1=$("$PILOT" tabs --mine | grep ' t1 ' | grep -oE '[0-9]{6,}' | head -1)

@@ -59,16 +59,17 @@ Each script starts its own daemon, fixture server and throwaway browser profile,
 | `test/smoke.sh` | Brave or `BROWSER_BIN`, `python3` | 17581 | 8941 |
 | `test/hidden.sh` | The same. **Opens a visible window** and minimises it. | 17582 | 8942 |
 | `test/scaffold.sh` | The same | 17583 | 8943 |
-| `test/sim.sh` | Brave or `BROWSER_BIN` | 17587 | 8947 |
+| `test/sim.sh` | Brave or `BROWSER_BIN` | 17587 | 8947, and 8950 for the walkthrough file |
 | `test/tabs.sh` | Brave or `BROWSER_BIN`, `python3` | 17589 | 8949 |
 | `test/context.sh` | Brave or `BROWSER_BIN`, `python3` | 17593 | 8953 |
 | `test/forms.sh` | Brave or `BROWSER_BIN` | 17597 | 8967 |
 | `test/verify.sh` | Brave or `BROWSER_BIN`, `python3` | 17599 | 8969 |
 | `test/flow.sh` | Brave or `BROWSER_BIN` | 17603 | 8973 |
 | `test/install.sh` | `git`, no browser | 17605, 17606 | none |
+| `test/qa.sh` | Brave or `BROWSER_BIN` | 17609 | 8977 |
 
 ```bash
-test/smoke.sh && test/scaffold.sh && test/sim.sh && test/tabs.sh && test/context.sh && test/forms.sh && test/verify.sh && test/flow.sh && test/install.sh
+test/smoke.sh && test/scaffold.sh && test/sim.sh && test/tabs.sh && test/context.sh && test/forms.sh && test/verify.sh && test/flow.sh && test/install.sh && test/qa.sh
 BROWSER_BIN=/path/to/chromium test/smoke.sh
 ```
 
@@ -82,7 +83,16 @@ non-`GET` request and every WebSocket frame it receives, and the script asserts 
 this script passes, and a new way for data to leave a page needs a new check in it. It also covers what keeps
 the simulation on its tab and its answers reaching the page: a cross-origin request answered by a rule (its CORS
 preflight left alone), commands staying on the simulated tab while another tab is in front, and storage after a
-request let through with `--send-to-server`.
+request let through with `--send-to-server`. Its last section is the test of the walkthrough: a card number typed
+during the flow must not be in the file, and the file is opened in the test browser and clicked through to the
+screen the flow ended on. A change to `src/walkthrough.mjs`, or to the `walkStep` calls in `src/control.mjs`, is
+not done until it passes.
+
+`test/qa.sh` is the test of `pilot qa`. Its fixture page (`test/fixture/qa/bad.html`) has one of each defect the
+sweep looks for, and the script checks each is found, by kind and element, at the right width; the clean page next
+to it (`good.html`) must give no error and no warning. It also checks that a "Log out" link is never fetched and
+that a fix is listed as fixed on the next run. A change to `src/qa.mjs` or `src/page/qa.js` is not done until it
+passes, and a new kind of finding needs a defect in `bad.html` and a check for it.
 
 `test/tabs.sh` is the test of the rule that pilot closes only what it opened. The tab the test browser starts with,
 and one created beside pilot's tabs without any page having opened it, stand for the user's tabs; the script asserts
@@ -137,7 +147,8 @@ it touches are in [CLAUDE.md](CLAUDE.md#documentation-rule), which applies to pe
 The version number is in two files that always carry the same number: `extension/manifest.json` and
 `.claude-plugin/plugin.json`. Releases are commits on the default branch.
 
-1. Run `test/smoke.sh`, `test/scaffold.sh`, `test/sim.sh`, `test/tabs.sh`, `test/context.sh` and `test/install.sh`.
+1. Run `test/smoke.sh`, `test/scaffold.sh`, `test/sim.sh`, `test/tabs.sh`, `test/context.sh`, `test/install.sh` and
+   `test/qa.sh`.
    Run `test/hidden.sh` when focus handling, tab revival or screenshots changed.
 2. Raise `version` in `.claude-plugin/plugin.json` and in `extension/manifest.json` to the same new number. Claude
    Code installs a plugin update only when the plugin's version changes. If anything under `extension/` changed,

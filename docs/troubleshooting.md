@@ -57,7 +57,7 @@ source file.
 - If the repository folder was moved, the old links are broken. Remove them
   ([Uninstall](installation.md#uninstall)) and install again.
 - In a plugin install, `claude plugin list` shows whether `pilot` is installed and enabled. Its skills are
-  listed as `/pilot:clone`, `/pilot:scaffold` and `/pilot:flow-sim`.
+  listed as `/pilot:clone`, `/pilot:scaffold`, `/pilot:flow-sim` and `/pilot:QA`.
 
 ### Publishing to the organisation library says `That folder holds no plugin`
 
@@ -223,6 +223,17 @@ captured with `--lite` or `--no-scaffold`: capture it again without.
 Files that already existed and were not written by an earlier scaffold are never overwritten. Use `--force` to
 replace a starter placeholder; merge by hand into anything real.
 
+### `pilot qa` reports something that is fine
+
+- `contrast` is measured against the nearest solid background colour. Text over an image or a gradient is not
+  judged at all; text over a semi-transparent layer is judged against the colours mixed.
+- `clipped-text` as a note means the text is shortened on purpose (ellipsis or line clamp). As a warning, its box
+  hides part of the text.
+- `overlap` leaves out text covered by an opaque layer (a dialog over the page). Two transparent layers of text on
+  one spot are reported even when the design means it.
+- `small-target` is only judged at 480 px and below, and leaves out links laid out as text.
+- A finding that is intended stays in the list; say why in the QA summary instead of changing the page.
+
 ## Form flows
 
 ### `Capturing a flow presses its buttons with empty and wrong values, and ends with its submit`
@@ -305,6 +316,17 @@ reloads. Choose one.
 
 Reload the extension on the extensions page. Until then one case is not covered: a request being held at the
 exact moment the daemon is killed.
+
+### `pilot sim off` wrote no walkthrough
+
+- The output says `walkthrough  not written: no action was taken under the simulation`, or `pilot sim walkthrough`
+  says `nothing to write yet`: nothing was done through pilot on that tab while the simulation was on. Clicks made by
+  hand in the browser are not recorded; do the steps with `pilot click`, `pilot type` and the like.
+- `steps are not being kept`: the simulation was started with `--no-walkthrough`.
+- The simulation ended some other way (`pilot stop`, the daemon was killed, an hour without a command): the steps
+  were lost with it. Start again and end with `pilot sim off`.
+- `walkthrough  NOT written: …` gives the reason, usually a folder that cannot be written; set
+  `BROWSER_PILOT_DOWNLOADS` to another folder.
 
 ## Tests
 

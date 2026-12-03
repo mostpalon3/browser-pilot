@@ -8,6 +8,7 @@ How Browser Pilot is meant to be used, and the ideas behind its commands. For ex
 - [Workflow A: clone a page or a component](#workflow-a-clone-a-page-or-a-component)
 - [Workflow B: scaffold a whole site](#workflow-b-scaffold-a-whole-site)
 - [Workflow C: screens that cannot be reached for real](#workflow-c-screens-that-cannot-be-reached-for-real)
+- [Workflow D: QA a page and fix it](#workflow-d-qa-a-page-and-fix-it)
 - [Driving the browser: tabs of its own](#driving-the-browser-tabs-of-its-own)
 - [Saved context: picking up where the last session stopped](#saved-context-picking-up-where-the-last-session-stopped)
 - [Flows, hidden states and several pages](#flows-hidden-states-and-several-pages)
@@ -274,6 +275,72 @@ does not exist for this account. The simulation shows the client's UI for that c
 
 A kit captured under simulation carries `sim/SIM.md`, listing every simulated answer behind it and its source.
 
+### The walkthrough: the flow as a file to click through
+
+Everything pilot does on the simulated tab is kept as a step, with a screenshot of the screen it was done on.
+`pilot sim off` writes the steps as one HTML file in `~/Downloads/pilot/`, for example
+`~/Downloads/pilot/shop-example-com-after-payment-261203-104512.html`. Open it in any browser: the first screen
+shows the control that was used highlighted; click it (or press `→`) and the next screen comes up, the way the app
+went, until the screen the flow ended on. The side panel lists the steps and, for each, the requests it set off and
+how they were answered ("not sent, answered here → 200 · sibling: shaped like GET /api/payments/:id").
+
+```bash
+pilot sim on
+pilot fill label="Card number" "4242 4242 4242 4242"
+pilot click "text=Pay now"
+pilot sim off --name "after payment"        # → walkthrough  ~/Downloads/pilot/…-after-payment-….html
+```
+
+- `pilot sim walkthrough NAME` writes it without ending the simulation; `--no-walkthrough` skips it.
+- Typed passwords, card numbers and codes appear in it as `••••`. The screenshots show the page as it was, so the
+  file is as private as any capture: share it only with people who may see that account.
+- Only what pilot did is in it: not clicks made by hand in the browser, and not hovering.
+
+## Workflow D: QA a page and fix it
+
+Ask Claude to QA a page of your app ("QA the checkout page", "make /pricing pixel-perfect", "the total shows NaN
+after a coupon: fix it"). The `QA` skill measures, fixes, proves each fix, and ends with a summary of what it fixed.
+Its measuring pass is a command you can run yourself:
+
+```bash
+pilot qa http://localhost:3000/checkout                    # at 1440, 768 and 390 px
+pilot qa http://localhost:3000/checkout --widths 1280,375  # other widths
+```
+
+Its output for the test fixture `test/fixture/qa/bad.html`, a page with one of each defect (shortened):
+
+```
+qa       http://127.0.0.1:8981/qa/bad.html at 1440, 768, 390 px · 3.6 s
+result   8 errors · 9 warnings · 3 notes
+errors
+   1  broken-image     img "Shop logo" img:nth-of-type(1)  did not load: http://127.0.0.1:8981/img/missing-logo.png
+   2  leftover-text    span "$NaN" #total  shows "$NaN": NaN is a value that did not arrive or was not formatted
+   …
+   5  overflow-x       div "A banner that is wider than a phone scr…" div.wide  extends 254px past the 390px viewport: the page scrolls sideways  [390]
+   6  console-error    qa fixture: the order total could not be computed
+   …
+warnings
+   …
+  13  contrast         p "Faint text that is hard to read" p.faint  contrast 1.67:1 (rgb(200, 200, 200) on rgb(255, 255, 255)); text needs 4.5:1
+   …
+  15  small-target     button "Close" button.tiny  14×14 px: hard to tap (at least 24×24)  [390]
+   …
+watched  console and network from the page load · 2 links of this site fetched, 1 skipped that could end the session or change something
+report   .pilot/qa/127-0-0-1-8981-qa-bad-html-261203-111552/QA.md · qa.json · screens/w1440-marked.png …
+```
+
+A number in brackets at the end of a line is the width it was found at, when not at every width.
+
+- With an address it opens the page in a background tab of its own and watches it load; without one it checks the
+  tab pilot is working in, as it is (`--reload` to include the load).
+- `.pilot/qa/…/screens/w390-marked.png` shows every finding boxed and numbered as in the list. `QA.md` has the
+  full report.
+- Run it again after a fix: it compares with the previous run of the same page and lists what was fixed.
+- It reads only. Links of the same site are fetched to find broken ones, never ones that look like log out or
+  delete; nothing is clicked or submitted.
+- What it does not measure: whether the page looks like an original (`pilot verify`) and whether its flows behave
+  (`pilot flow check`, or the skill driving each one). The skill does both.
+
 ## Driving the browser: tabs of its own
 
 Browser Pilot does not need you to open pages for it. It opens the tabs the work needs in your signed-in browser,
@@ -424,14 +491,15 @@ See [Security and privacy](security.md#data-at-rest) for the full picture.
 
 ## Working through Claude Code
 
-Three skills are installed. Claude chooses one from what you ask for; you can also name one. In a plugin install
-their names carry the plugin's prefix: `/pilot:clone`, `/pilot:scaffold`, `/pilot:flow-sim`.
+Four skills are installed. Claude chooses one from what you ask for; you can also name one. In a plugin install
+their names carry the plugin's prefix: `/pilot:clone`, `/pilot:scaffold`, `/pilot:flow-sim`, `/pilot:QA`.
 
 | Skill | Covers | A request that triggers it |
 |---|---|---|
 | `clone` | One page, one component, checking a rebuild, driving the browser | "Clone this page into the app." "What is different from the original?" |
 | `scaffold` | Every route of a site, generated as code | "Scaffold the whole site that is open in my browser." |
-| `flow-sim` | Screens that cannot be reached for real | "Show me what happens after payment without paying." |
+| `flow-sim` | Screens that cannot be reached for real, saved as a click-through file | "Show me what happens after payment without paying." |
+| `QA` | Checking a page or flow, fixing what is wrong, proving each fix, a summary of the fixes | "QA the checkout page." "The total shows NaN after a coupon: fix it." |
 
 The skills carry rules for the model: write in the codebase's stack, never estimate what the kit measured, treat
 captured data as private, ask before anything that submits, buys, sends or deletes. Those rules are guidance to
