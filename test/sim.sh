@@ -108,6 +108,10 @@ check "one entry as JSON"                                   "$("$PILOT" sim log 
 out=$("$PILOT" sim log --all 2>&1)
 check "a real page error after a held write is shown"       "$out" 'page error right after: checkout broke'
 check "… one from the browser's content blocker is not"     "blocked=$(echo "$out" | grep -c 'ERR_BLOCKED_BY_CLIENT' || true)" '^blocked=0$'
+sleep 4.2     # past the window of the entry above
+"$PILOT" eval "fetch('/api/held-test2', { method: 'POST', body: 'x' }); console.error('Failed to load resource: net::ERR_BLOCKED_BY_CLIENT (https://ads.example.test/y)'); console.error('Uncaught (in promise) AxiosError: Network Error'); 1" >/dev/null 2>&1; sleep 0.8
+out=$("$PILOT" sim log --all 2>&1)
+check "a network error then is not put on the answer before it" "$out" 'page error right after: Uncaught \(in promise\) AxiosError: Network Error \(a network failure, not this answer: the browser.s own blocker stopped https://ads.example.test/y then\)'
 out=$("$PILOT" sim off 2>&1)
 check "after a send, off leaves storage and says how not to" "$out" '1 request\(s\) were sent to the server on purpose.*pilot sim off --restore'
 check "… so what the page stored stays"                     "$("$PILOT" eval "localStorage.getItem('bp-test')" 2>&1)" 'changed'
@@ -145,5 +149,20 @@ check "… which lists the requests that step set off"        "$("$PILOT" text '
 check "the last screen is the one the flow ended on"        "$("$PILOT" text '.bar' 2>&1)" 'End of the flow'
 check "nothing in it reached the server"                    "writes=$(( $(sent) - w7 ))" '^writes=0$'
 "$PILOT" close --all >/dev/null 2>&1
+"$PILOT" use active >/dev/null 2>&1     # the closed tab was the target: name the next one (pilot does not fall through by itself)
+
+# ---- 8. sign-in upkeep, and a page that leaves its site while simulated
+"$PILOT" goto "$B/shop.html" >/dev/null 2>&1
+"$PILOT" eval "localStorage.setItem('bp-left', 'before'); 1" >/dev/null 2>&1
+"$PILOT" sim on --no-walkthrough >/dev/null 2>&1; w8=$(sent)
+out=$("$PILOT" eval "fetch('/oauth/token', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: 'invented' }) }).then(r => 'answered ' + r.status, e => 'failed: ' + e.message)" 2>&1)
+check "a sign-in renewal with nothing to answer it fails, as if offline" "$out" '^failed: '
+check "… the log says so"                                   "$("$PILOT" sim log --all 2>&1 | tr '\n' ' ')" 'POST /oauth/token +not sent, failed here \(network error\) · sign-in upkeep'
+check "… and it did not reach the server"                   "writes=$(( $(sent) - w8 ))" '^writes=0$'
+"$PILOT" eval "localStorage.setItem('bp-left', 'changed'); 1" >/dev/null 2>&1
+"$PILOT" goto "http://localhost:$SP/index.html" >/dev/null 2>&1
+out=$("$PILOT" sim off --no-walkthrough 2>&1)
+check "off takes a tab that left its site back there"      "$out" 'returned +the tab had gone to http://localhost:[0-9]+; it was taken back to http://127.0.0.1:[0-9]+'
+check "… and puts that site's storage back"                 "$("$PILOT" eval "localStorage.getItem('bp-left')" 2>&1)" 'before'
 "$PILOT" detach >/dev/null 2>&1 || true
 [ $fail = 0 ] && echo "ALL PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

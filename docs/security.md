@@ -125,8 +125,17 @@ simulation, the extension itself tells the page that the simulation has ended.
 **Which tabs count as pilot's own.** A tab `pilot open` made, a capture's working tab, and a tab opened by a page
 at a moment when a pilot command was acting on that page (or by a page in a tab that is already pilot's own). A tab
 you open yourself is not taken over, including one you open while a tab of pilot's is in front. This is checked by
-`test/tabs.sh`. The list is forgotten when the browser quits or the extension is reloaded; tabs still open then
-count as yours.
+`test/tabs.sh`. The list lasts for the browser session. After the browser restarts or the extension is reloaded,
+the tabs still in the "Pilot" tab group are pilot's again (taken back once, the first time pilot lists its tabs),
+because the browser restores the group with them; every other tab still open counts as yours. So a tab of yours that
+you moved into the Pilot group, or that the browser put there because you opened it from one of pilot's tabs, is
+pilot's after a restart and `pilot close --all` closes it.
+
+**A closed working tab does not hand commands to yours.** When the tab pilot was working in (the one `pilot open` or
+`pilot use` chose) is closed, pilot does not carry on in whatever tab is in front, which is often one of your own
+signed-in tabs: commands that name no tab are refused until one is named (`--tab`, `pilot use`, `pilot open`).
+`pilot use active` is the explicit way to have it drive the tab in front. This is kept in the daemon's memory, so a
+restart of the daemon forgets it. Checked by `test/tabs.sh`.
 
 **Dialogs.** A `confirm` or `prompt` raised by a pilot command is answered with Cancel, the answer that changes
 nothing, unless `pilot dialog accept` was given for it. A dialog that comes up while no command is running is left
@@ -169,7 +178,14 @@ that nothing which changes data leaves the tab. The exact scope of that claim:
 **At the end**, `pilot sim off` puts back the local storage, session storage and deleted cookies the page changed
 while it believed the simulated answers, and reloads the tab onto the live application. If a `--send-to-server`
 rule let a request through, the storage is left as the page changed it, because that request may have changed
-something real; `pilot sim off --restore` puts it back anyway, for when what was sent only read.
+something real; `pilot sim off --restore` puts it back anyway, for when what was sent only read. A page that left
+its site meanwhile (an app that went to its sign-in page) is first taken back to the address the simulation began
+on, because a site's storage can only be put back from that site.
+
+**Sign-in upkeep** (a write to an address with `oauth`, `token`, `refresh`, `session`, `auth`, `login`, `csrf` or
+`keep-alive` in its path) with no recorded answer and no rule is not answered with a made-up body, which an app takes
+for a broken token and signs out over. It fails as a network error instead. It is still not sent. `test/sim.sh`
+checks both.
 
 **How this is tested.** `test/sim.sh` walks a checkout against a fixture server that records every non-`GET`
 request and every WebSocket frame it receives, and asserts the server received none: for a JSON write, a GraphQL

@@ -66,7 +66,8 @@ case, with the data shaped from evidence, never the real data. Say so when it ma
 
 4. If the page did not move on, the answer was not what the client expects. Do not guess; ask the client:
    - `looked for, not in the answer: …` are fields the page reached for and did not find. `page error right
-     after: …` is what broke.
+     after: …` is what broke, unless it is marked `(a network failure, not this answer …)`: then another request
+     failed at that moment (often one the browser's content blocker stopped), not the simulated answer.
    - `pilot sim values status` lists the literal values the site's own code compares `.status` with
      (`"succeeded"`, `"requires_action"` …). Pick from that list.
    - `pilot sim log 3` shows the full request and answer of entry 3.
@@ -178,7 +179,8 @@ Both write into the kit's `states/` (see `STATES.md`), and `pilot scaffold` turn
   `pilot sim off --restore`.
 - **Type test values.** Nothing typed is sent while it is on, and card numbers and passwords are kept out of the
   log, but do not ask the user for real card details: `4242 4242 4242 4242` does the same job.
-- **Do not simulate a 401 on the user's session casually.** Many apps react by deleting their own token.
+- **Do not simulate a 401 on the user's session casually**, nor give a token endpoint a made-up answer: many apps
+  react by deleting their own token and going to their sign-in page.
   `pilot sim off` restores browser storage, but the screen you were on is gone.
 - **Label what is simulated.** `sim/SIM.md` and `STATES.md` say which answers were placeholders. When you build
   the backend, implement `recorded` and `sibling`/`selection` shapes; for a placeholder, find the shape in the
@@ -205,8 +207,10 @@ Both write into the kit's `states/` (see `STATES.md`), and `pilot scaffold` turn
 - Reads sent as POST (search endpoints, GraphQL operations sent as an id without their text and with a name that
   is not clearly a read) are held like writes. The log shows them; allow one with
   `pilot sim rule 'POST /api/search' --send-to-server` once you are sure it only reads.
-- A sign-in token that expires during a long session cannot be refreshed (the refresh is a write). The log flags
-  it; `pilot sim off` and start again.
+- A sign-in token that expires during a long session cannot be refreshed (the refresh is a write). With nothing
+  recorded to answer it, the renewal fails as if offline (`not sent, failed here (network error)`), so the app is not
+  handed a broken token. If the app goes to its sign-in page anyway, `pilot sim off` takes the tab back to where the
+  simulation began and puts the site's storage back; then start again.
 - Read tracing covers JSON answers read through `fetch` or XHR in the page. IndexedDB is not restored by
   `pilot sim off`. Frames of other sites that already existed when it was switched on are covered for requests,
   but a WebSocket inside a same-site frame is only covered after `pilot sim on --reload`.

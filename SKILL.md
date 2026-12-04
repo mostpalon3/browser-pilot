@@ -225,11 +225,24 @@ pilot close orders                                             # or, when the wo
 - **Say which tab.** With more than one tab open, pass `--tab` on every command, or `export PILOT_TAB=t3` in a shell
   that works on one tab (give each subagent its own). The unnamed target is a single shared pin: do not rely on it
   across parallel work.
+- **A ref belongs to the tab it was snapshotted in.** Used without `--tab` after a snapshot of another tab, it is
+  refused with both tabs named. Pass `--tab` whenever more than one tab is in play.
+- **A closed shadow root** (a dialog that has no refs) is listed after the snapshot with its texts and its controls'
+  places on screen (`button "Next" at 812,560`): act there with `pilot click --at 812,560`.
+- **A layer over the page** (an open dialog's backdrop, a drawer, a cookie wall) is named on the snapshot's
+  `covered by …` line, and a click behind it is refused with `is behind eN div, a layer over N% of the page`. Close
+  it first (its close or cancel button, or `pilot press Escape`); do not retry the click or force it.
 - **A click that opens a new tab says so** (`opened a new tab t4: …`). The new tab is yours; carry on there with
   `--tab t4`. The command you ran stays with the old tab. If pilot was working behind the user's tab, their tab is
   put back in front (`the tab that was in front was put back`); do not bring the new one forward unless they ask.
+- **One tab per page.** `pilot open URL` reuses one of your tabs that already shows that address (`already open, so
+  used again`); `--new` opens a second one. After a browser restart, the tabs left in the Pilot group are yours
+  again as `t5 (restored)` (names are lost: `pilot open URL --name NAME` names the one showing that page).
 - **Close what you opened** when the task is done. `pilot close --all` closes your tabs and never the user's.
   `pilot close` refuses a tab you did not open; `--force` is only for when the user asked for that tab to be closed.
+  To close one tab, name it (`pilot close t4`), not `--all`. Once the tab you were working in is closed, commands
+  without `--tab` are refused (`The tab pilot was working in (t2) is closed …`) rather than sent to the tab in front:
+  name the next one with `--tab`, `pilot use` or `pilot open`; `pilot use active` only when the user wants their tab driven.
 - **Dialogs.** An alert is closed for you and its text reported. A question (`confirm`, `prompt`) is answered Cancel
   and reported. Whether to say yes is a decision like any other submit; when yes is in order, `pilot dialog accept`
   (or `pilot dialog accept "text"`), then repeat the action.
@@ -256,8 +269,13 @@ pilot shot --full -o page.png   # also: text, html, eval, console, net, cookies,
 ```
 
 A form inside an `<iframe>` of the page's own origin, and a field inside a shadow root, are listed by `pilot snap`
-and found by the same refs and locators as the rest of the page. A frame of another site is one `iframe` line and
-cannot be reached. A custom dropdown (a `combobox` with a `listbox`) is operated like a person would: `pilot type`
+and found by the same refs and locators as the rest of the page. A frame of another site (a payment form, a partner widget, an
+embedded dashboard) cannot be read: `pilot snap` lists it as one `iframe` line with where it is on screen
+(`on screen at 100,200 300×160`). Act inside it by position: take `pilot shot`, find the control in the picture, and
+`pilot click --at X,Y` / `pilot type --at X,Y TEXT` / `pilot hover --at X,Y` / `pilot scroll down --at X,Y` (X,Y are
+pixels of that screenshot, from its top-left corner; add the frame's position to a point you know inside the frame).
+The output says the point is inside another site's frame, and what changes in there is only visible in a new
+`pilot shot`. `scroll --at` also scrolls a list or panel of the page that `pilot scroll` (the page) does not. A custom dropdown (a `combobox` with a `listbox`) is operated like a person would: `pilot type`
 into it, then `pilot click 'role=option[name="…"]'`, or `pilot press ArrowDown` and `pilot press Enter`.
 
 Every action waits until its target is there, **enabled, at rest and not covered by something else** (`--timeout MS`,

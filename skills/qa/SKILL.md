@@ -67,13 +67,20 @@ The commands this needs, by their exact names (do not guess others; `pilot help 
 | act | `pilot click REF`, `pilot type REF TEXT`, `pilot fill REF TEXT`, `pilot select REF VALUE`, `pilot check REF`, `pilot press KEY` |
 | assert | `pilot expect REF [--text STR] [--gone]` |
 | look | `pilot shot -o FILE`, `pilot text SELECTOR`, `pilot eval JS` |
+| act inside a frame of another site (payment form, partner widget, chart) | `pilot click --at X,Y`, `pilot type --at X,Y TEXT`, `pilot hover --at X,Y`: pixels of `pilot shot`; `pilot snap` gives the frame's place |
+| scroll a frame, a chart, a list or a panel (not the page) | `pilot scroll down --at X,Y` (or `up`, or pixels): the mouse wheel at that point |
+| act inside a closed shadow root (a dialog `snap` shows no refs for) | `pilot snap` lists its controls with their place (`button "Next" at 812,560`): `pilot click --at 812,560` |
+| see the page's requests | `pilot net --reload --all` (the load, assets included), `pilot net --bodies --full --filter RE` (one answer, whole) |
 
 Pass `--tab qa` (the name given to `pilot open`) on every command once more than one tab is involved: the target is
 the tab `pilot open` made last, and another `pilot open`, or closing that tab, changes it. A link that opens another
-tab ("opened a new tab t4") is checked there with `--tab t4`, then closed (`pilot close t4`); the page it came from
+tab ("opened a new tab t4") is checked there with `--tab t4`, then closed by name (`pilot close t4`; `close --all`
+also closes the tabs you are still working in, and commands without `--tab` are then refused until one is named); the page it came from
 may have reacted to losing focus (a dialog that closes), so look again (`pilot snap --tab qa`) before asserting.
 A ref (`e48`) belongs to the last `pilot snap` of that tab: after a reload, a navigation or a new snapshot, take it
-again.
+again. When `pilot snap` starts with `covered by eN … (an open dialog, drawer or overlay)`, close that layer before
+clicking anything behind it. Never send pilot's output to `/dev/null`: when a command fails, its error says why (a tab that was closed, a
+ref that went stale), and without it the next commands quietly act on another tab.
 
 - **Every control.** `pilot snap` lists them. Click each link and button once; `pilot expect` what should appear.
 - **Every form.** Submit it empty (each required field says so, at that field), give each field a wrong value

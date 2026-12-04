@@ -109,7 +109,10 @@ const KEYS = {
   arrowup: ['ArrowUp', 'ArrowUp', 38], arrowdown: ['ArrowDown', 'ArrowDown', 40], arrowleft: ['ArrowLeft', 'ArrowLeft', 37], arrowright: ['ArrowRight', 'ArrowRight', 39],
   up: ['ArrowUp', 'ArrowUp', 38], down: ['ArrowDown', 'ArrowDown', 40], left: ['ArrowLeft', 'ArrowLeft', 37], right: ['ArrowRight', 'ArrowRight', 39],
   home: ['Home', 'Home', 36], end: ['End', 'End', 35], pageup: ['PageUp', 'PageUp', 33], pagedown: ['PageDown', 'PageDown', 34],
+  insert: ['Insert', 'Insert', 45], contextmenu: ['ContextMenu', 'ContextMenu', 93],
 };
+// F1 … F24 (F2 edits a spreadsheet cell, F10/Shift+F10 open menus, F6 moves between page regions)
+for (let n = 1; n <= 24; n++) KEYS['f' + n] = ['F' + n, 'F' + n, 111 + n];
 const MODS = { alt: 1, option: 1, control: 2, ctrl: 2, meta: 4, cmd: 4, command: 4, shift: 8 };
 
 export async function pressKey(s, combo) {
@@ -119,7 +122,7 @@ export async function pressKey(s, combo) {
   for (const m of parts) { const v = MODS[m.toLowerCase()]; if (!v) throw new Error('Unknown modifier: ' + m); modifiers |= v; }
   let def = KEYS[keyName.toLowerCase()];
   if (!def) {
-    if ([...keyName].length !== 1) throw new Error(`Unknown key "${keyName}". Use Enter, Tab, Escape, Backspace, ArrowDown, a, Meta+k …`);
+    if ([...keyName].length !== 1) throw new Error(`Unknown key "${keyName}". Keys: one character (a, 7, /), Enter, Tab, Escape, Backspace, Delete, Space, ArrowUp/Down/Left/Right, Home, End, PageUp, PageDown, Insert, ContextMenu, F1 to F24; with modifiers: Shift+Tab, Meta+k, Control+Alt+Delete.`);
     const up = keyName.toUpperCase();
     def = [keyName, /[a-z]/i.test(keyName) ? 'Key' + up : /\d/.test(keyName) ? 'Digit' + keyName : '', up.charCodeAt(0), keyName];
   }
@@ -187,7 +190,9 @@ const pickBrowser = (ctx) => {
   const list = ctx.bridge.list().sort((a, b) => b.lastFocus - a.lastFocus), q = ctx.flags.browser && ctx.flags.browser !== true ? String(ctx.flags.browser).toLowerCase() : null;
   return q ? list.filter((x) => x.short === q || x.id.startsWith(q) || x.name.toLowerCase().includes(q)) : list;
 };
-const tagOf = (e) => handleOf(e) + (e.name ? ' ' + e.name : e.by === 'work' ? ' (capture)' : e.by === 'tab' ? ' (from a click)' : '');
+const tagOf = (e) => handleOf(e) + (e.name ? ' ' + e.name : e.by === 'work' ? ' (capture)' : e.by === 'tab' ? ' (from a click)' : e.by === 'restored' ? ' (restored)' : '');
+/** The same page, for `pilot open` to reuse a tab: scheme, host, path (without a trailing slash), query and hash. */
+const samePage = (a, b) => { const n = (u) => { try { const x = new URL(u); return x.origin + x.pathname.replace(/\/+$/, '') + x.search + (x.hash === '#' ? '' : x.hash); } catch { return String(u || ''); } }; return !!a && !!b && n(a) === n(b); };
 
 const hintFor = (s, t) => s.refHints[t];
 /**
@@ -226,17 +231,99 @@ export async function actionPoint(s, target, hint, ms = 5000, { force = false } 
     const left = Math.max(0, ms - (Date.now() - t0));
     const p = await pointWait(s, target, hint, left);
     const still = last && last.box.join() === p.box.join();
-    why = p.disabled && !force ? `${p.desc} is disabled` : p.obscuredBy && !force ? `${p.desc} is covered by ${p.obscuredBy}` : !still ? 'moving' : '';
+    why = p.disabled && !force ? `${p.desc} is disabled` : p.obscuredBy && !force ? (p.layer ? `${p.desc} is behind ${p.layer.desc}, a layer over ${p.layer.pct}% of the page (an open dialog, drawer or overlay)` : `${p.desc} is covered by ${p.obscuredBy}`) : !still ? 'moving' : '';
     if (!why) return p;
     if (Date.now() - t0 >= ms) {
       if (why === 'moving') return p;   // an element that never rests (an animation loop) is acted on where it is
-      throw new Error(`${why} (waited ${ms}ms). ${p.disabled ? 'Enable it first (fill the fields it depends on)' : 'Close what covers it, or scroll it clear'}, or pass --force to act anyway.`);
+      throw new Error(`${why} (waited ${ms}ms). ${p.disabled ? 'Enable it first (fill the fields it depends on)' : p.layer ? 'Close that layer first (its close or cancel button, or pilot press Escape)' : 'Close what covers it, or scroll it clear'}, or pass --force to act anyway.`);
     }
     last = p; await sleep(still ? 150 : 60);
   }
 }
 const alsoNote = (p, target) => (p.also ? `\nwarning: ${p.also.n} elements match ${target}; this acted on the first. Others: ${p.also.others.join(' · ')}. Choose with a ref, or "${target} >> nth=1".` : '');
 const waitMs = (ctx) => (ctx.flags.timeout && ctx.flags.timeout !== true ? Number(ctx.flags.timeout) : 5000);
+/**
+ * A ref (e20) belongs to the snapshot of one tab. Used without --tab while the last snapshot was of another tab, it
+ * would act on whatever the target is now (a tab opened since, for one): refuse, naming both, rather than guess.
+ * PILOT_TAB counts as --tab.
+ */
+async function refGuard(ctx, s, ref) {
+  if (ctx.internal || !/^e\d+$/.test(String(ref || '')) || (ctx.flags.tab && ctx.flags.tab !== true)) return;
+  const last = ctx.state.lastSnap;
+  if (!last || (last.browserId === s.browser.id && last.tabId === s.tabId)) return;
+  const here = await s.call('info').catch(() => null), b = ctx.bridge.browsers.get(last.browserId);
+  const e = b ? (await ctx.bridge.work.list(b).catch(() => [])).find((x) => x.tabId === last.tabId) : null;
+  const there = e ? (e.name || handleOf(e)) : String(last.tabId);
+  throw new Error(`${ref} is a ref from the last snapshot, which was of another tab (${last.label}); the target now is ${here ? `${JSON.stringify(here.title.slice(0, 50))} ${here.url.slice(0, 90)}` : 'another tab'}. Act where the ref came from with --tab ${there}, or take pilot snap here first.`);
+}
+
+/**
+ * Closed shadow roots: no script on the page can see into one, pilot's own included, but the DevTools protocol reads
+ * them. Each visible one is listed with its texts and its controls at their place on screen, for click/type --at.
+ */
+async function closedShadowLines(s, { maxRoots = 6, maxNodes = 40000 } = {}) {
+  const { root } = await s.send('DOM.getDocument', { depth: -1, pierce: true });
+  const roots = [], parent = new Map();
+  let seen = 0;
+  (function walk(n, depth) {
+    if (++seen > maxNodes || depth > 300) return;
+    for (const sr of n.shadowRoots || []) { if (sr.shadowRootType === 'closed') roots.push({ host: n, sr }); parent.set(sr, n); walk(sr, depth + 1); }
+    for (const c of n.children || []) { parent.set(c, n); walk(c, depth + 1); }
+  })(root, 0);
+  if (!roots.length) return '';
+  const attr = (n, k) => { const a = n.attributes || []; for (let i = 0; i < a.length; i += 2) if (a[i] === k) return a[i + 1]; return null; };
+  const textOf = (n, max = 80) => { let t = ''; (function w(x) { if (t.length > max) return; if (x.nodeType === 3) t += ' ' + x.nodeValue; else if (!/^(SCRIPT|STYLE|TEMPLATE)$/.test(x.nodeName)) { for (const c of x.children || []) w(c); for (const r of x.shadowRoots || []) w(r); } })(n); return t.replace(/\s+/g, ' ').trim().slice(0, max); };
+  const ownText = (n) => (n.children || []).filter((c) => c.nodeType === 3).map((c) => c.nodeValue).join(' ').replace(/\s+/g, ' ').trim();
+  const centre = async (n) => {
+    const q = await s.send('DOM.getContentQuads', { backendNodeId: n.backendNodeId }).catch(() => null), p = q && q.quads && q.quads[0];
+    if (!p) return null;
+    const xs = [p[0], p[2], p[4], p[6]], ys = [p[1], p[3], p[5], p[7]];
+    if (Math.max(...xs) - Math.min(...xs) < 2 || Math.max(...ys) - Math.min(...ys) < 2) return null;
+    return [Math.round((xs[0] + xs[1] + xs[2] + xs[3]) / 4), Math.round((ys[0] + ys[1] + ys[2] + ys[3]) / 4)];
+  };
+  const KIND = { BUTTON: 'button', SELECT: 'combobox', TEXTAREA: 'textbox', A: 'link' }, INPUT = { radio: 'radio', checkbox: 'checkbox', submit: 'button', button: 'button', reset: 'button' };
+  const out = [];
+  for (const { host, sr } of roots.slice(0, maxRoots)) {
+    if (!(await centre(host))) continue;                                   // a host that is not on screen
+    const L = [], texts = new Set(), nodes = [];
+    (function w(x) { if (nodes.length > 600) return; nodes.push(x); for (const c of x.children || []) w(c); for (const r of x.shadowRoots || []) if (r.shadowRootType !== 'closed') w(r); })(sr);
+    for (const x of nodes) {
+      if (x.nodeType !== 1 || L.length >= 30) continue;
+      const tag = x.nodeName, role = attr(x, 'role') || '', type = (attr(x, 'type') || '').toLowerCase();
+      const ctl = /^(BUTTON|SELECT|TEXTAREA)$/.test(tag) || (tag === 'A' && attr(x, 'href') != null) || (tag === 'INPUT' && type !== 'hidden') || /^(button|link|radio|checkbox|tab|option|menuitem|switch|combobox|textbox)$/.test(role);
+      if (ctl) {
+        const at = await centre(x);
+        if (!at) continue;
+        const kind = role || (tag === 'INPUT' ? INPUT[type] || 'textbox' : KIND[tag] || tag.toLowerCase());
+        const lab = parent.get(x) && parent.get(x).nodeName === 'LABEL' ? textOf(parent.get(x), 60) : '';
+        const name = attr(x, 'aria-label') || (tag === 'INPUT' ? lab || attr(x, 'placeholder') || (/^(submit|button)$/.test(type) ? attr(x, 'value') : '') : textOf(x, 60)) || attr(x, 'title') || '';
+        if (name) texts.add(name);
+        L.push(`  ${kind}${name ? ' "' + name.replace(/"/g, "'") + '"' : ''} at ${at[0]},${at[1]}`);
+      } else if (!/^(SCRIPT|STYLE|TEMPLATE|LABEL|OPTION)$/.test(tag)) {
+        const t = ownText(x);
+        if (t.length >= 3 && !texts.has(t)) { texts.add(t); L.push(`  text "${t.slice(0, 120).replace(/"/g, "'")}"`); }
+      }
+    }
+    if (!L.length) continue;
+    const id = attr(host, 'id'), cls = (attr(host, 'class') || '').split(/\s+/)[0];
+    out.push(`closed shadow root in ${host.nodeName.toLowerCase()}${id ? '#' + id : cls ? '.' + cls : ''} (no refs inside it: act with pilot click --at X,Y / type --at X,Y)`, ...L);
+  }
+  return out.join('\n');
+}
+/** --at X,Y: a point of the viewport in CSS pixels, the same numbers as a pixel of `pilot shot`. */
+function parseAt(v) {
+  if (v === undefined || v === false) return null;
+  const m = /^\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*$/.exec(String(v));
+  if (!m) throw new Error('--at takes X,Y: pixels from the top-left corner of what `pilot shot` shows, for example --at 640,380');
+  return { x: +m[1], y: +m[2] };
+}
+/** What is at that point; refuses one outside the viewport. Inside a frame of another site, only the frame is known. */
+async function atPoint(s, at) {
+  const i = await s.call('info');
+  if (at.x >= i.vw || at.y >= i.vh) throw new Error(`--at ${at.x},${at.y} is outside the ${i.vw}×${i.vh} viewport. The numbers are pixels of what \`pilot shot\` shows (without --full), from its top-left corner.`);
+  const w = await s.call('at', at.x, at.y).catch(() => ({ desc: 'something', name: '', cross: false }));
+  return { before: i, w, note: w.cross ? `  (inside a frame of another site, ${w.src || 'no address'}: what changes in it cannot be read from here; look with pilot shot)` : '' };
+}
 /**
  * What an action changed on screen, in a line or two. Under `pilot sim` too: the simulation's own "before" (what
  * `pilot sim state` compares with) is put back afterwards, so reporting an action does not move it.
@@ -328,31 +415,51 @@ export const commands = {
     return lines.join('\n') + '\n(▶ focused, • active in its window. t1, t2 … are tabs pilot opened itself; the rest are the user\'s own.\n Target one with --tab followed by its handle, its name, its id, or part of its title or URL.)';
   },
   async use(ctx) {
-    if (!ctx.args[0] || ctx.args[0] === 'active') { ctx.state.pinned = null; for (const b of ctx.bridge.list()) await ctx.bridge.work.pin(b, null); return 'following the active tab'; }
+    if (!ctx.args[0] || ctx.args[0] === 'active') { ctx.state.pinned = null; ctx.state.lost = null; for (const b of ctx.bridge.list()) await ctx.bridge.work.pin(b, null); return 'following the active tab'; }
     const t = await ctx.targetFor({ ...ctx.flags, tab: ctx.args[0] }, { passive: true });
-    ctx.state.pinned = { browserId: t.browser.id, tabId: t.tab.id };
+    ctx.state.pinned = { browserId: t.browser.id, tabId: t.tab.id }; ctx.state.lost = null;
     await ctx.bridge.work.pin(t.browser, t.tab.id);
     return `pinned tab ${t.tab.id}: ${t.tab.title.slice(0, 60)} (${t.tab.url.slice(0, 80)})`;
   },
   /** Open one or more pages in tabs of pilot's own, attach to each, and make the first one the target. */
   async open(ctx) {
-    const f = ctx.flags, usage = 'open URL [URL…] [--bg] [--name NAME] [--window] [--keep-target] [--no-group]';
+    const f = ctx.flags, usage = 'open URL [URL…] [--bg] [--name NAME] [--new] [--window] [--keep-target] [--no-group]';
     need(ctx.args[0], usage);
     const urls = ctx.args.map((u) => fixUrl(String(u)));
     const name = f.name && f.name !== true ? String(f.name) : null;
     if (f.name === true) throw new Error('Usage: pilot ' + usage);
     if (name && urls.length > 1) throw new Error('--name names one tab. Open the others with their own `pilot open`, or leave it out and use the handles (t1, t2, …).');
-    if (name && (/^[a-z]\d+$/i.test(name) || /^\d+$/.test(name) || name === 'active' || name.length > 30 || /[\s:]/.test(name))) throw new Error(`"${name}" cannot be a tab name: use a short word that is not a number or a handle like t3 (for example --name checkout).`);
+    // only what --tab would read as something else is refused: a tab handle (t3), a browser (b1), a snapshot ref (e12), a tab id
+    if (name && (/^[tbe]\d+$/i.test(name) || /^\d+$/.test(name) || name === 'active' || name.length > 30 || /[\s:]/.test(name))) throw new Error(`"${name}" cannot be a tab name: it reads as a tab handle (t3), a browser (b1), a ref (e12) or a tab id. Use a short word (for example --name checkout, or v1).`);
     if (!(await ctx.bridge.waitForBrowser(8000))) throw new Error('No browser is connected. Run: pilot setup');
     const b = pickBrowser(ctx)[0];
     if (!b) throw new Error(`No connected browser matches "${f.browser}". Run: pilot status`);
     const work = ctx.bridge.work;
-    if (name && (await work.find(b, name))) throw new Error(`A tab named "${name}" is already open. Use it (--tab ${name}), close it (pilot close ${name}), or pick another name.`);
+    // A tab of pilot's own that already shows the address is used again instead of opening it a second time (--new
+    // opens another anyway). A name that is taken by a tab showing something else is refused, as before.
+    const live = await b.tabs().catch(() => []), mine = await work.list(b), reused = new Map();
+    const shows = (e, u) => { const t = live.find((x) => x.id === e.tabId); return !!t && samePage(t.url, u); };
+    const named = name ? mine.find((e) => e.name && e.name.toLowerCase() === name.toLowerCase()) : null;
+    if (named && (f.new || f.window || !shows(named, urls[0]))) {
+      const t = live.find((x) => x.id === named.tabId);
+      throw new Error(`A tab named "${name}" is already open (${handleOf(named)}${t ? ', showing ' + t.url.slice(0, 90) : ''}). Use it (--tab ${name}), load the address there (pilot goto URL --tab ${name}), close it (pilot close ${name}), or pick another name.`);
+    }
+    if (!f.new && !f.window) for (const [i, u] of urls.entries()) {
+      const hit = (i === 0 && named) || mine.find((e) => shows(e, u) && ![...reused.values()].includes(e) && (!name || i > 0 || !e.name));
+      if (hit) reused.set(i, i === 0 && name && !hit.name ? await work.rename(b, hit.tabId, name) : hit);
+    }
     let tabs;
     if (f.window && b.createWindow) tabs = await b.createWindow(urls, { focused: !f.bg, name });
-    else { tabs = []; for (const [i, u] of urls.entries()) tabs.push(await b.createTab(u, { active: !f.bg && i === 0, own: 'open', name: i === 0 ? name : null, group: false })); }
+    else {
+      tabs = [];
+      for (const [i, u] of urls.entries()) {
+        const r = reused.get(i), t = r && live.find((x) => x.id === r.tabId);
+        if (t) { if (t.discarded) await b.chrome('tabs.reload', t.id).catch(() => {}); if (!f.bg && i === 0) await b.activateTab(t.id).catch(() => {}); tabs.push({ id: t.id, url: t.url, title: t.title, windowId: t.windowId, reused: true }); }
+        else tabs.push(await b.createTab(u, { active: !f.bg && i === 0, own: 'open', name: i === 0 ? name : null, group: false }));
+      }
+    }
     if (!f.window && !f['no-group'] && process.env.BROWSER_PILOT_GROUP !== '0') await work.group(b, tabs.map((t) => t.id));
-    if (!f['keep-target']) { ctx.state.pinned = { browserId: b.id, tabId: tabs[0].id }; await work.pin(b, tabs[0].id); }
+    if (!f['keep-target']) { ctx.state.pinned = { browserId: b.id, tabId: tabs[0].id }; ctx.state.lost = null; await work.pin(b, tabs[0].id); }
     const infos = await pool(tabs, 6, async (tab) => {
       const s = ctx.bridge.session(b, tab.id); s.sticky = true;
       await s.enable('Page').catch(() => {});
@@ -367,10 +474,10 @@ export const commands = {
     const own = await work.list(b);
     const label = (tab) => { const e = own.find((x) => x.tabId === tab.id); return e ? handleOf(e) + (e.name ? ` "${e.name}"` : '') : String(tab.id); };
     const row = (tab, i) => (infos[i] && !infos[i].error ? `${infos[i].title} ${infos[i].url}` : `${tab.url}  (did not finish loading: ${(infos[i] && infos[i].error) || 'no answer'})`);
-    const target = f['keep-target'] ? '' : ' (now the target)';
+    const target = f['keep-target'] ? '' : ' (now the target)', again = (tab) => (tab.reused ? ', already open, so used again instead of opening another (--new opens one)' : '');
     const old = b.kind === 'extension' && !keepsTabs(b) ? `\nnote: the Browser Pilot extension in this browser is an older build (${b.info.ext || '?'}). Reload it once (extensions page → Browser Pilot → reload). Until then pilot forgets which tabs are its own when its daemon restarts, does not notice tabs that a click opens, and cannot group its tabs.` : '';
-    if (tabs.length === 1) return `opened ${label(tabs[0])}${target}: ${row(tabs[0], 0)}` + (infos[0] && !infos[0].error ? saved.hint(ctx.cwd, infos[0].url) : '') + old;
-    return `opened ${tabs.length} tabs${f.window ? ' in a new window' : ''}\n` + tabs.map((t, i) => `  ${label(t).padEnd(6)} ${row(t, i)}${i === 0 && target ? '   ← the target' : ''}`).join('\n')
+    if (tabs.length === 1) return `opened ${label(tabs[0])}${target}${again(tabs[0])}: ${row(tabs[0], 0)}` + (infos[0] && !infos[0].error ? saved.hint(ctx.cwd, infos[0].url) : '') + old;
+    return `opened ${tabs.length} tabs${f.window ? ' in a new window' : ''}\n` + tabs.map((t, i) => `  ${label(t).padEnd(6)} ${row(t, i)}${i === 0 && target ? '   ← the target' : ''}${t.reused ? '   (already open: used again)' : ''}`).join('\n')
       + `\nWork in one with --tab ${label(tabs[Math.min(1, tabs.length - 1)]).split(' ')[0]} (any command), or \`pilot use\` it. They are pilot's own: \`pilot close --all\` closes them.` + old;
   },
   /** Bring a tab to the front, for when the user has to look at it or do something in it themselves. */
@@ -400,10 +507,14 @@ export const commands = {
     const f = ctx.flags, work = ctx.bridge.work;
     const shut = async (b, tabId) => {
       const s = ctx.bridge.sessions.get(b.id + ':' + tabId);
+      const pinned = ctx.state.pinned && ctx.state.pinned.browserId === b.id && ctx.state.pinned.tabId === tabId;
+      const e = pinned ? await work.get(b, tabId).catch(() => null) : null;
       if (s) await ctx.bridge.release(s).catch(() => {});
       await b.closeTab(tabId);
-      if (ctx.state.pinned && ctx.state.pinned.tabId === tabId) { ctx.state.pinned = null; await work.pin(b, null); }
+      // the target is gone: the next command without --tab refuses instead of acting on whatever tab is in front
+      if (pinned) { ctx.state.pinned = null; ctx.state.lost = { label: e ? handleOf(e) + (e.name ? ' ' + JSON.stringify(e.name) : '') : 'tab ' + tabId }; await work.pin(b, null); }
     };
+    const noTarget = () => (ctx.state.lost ? '\npilot has no target now (it was working in the tab just closed): name the next one with --tab ID, pilot use ID or pilot open URL.' : '');
     if (f.all) {
       if (ctx.args.length) throw new Error('`pilot close --all` closes every tab pilot opened; name tabs or use --all, not both.');
       if (!(await ctx.bridge.waitForBrowser(7000))) throw new Error('No browser is connected. Run: pilot setup');
@@ -415,7 +526,7 @@ export const commands = {
       }
       return (n || busy.length ? `closed ${n} tab${n === 1 ? '' : 's'} that pilot had opened` : 'pilot had no tabs of its own open')
         + (busy.length ? `; left ${busy.join(', ')} open because a capture, a recording or a simulation is still using ${busy.length === 1 ? 'it' : 'them'} (--force closes anyway)` : '')
-        + '. The user\'s own tabs were not touched.';
+        + '. The user\'s own tabs were not touched.' + noTarget();
     }
     const found = [];
     for (const a of ctx.args.length ? ctx.args : [null]) {
@@ -425,7 +536,7 @@ export const commands = {
     const theirs = found.filter((x) => !x.own), one = theirs.length === 1;
     if (theirs.length && !f.force) throw new Error(`${theirs.map((x) => quote(x.t.tab.title || x.t.tab.url, 60)).join(', ')} ${one ? 'was' : 'were'} not opened by pilot: ${one ? 'it is one' : 'they are some'} of the user's own tabs. Close ${one ? 'it' : 'them'} only if they asked for that, with: pilot close ${theirs.map((x) => x.t.tab.id).join(' ')} --force`);
     for (const x of found) await shut(x.t.browser, x.t.tab.id);
-    return found.map((x) => `closed ${x.own ? handleOf(x.own) + ' ' : ''}${x.t.tab.title || x.t.tab.url}`).join('\n');
+    return found.map((x) => `closed ${x.own ? handleOf(x.own) + ' ' : ''}${x.t.tab.title || x.t.tab.url}`).join('\n') + noTarget();
   },
   /** Answer the question a page asks with confirm() / prompt(), or say how the next one is to be answered. */
   async dialog(ctx) {
@@ -462,6 +573,7 @@ export const commands = {
     if (!names.length) throw new Error('Usage: pilot ' + usage);
     const files = names.map((a) => { if (!isFile(a)) throw new Error(`No such file: ${path.resolve(ctx.cwd, String(a))}`); return path.resolve(ctx.cwd, String(a)); });
     return withSession(ctx, async (s) => {
+      if (ref) await refGuard(ctx, s, ref);
       const before = await s.call('info'), found = await s.call('fileInput', ref, ref ? hintFor(s, ref) : null);
       const one = (desc) => new Error(`${desc} takes one file (it has no "multiple" attribute); ${files.length} were given.`);
       // the input __bp._file points at, given its files through a node handle (this reaches into open shadow roots too)
@@ -511,6 +623,9 @@ export const commands = {
       const opts = { viewport: !!ctx.flags.viewport, max: ctx.flags.all ? 5000 : Number(ctx.flags.max) || 350 };
       const r = await s.call('snapshot', opts);
       Object.assign(s.refHints, r.hints);
+      const closed = await closedShadowLines(s).catch(() => '');
+      if (closed) r.text += '\n' + closed;
+      ctx.state.lastSnap = { browserId: s.browser.id, tabId: s.tabId, label: r.text.split('\n')[0].replace(/^page\s+/, '') };   // whose refs these are (refGuard)
       // A ref stays with its element for as long as the document lives, so two snapshots of one document can be told apart line by line.
       const lines = r.text.split('\n'), head = lines.slice(0, 2), now = new Map(), count = new Map();
       for (const l of lines.slice(2)) {
@@ -533,8 +648,20 @@ export const commands = {
     }, ACT);
   },
   async click(ctx) {
-    const t = need(ctx.args[0], 'click REF');
+    const at = parseAt(ctx.flags.at);
+    if (at) return withSession(ctx, async (s) => {
+      const { before, w, note } = await atPoint(s, at);
+      await simMark(s);
+      await walkStep(s, 'click', { box: [at.x - 12, at.y - 12, 24, 24], name: w.cross ? '' : w.name }, { at: [at.x, at.y], right: !!ctx.flags.right, double: !!ctx.flags.double });
+      await showPointer(ctx, s, at.x, at.y, 'click');
+      const eff = await effectBegin(s);
+      await clickAt(s, at.x, at.y, { count: ctx.flags.double ? 2 : 1, button: ctx.flags.right ? 'right' : 'left' });
+      const after = await afterAction(s, before);
+      return `clicked at ${at.x},${at.y}: ${w.desc}${note}` + after + (await effectEnd(s, eff));
+    }, ACT);
+    const t = need(ctx.args[0], 'click REF   |   click --at X,Y');
     return withSession(ctx, async (s) => {
+      await refGuard(ctx, s, t);
       const before = await s.call('info'), p = await pointOf(ctx, s, before, t, () => actionPoint(s, t, hintFor(s, t), waitMs(ctx), { force: !!ctx.flags.force }));
       await simMark(s); await noteAct(s, /^(input|textarea)$/.test(p.tag) && !/^(checkbox|radio|button|submit|file)$/.test(p.type) ? 'focus' : 'click', t);
       await flowAct(s, 'click', t);
@@ -548,8 +675,18 @@ export const commands = {
     }, ACT);
   },
   async hover(ctx) {
-    const t = need(ctx.args[0], 'hover REF');
+    const at = parseAt(ctx.flags.at);
+    if (at) return withSession(ctx, async (s) => {
+      const { w, note } = await atPoint(s, at);
+      await showPointer(ctx, s, at.x, at.y);
+      const eff = await effectBegin(s);
+      await s.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+      await sleep(300); await settle(s, { quiet: 300, max: 2500, dom: true });
+      return `hovering at ${at.x},${at.y}: ${w.desc}${note}` + (await effectEnd(s, eff));
+    }, ACT);
+    const t = need(ctx.args[0], 'hover REF   |   hover --at X,Y');
     return withSession(ctx, async (s) => {
+      await refGuard(ctx, s, t);
       const p = await pointWait(s, t, hintFor(s, t), waitMs(ctx));
       await noteAct(s, 'hover', t);
       await showPointer(ctx, s, p.x, p.y);
@@ -560,10 +697,30 @@ export const commands = {
     }, ACT);
   },
   async type(ctx) {
-    const t = need(ctx.args[0], 'type REF TEXT [--enter] [--clear]');
+    const at = parseAt(ctx.flags.at);
+    if (at) {
+      // a field reached by position (inside a frame of another site, typically): click it, then type into whatever has focus
+      if (ctx.flags.clear) throw new Error('--clear needs a REF; with --at, empty the field first (pilot press Meta+a, then pilot press Backspace)');
+      const text = String(need(ctx.args[0], 'type --at X,Y TEXT [--enter]'));
+      return withSession(ctx, async (s) => {
+        const { before, w, note } = await atPoint(s, at);
+        await simMark(s);
+        // inside another site's frame the field's kind is unknown: the walkthrough hides what was typed, as for a password
+        await walkStep(s, 'type', { box: [at.x - 12, at.y - 12, 24, 24], name: w.cross ? '' : w.name, type: w.cross ? 'password' : w.type }, { at: [at.x, at.y], value: text, enter: !!ctx.flags.enter });
+        await showPointer(ctx, s, at.x, at.y, 'click');
+        const eff = ctx.flags.enter ? null : await effectBegin(s);
+        await clickAt(s, at.x, at.y);
+        await sleep(80);
+        if (text) await s.send('Input.insertText', { text });
+        if (ctx.flags.enter) await pressKey(s, 'Enter');
+        return `typed ${text.length} character${text.length === 1 ? '' : 's'} at ${at.x},${at.y}: ${w.desc}${note}` + (ctx.flags.enter ? await afterAction(s, before) : (await (async () => { await sleep(250); await settle(s, { quiet: 300, max: 2500, dom: true }); const e = await effectEnd(s, eff); return /nothing visible changed/.test(e) ? '' : e; })()));
+      }, ACT);
+    }
+    const t = need(ctx.args[0], 'type REF TEXT [--enter] [--clear]   |   type --at X,Y TEXT');
     if (ctx.args[1] === undefined && !ctx.flags.clear) need(undefined, 'type REF TEXT [--enter] [--clear]   (an empty TEXT with --clear empties the field)');
     const text = String(ctx.args[1] ?? '');
     return withSession(ctx, async (s) => {
+      await refGuard(ctx, s, t);
       const before = await s.call('info'), p = await pointOf(ctx, s, before, t, () => actionPoint(s, t, hintFor(s, t), waitMs(ctx), { force: !!ctx.flags.force }));
       await simMark(s); await noteAct(s, text ? 'type' : 'focus', t, text ? { text: text.slice(0, 60) } : {});
       await flowAct(s, ctx.flags.clear ? 'fill' : 'type', t, { value: text, ...(ctx.flags.enter ? { enter: true } : {}) });
@@ -594,7 +751,7 @@ export const commands = {
   },
   async select(ctx) {
     const t = need(ctx.args[0], 'select REF VALUE'), v = String(need(ctx.args[1], 'select REF VALUE'));
-    return withSession(ctx, async (s) => { const before = await s.call('info'); await simMark(s); await flowAct(s, 'select', t, { value: v }); if (s.state.sim && s.state.sim.walk) await walkStep(s, 'select', await s.call('point', t, hintFor(s, t)).catch(() => null), { value: v }); const eff = await effectBegin(s); const r = await s.call('selectOption', t, hintFor(s, t), v); return 'selected ' + r + (await afterAction(s, before)) + (await effectEnd(s, eff)); }, ACT);
+    return withSession(ctx, async (s) => { await refGuard(ctx, s, t); const before = await s.call('info'); await simMark(s); await flowAct(s, 'select', t, { value: v }); if (s.state.sim && s.state.sim.walk) await walkStep(s, 'select', await s.call('point', t, hintFor(s, t)).catch(() => null), { value: v }); const eff = await effectBegin(s); const r = await s.call('selectOption', t, hintFor(s, t), v); return 'selected ' + r + (await afterAction(s, before)) + (await effectEnd(s, eff)); }, ACT);
   },
   /** type with --clear: replace what the field holds. */
   async fill(ctx) { ctx.flags.clear = true; return commands.type(ctx); },
@@ -606,6 +763,7 @@ export const commands = {
     const by = ctx.flags.by && ctx.flags.by !== true ? String(ctx.flags.by).split(',').map(Number) : null;
     if (!to && !(by && by.length === 2 && by.every(Number.isFinite))) need(undefined, 'drag REF TO_REF   |   drag REF --by DX,DY');
     return withSession(ctx, async (s) => {
+      await refGuard(ctx, s, from); if (to) await refGuard(ctx, s, to);
       const before = await s.call('info'), a = await actionPoint(s, from, hintFor(s, from), waitMs(ctx), { force: !!ctx.flags.force });
       await simMark(s);
       await walkStep(s, 'drag', a, { to: by ? `${by[0]},${by[1]} away` : to });
@@ -690,7 +848,24 @@ export const commands = {
     }, ACT);
   },
   async scroll(ctx) {
-    const a = ctx.args[0] || 'down';
+    const a = ctx.args[0] || 'down', at = parseAt(ctx.flags.at);
+    // --at: the mouse wheel at that point, as a person scrolls a list, a panel or a frame of another site (a chart, a
+    // partner widget) that the page's own scrolling does not reach. Whatever is under the point and can scroll does.
+    if (at) {
+      if (!/^(up|down|-?\d+)$/.test(a)) throw new Error('With --at, scroll takes up, down or a number of pixels (negative is up), for example: pilot scroll down --at 640,380');
+      return withSession(ctx, async (s) => {
+        const { before, w, note } = await atPoint(s, at);
+        const dy = a === 'down' ? 300 : a === 'up' ? -300 : Number(a);
+        await showPointer(ctx, s, at.x, at.y);
+        const eff = await effectBegin(s);
+        await s.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+        await s.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY: dy });
+        await sleep(250); await settle(s, { quiet: 300, max: 2500, dom: true });
+        const after = await s.call('info').catch(() => before);
+        const page = after.scrollY !== before.scrollY ? `\nthe page itself scrolled, ${before.scrollY} → ${after.scrollY}: nothing under that point could scroll ${dy > 0 ? 'further down' : 'further up'}` : '';
+        return `wheel ${dy > 0 ? 'down' : 'up'} ${Math.abs(dy)}px at ${at.x},${at.y}: ${w.desc}${note}` + page + (await effectEnd(s, eff));
+      }, ACT);
+    }
     return withSession(ctx, async (s) => {
       const isDir = /^(up|down|top|bottom|-?\d+)$/.test(a);
       const r = await s.call('scrollBy', isDir ? a : null, isDir ? null : a);
@@ -714,6 +889,7 @@ export const commands = {
     const a = String(need(ctx.args[0], 'expect SELECTOR|text=… [--gone] [--text "…"] [--timeout MS]')), max = waitMs(ctx), gone = !!ctx.flags.gone;
     const inside = ctx.flags.text && ctx.flags.text !== true ? String(ctx.flags.text).toLowerCase() : null;
     return withSession(ctx, async (s) => {
+      await refGuard(ctx, s, a);
       const t0 = Date.now();
       let last = '';
       for (;;) {
@@ -735,6 +911,8 @@ export const commands = {
       let clip = null;
       if (ctx.flags.ref || ctx.flags.selector) { const p = await s.call('point', ctx.flags.ref || ctx.flags.selector, hintFor(s, ctx.flags.ref)); clip = await s.eval(`JSON.stringify(__bp.pageRect(__bp.resolve(${JSON.stringify(ctx.flags.ref || ctx.flags.selector)})))`).then(JSON.parse); void p; }
       const r = await screenshot(s, { full: !!ctx.flags.full, clip, hires: !!ctx.flags.hires });
+      const i = await s.call('info').catch(() => null);
+      if (i) ctx.log(`screenshot of ${i.title ? JSON.stringify(i.title.slice(0, 60)) + ' ' : ''}${i.url.slice(0, 120)}`);   // on stderr: $(pilot shot) still gives only the path
       const file = path.resolve(ctx.cwd, ctx.flags.out && ctx.flags.out !== true ? ctx.flags.out : path.join(pilotDir(ctx.cwd).dir, `shot-${Date.now()}.png`));
       ensureDir(path.dirname(file)); fs.writeFileSync(file, r.png);
       return `${file}${r.truncated ? '  (page is very tall; capture was capped)' : ''}`;
@@ -765,7 +943,14 @@ export const commands = {
   async net(ctx) {
     return withSession(ctx, async (s) => {
       if (ctx.args[0] === 'stop') { if (s.state.rec) { await s.state.rec.stop(); s.state.rec = null; } return 'network capture stopped'; }
-      if (!s.state.rec) { s.state.rec = await new Recorder(s, { bodies: 'api' }).start(); return 'network capture started for this tab. Reproduce the action, then run `pilot net` again (`pilot net stop` to end).'; }
+      const fresh = !s.state.rec;
+      if (fresh) s.state.rec = await new Recorder(s, { bodies: 'api' }).start();
+      // --reload: the page's own load is what is wanted (its images, scripts, first API calls), so load it again under capture
+      if (ctx.flags.reload) {
+        await s.enable('Page');
+        const loaded = s.waitEvent('Page.loadEventFired', () => true, 30000).catch(() => null);
+        await s.send('Page.reload', {}); await loaded; s.ctx = null; await settle(s, { max: 10000 });
+      } else if (fresh) return 'network capture started for this tab: nothing from before now is known. Do the action and run `pilot net` again, or `pilot net --reload` to capture the page loading. `pilot net stop` ends it.';
       const rec = s.state.rec;
       await rec.flush(3000);
       if (ctx.flags.clear) { rec.entries.length = 0; return 'cleared'; }
@@ -774,12 +959,16 @@ export const commands = {
       const lines = rows.slice(-150).map((e) => {
         let l = `${String(e.status || (e.failed ? 'ERR' : '…')).padEnd(4)} ${e.method.padEnd(6)} ${e.type.padEnd(8)} ${fmtBytes(e.body ? e.body.length : e.size).padStart(9)}  ${e.url.slice(0, 160)}`;
         if (ctx.flags.bodies) {
-          if (e.postData) l += '\n       > ' + e.postData.slice(0, 600);
-          if (e.body && /json|text|xml/.test(e.mime)) l += '\n       < ' + e.body.toString('utf8').slice(0, 1200);
+          // a body is cut to keep the list readable; --full gives it whole (up to 2 MB), and a cut one says so
+          const cutTo = (txt, n) => (ctx.flags.full || txt.length <= n ? txt.slice(0, 2e6) : txt.slice(0, n) + ` … (${txt.length - n} more characters: --full)`);
+          if (e.postData) l += '\n       > ' + cutTo(e.postData, 600);
+          if (e.body && /json|text|xml/.test(e.mime)) l += '\n       < ' + cutTo(e.body.toString('utf8'), 1200);
         }
         return l;
       });
-      return lines.join('\n') || '(no API calls captured yet; use --all to include assets)';
+      const assets = ctx.flags.all ? 0 : rec.entries.filter((e) => !isApi(e) && (!f || f.test(e.url))).length;
+      const more = assets ? `\n(${assets} request${assets === 1 ? '' : 's'} for images, scripts, styles and other assets not shown: --all)` : '';
+      return (lines.join('\n') || `(no API calls captured${ctx.flags.reload ? ' while the page loaded' : ' yet'})`) + more;
     });
   },
   async cookies(ctx) {
@@ -803,6 +992,7 @@ export const commands = {
 async function setChecked(ctx, on) {
   const t = need(ctx.args[0], (on ? 'check' : 'uncheck') + ' REF');
   return withSession(ctx, async (s) => {
+    await refGuard(ctx, s, t);
     const before = await s.call('info'), p = await actionPoint(s, t, hintFor(s, t), waitMs(ctx), { force: !!ctx.flags.force });
     if (p.checked === null) throw new Error(`${p.desc} is not a checkbox, radio or switch. Use pilot click.`);
     await flowAct(s, on ? 'check' : 'uncheck', t);

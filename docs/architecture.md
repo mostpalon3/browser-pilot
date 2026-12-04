@@ -167,6 +167,18 @@ exactly as long as tab ids mean anything, the browser session, so the list survi
 the service worker and cannot outlive the tabs. The pinned target is kept the same way. With an extension older
 than 0.3.0, or a direct DevTools connection, the list is kept in the daemon's memory instead.
 
+**After a browser restart.** The session storage is gone, but the browser restores the "Pilot" tab group. Once per
+browser session, the first time the daemon asks for the list, the extension (`regroup` in `extension/background.js`)
+adds the tabs still in that group as `by: 'restored'`, and `Workspace.list` in `src/tabs.mjs` gives them handles.
+`pilot open` reuses one of pilot's tabs that already shows the address (`samePage` in `src/control.mjs`) unless
+`--new` is given. `pilot status` compares the extension build the browser runs with the version in the extension
+folder and says when a reload is needed.
+
+**When the target closes.** If the pinned tab is gone (`pilot close`, the page, or the user closed it),
+`resolveTarget` in `src/daemon.mjs` records it in `state.lost` and refuses every command without `--tab` instead of
+falling through to the browser's active tab. `pilot use`, `pilot open` (without `--keep-target`) and `pilot sim on`
+set a new target and clear it. It lives in the daemon's memory only.
+
 **Keeping the user's tab in front.** Before each drive command, the daemon notes which tab is in front of the target
 tab's window. When the command opened a tab, the browser put it in front, and the noted tab was not the target (pilot
 was working behind the user's tab), `sideEffects` in `src/control.mjs` makes the noted tab active again.
@@ -335,7 +347,7 @@ width is marked with a box and a number per finding (`png.mjs` encodes it; the d
 | `~/Downloads/pilot/` | Walkthroughs of simulated flows, one HTML file each (`BROWSER_PILOT_DOWNLOADS` to change; `$BROWSER_PILOT_HOME/Downloads/pilot` for an isolated instance) |
 | `~/.browser-pilot/context/`, `~/.browser-pilot/contexts.json` | Saved context for work outside a project; the list of projects that have saved context |
 | `<project>/.pilot/.gitignore` | Ignores everything in `.pilot/` |
-| The extension's session storage | Ids of pilot's own tabs with their handles and names, and the pinned tab. Gone when the browser quits. |
+| The extension's session storage | Ids of pilot's own tabs with their handles and names, the pinned tab, and whether the tabs of the "Pilot" group were taken back this session. Gone when the browser quits; the tabs still in the group are then taken back. |
 
 ## Source map
 

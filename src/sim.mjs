@@ -26,6 +26,7 @@ const short = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const midShort = (s, n) => (s.length > n ? s.slice(0, Math.ceil(n * 0.4)) + '…' + s.slice(s.length - (n - 1 - Math.ceil(n * 0.4))) : s);
 // The browser's own content blocker (an ad blocker, Brave Shields) refused a resource: not something the answer caused.
 const BLOCKED = /net::ERR_BLOCKED_BY_CLIENT/;
+const NETERR = /\bNetwork ?Error\b|Failed to fetch|NetworkError when attempting|net::ERR_[A-Z_]+/;
 const one = (v) => String(v).split('\n')[0];
 
 /** Request bodies go into a log on disk: card numbers and the like never do. */
@@ -164,7 +165,18 @@ export class Sim {
     if (!keep) {
       // A request sent on purpose may have changed something real, and the page may have stored what came back: by
       // default that storage is kept. --restore is for when everything sent only read (a search, a price, a quote).
-      if (this.saved && (!this.counts.sent || restore)) out.restored = await this._restore().catch((e) => ({ error: one(e.message) }));
+      if (this.saved && (!this.counts.sent || restore)) {
+        // The page may have left its site while it believed the answers (a sign-in page after a failed renewal): its
+        // storage can only be put back from that site, so go back to where the simulation began first.
+        const at = await s.eval('location.origin').catch(() => '');
+        let home = ''; try { home = new URL(this.startUrl).origin; } catch {}
+        if (at && at !== this.saved.origin && home === this.saved.origin) {
+          const back = s.waitEvent('Page.loadEventFired', () => true, 20000).catch(() => null);
+          await s.send('Page.navigate', { url: this.startUrl }).then(() => back, () => {}); s.ctx = null;
+          out.returned = { from: at, to: home };
+        }
+        out.restored = await this._restore().catch((e) => ({ error: one(e.message) }));
+      }
       else if (this.counts.sent) out.restored = { skipped: `${this.counts.sent} request(s) were sent to the server on purpose, so browser storage was left as it is (when they only read, \`pilot sim off --restore\` puts it back)` };
       // reload while interception is still on: the old page cannot send anything on its way out
       const loaded = s.waitEvent('Page.loadEventFired', () => true, 20000).catch(() => null);
@@ -416,6 +428,13 @@ export class Sim {
       note = write ? 'a full-page form post: the next page would be rendered by the server, so it cannot be produced here (the tab stays where it is)'
         : `this address carries an id that only exists in the simulation, so loading it would hand that id to the server; the tab stays where it is. Open the address without it, or allow it knowingly: pilot sim rule 'GET ${cx.u.pathname}*' --send-to-server`;
     }
+    // Sign-in upkeep (a token endpoint, a session refresh) with nothing real to answer it from: a made-up body is a broken
+    // token to the app, which then signs itself out (seen on a real app: three echoed /oauth/token answers sent it to its
+    // login page). It fails as a network error instead, which apps treat as a passing problem. Still nothing is sent.
+    if (write && !res.rule && res.grade === 'guess' && UPKEEP.test(cx.u.pathname) && cx.type !== 'Document') {
+      this._push({ ...this._base(cx), action: 'not sent, failed here (network error)', write, source: 'sign-in upkeep with nothing recorded to answer it from: a made-up answer would be a broken token, so it fails as if offline', note: `to answer it instead: pilot sim rule '${cx.method} ${cx.u.pathname}' --body '{…}' (or --from-call with a recorded answer). If the app signs itself out anyway, pilot sim off puts its storage back` });
+      return cx.send('Fetch.failRequest', { requestId: cx.p.requestId, errorReason: 'ConnectionFailed' }).catch(() => {});
+    }
     if (write && !res.rule && UPKEEP.test(cx.u.pathname)) note = (note ? note + '; ' : '') + 'looks like sign-in/session upkeep: if the app signs itself out, run `pilot sim off` (it restores the session) and start again';
     const e = this._push({ ...this._base(cx), action: write ? 'not sent, answered here' : 'answered here', write, status: res.status, source: res.source, grade: res.grade, note, body: res.body === undefined ? null : res.body });
     this._mint(res.minted || [], res.body, e);
@@ -513,7 +532,19 @@ export class Sim {
   }
 
   // ---- reporting --------------------------------------------------------------------------------------------------
-  errorsAfter(e) { return this.s.console.filter((l) => l.t >= e.t - 50 && l.t < e.t + 4000 && /error|exception/.test(l.level) && !BLOCKED.test(l.text)).map((l) => short(one(l.text), 160)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 3); }
+  // Console errors in the few seconds after an entry. A network failure ("Network Error", "Failed to fetch") cannot come
+  // from an answer that arrived (and drew no CORS complaint): it is marked as another request's, naming the one the
+  // browser's own content blocker stopped then when there is one, so a simulated answer is not blamed for it.
+  errorsAfter(e) {
+    const win = this.s.console.filter((l) => l.t >= e.t - 50 && l.t < e.t + 4000);
+    const stopped = win.filter((l) => BLOCKED.test(l.text)).map((l) => (/\((https?:[^)\s]+)\)\s*$/.exec(l.text) || [])[1]).filter(Boolean);
+    const arrived = e.status >= 200 && e.status < 400 && !win.some((l) => /CORS policy/i.test(l.text));
+    return win.filter((l) => /error|exception/.test(l.level) && !BLOCKED.test(l.text)).map((l) => {
+      const x = short(one(l.text), 160);
+      if (!arrived || !NETERR.test(l.text)) return x;
+      return x + (stopped.length ? ` (a network failure, not this answer: the browser's own blocker stopped ${midShort(stopped[0], 70)} then)` : ' (a network failure of another request, not this answer, which arrived: pilot console --level error)');
+    }).filter((x, i, a) => a.indexOf(x) === i).slice(0, 3);
+  }
   line(e, full = false) {
     const what = e.method === 'WS' ? `${e.type} frame → ${midShort(e.url, 70)}` : `${e.method ? e.method + ' ' : ''}${e.host && e.host !== this.host ? e.host : ''}${full ? (e.path || '') : midShort(e.path || '', 90)}${e.op ? ` (${e.op})` : ''}`;
     const L = [`sim #${e.n}  ${what}${e.where && e.where !== 'page' ? `  [from ${/^[aeiou]/.test(e.where) ? 'an' : 'a'} ${e.where.replace('_', ' ')}]` : ''}`, `          ${e.action}${e.status ? ` → ${e.status}` : ''} · ${e.source}`];
@@ -546,7 +577,7 @@ export class Sim {
   }
   statusText() {
     this.learn();
-    const w = this.log.filter((e) => e.write && /answered here/.test(e.action)).length, ch = this.log.filter((e) => /answer changed/.test(e.action)).length, ref = this.log.filter((e) => e.action === 'refused by the server').length;
+    const w = this.log.filter((e) => e.write && /answered here|failed here/.test(e.action)).length, ch = this.log.filter((e) => /answer changed/.test(e.action)).length, ref = this.log.filter((e) => e.action === 'refused by the server').length;
     const eps = new Set(this.known.map((k) => k.method + ' ' + k.tpl + (k.op || ''))).size;
     const L = [`simulation ON for this tab, ${Math.round((Date.now() - this.started) / 60000)} min`,
       `  held     ${w} request${w === 1 ? '' : 's'} that would have changed data ${w === 1 ? 'was' : 'were'} answered here and never sent${this.counts.frames ? ` · ${this.counts.frames} socket frame${this.counts.frames === 1 ? '' : 's'} held` : ''}${this.counts.beacons ? ` · ${this.counts.beacons} analytics beacon${this.counts.beacons === 1 ? '' : 's'} held` : ''}${this.counts.sent ? ` · ${this.counts.sent} SENT on purpose (--send-to-server)` : ''}`,

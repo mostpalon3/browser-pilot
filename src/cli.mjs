@@ -112,6 +112,7 @@ SAVED CONTEXT (what pilot already knows about this project, kept on disk for eve
 
 TABS OF ITS OWN (open, drive and close as many as the work needs; the user's own tabs are left alone)
   pilot open URL [URL...]          open each in a tab of pilot's own and attach to it; the first becomes the target.
+                                   A tab of pilot's that already shows the address is used again (--new: open another)
       --bg                         in the background, without taking the user's focus (works there as if visible)
       --name checkout              a name to address it by   --window  in a new window   --keep-target   --no-group
   pilot tabs [--mine]              every tab; pilot's own carry a handle (t1, t2, ...) and their name
@@ -126,6 +127,11 @@ DRIVE
   pilot snap [--viewport]          interactive elements + text with refs (e1, e2, ...); a same-origin iframe's
                                    content is listed under it and driven like the page
   pilot click REF | hover REF | type REF TEXT [--enter] [--clear] | fill REF TEXT | press KEY | select REF VALUE
+                                   KEY: a character, Enter, Tab, Escape, Arrow…, Home, End, PageUp, F1-F24 …, with
+                                   modifiers as Shift+Tab, Meta+k
+  pilot click --at X,Y | hover --at X,Y | type --at X,Y TEXT [--enter]   act at a point of the viewport instead
+                                   (pixels of pilot shot): this reaches inside a frame of another site, which pilot snap
+                                   lists with where it is on screen but cannot look into
   pilot check REF | uncheck REF | upload [REF] FILE... | drag REF TO_REF | drag REF --by DX,DY
                                    Every action waits until its target is there, enabled, at rest and not covered by
                                    something else (--timeout 5000; --force skips the covered/disabled checks), then
@@ -143,11 +149,17 @@ DRIVE
   pilot pointer on|off             a pointer drawn in the page shows where each action lands (on by default; it is
                                    never part of a capture or screenshot, and fades when idle)
   pilot expect REF [--gone] [--text STR] [--timeout MS]   assert that something is (not) on screen; fails otherwise
-  pilot scroll down|up|top|bottom|REF | wait MS|SELECTOR|text=...|idle
+  pilot scroll down|up|top|bottom|PX|REF | wait MS|SELECTOR|text=...|idle
+  pilot scroll down|up|PX --at X,Y the mouse wheel at a point of \`pilot shot\` (300 px a step): scrolls the list, panel
+                                   or frame of another site under it, which the page's own scrolling does not reach
   pilot shot [--full] [--ref R] [-o FILE] | text | html [SELECTOR] | eval JS [--isolated]
-  pilot console [--filter RE] [--level error] | net [--bodies] | cookies | guard on|off | detach | stop
+  pilot console [--filter RE] [--level error] | cookies | guard on|off | detach | stop
+  pilot net [--reload] [--all] [--filter RE] [--bodies [--full]]   the tab's requests since capture started: API calls, or
+                                   every request with --all (it says how many assets it left out). The first call only
+                                   starts capturing; --reload loads the page again under capture, to see its load.
 
-Target: the tab pilot opened or pinned last, else the active tab of the browser you used last.
+Target: the tab pilot opened or pinned last, else the active tab of the browser you used last. When that opened or
+pinned tab is closed, commands without --tab refuse until pilot use, pilot open or --tab names the next one.
 Override with --tab t3|NAME|ID|text and --browser NAME, or set PILOT_TAB / PILOT_BROWSER for a whole shell.
 REF can be a snapshot ref (e12), a CSS selector, or a locator: text=Visible label · role=button[name="Save"] ·
 label=Email · placeholder=Search · testid=submit · alt=Logo · title=Close. When several elements match, the first is

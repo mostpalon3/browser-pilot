@@ -1,7 +1,10 @@
 # pilot command reference
 
 Every command acts on the **target tab**: the pinned tab (the one `pilot open` made last, or `pilot use`), else the
-active tab of the browser the user focused most recently. Global options: `--tab t3|NAME|ID|text` (the handle or name
+active tab of the browser the user focused most recently. When the pinned tab is closed (by `pilot close`, by the
+page or by the user), there is no target: every command without `--tab` is refused (`The tab pilot was working in (t2)
+is closed, and pilot does not move on to another tab by itself: the tab in front now is one of the user's own …`)
+until `pilot use TAB`, `pilot use active`, `pilot open URL` or `--tab` names the next one. Global options: `--tab t3|NAME|ID|text` (the handle or name
 of one of pilot's own tabs, an id from `pilot tabs`, or part of a title/URL), `--browser NAME|b1`.
 
 `PILOT_TAB` and `PILOT_BROWSER` in the environment give the same defaults to every command of a shell, so several
@@ -104,8 +107,8 @@ forgotten the first time it fails.
 | `  --rules FILE` | Start with the `rules.json` a previous simulation saved. |
 | `  --no-shim` `--no-trace` `--ws pass` `--no-restore` `--ttl MIN` | No in-page part at all / no read tracing / let socket frames through / leave browser storage alone at the end / idle limit (default 60). |
 | `  --no-walkthrough` | Do not keep the steps for the walkthrough file (below). |
-| `pilot sim off [--keep\|--restore] [--name NAME] [--no-walkthrough]` | End it: write the walkthrough (below), put back localStorage, sessionStorage and deleted cookies, reload the tab onto the live app, write `SIM.md`, and give back the target (the tab pinned before `sim on`, else the active tab). After a `--send-to-server` rule has sent something, storage is left as it is; `--restore` puts it back anyway, for when what was sent only read. `--keep` leaves the simulated screen up; the page then refuses writes until reloaded. |
-| `pilot sim status` / `pilot sim log [N] [--all] [--json]` | What is covered and counted / each held or changed request with its source, the fields the page read or missed, and page errors right after. `N`: the full request and answer of one entry, with the full address (`--json`: that entry as JSON). Errors from the browser's own content blocker (`net::ERR_BLOCKED_BY_CLIENT`) are not counted as page errors. |
+| `pilot sim off [--keep\|--restore] [--name NAME] [--no-walkthrough]` | End it: write the walkthrough (below), go back to the address the simulation began on if the page left its site, put back localStorage, sessionStorage and deleted cookies, reload the tab onto the live app, write `SIM.md`, and give back the target (the tab pinned before `sim on`, else the active tab). After a `--send-to-server` rule has sent something, storage is left as it is; `--restore` puts it back anyway, for when what was sent only read. `--keep` leaves the simulated screen up; the page then refuses writes until reloaded. |
+| `pilot sim status` / `pilot sim log [N] [--all] [--json]` | What is covered and counted / each held or changed request with its source, the fields the page read or missed, and page errors right after. `N`: the full request and answer of one entry, with the full address (`--json`: that entry as JSON). Errors from the browser's own content blocker (`net::ERR_BLOCKED_BY_CLIENT`) are not counted as page errors. A network failure (`Network Error`, `Failed to fetch`, `net::ERR_…`) after an answer that arrived (2xx or 3xx, with no CORS complaint) is marked `(a network failure, not this answer: …)`, naming the request the content blocker stopped then when there is one. |
 | `pilot sim rule 'MATCH' …` | Shape answers. MATCH: `POST /api/pay`, `/api/orders/*`, a full URL with `*`, `op:GraphQLName`, `re:REGEX`, any of them after a method (`POST re:/orders$`). Later rules win. A CORS preflight (`OPTIONS`) is matched only by a rule that names `OPTIONS`; otherwise it passes untouched. |
 | `  --status N` `--body JSON\|@FILE` `--from-call FILE` `--echo` | Answer here: a status, a body (may use `$id $uuid $int $now $req.a.b $path.-1`), a recorded call from a kit's `api/calls/`, or the request body plus an id. |
 | `  --set a.b=V` `--del a.b` `--empty [a.b]` `--merge JSON` | Change the answer: the automatic one for a write, the server's own for a read. `--set` and `--del` repeat; `items[].x` reaches every element. |
@@ -206,12 +209,13 @@ Pilot opens as many tabs as the work needs, drives them, and closes them again. 
 
 | Command | Does |
 |---|---|
-| `pilot open URL [URL…]` | Open each address in a tab of pilot's own, attach to it and wait for it to load. The first becomes the target. Prints one handle per tab (`t1`, `t2` …). An address without a scheme gets `https://`; `localhost` and loopback addresses get `http://`. |
+| `pilot open URL [URL…]` | Open each address in a tab of pilot's own (or use the one of pilot's tabs that already shows it), attach to it and wait for it to load. The first becomes the target. Prints one handle per tab (`t1`, `t2` …). An address without a scheme gets `https://`; `localhost` and loopback addresses get `http://`. |
 | `  --bg` | Open in the background: the user's focus stays where it is, and the tab is driven there as if it were visible. |
 | `  --name NAME` | A name to address the tab by, for one address. |
+| `  --new` | Open a new tab even when one of pilot's own tabs already shows the address. Without it, such a tab is used again (`already open, so used again …`), brought to the front unless `--bg`, and made the target; with `--name`, an unnamed one is given the name. A name taken by a tab showing another page is refused. |
 | `  --window` | Put the tabs into a new window. |
 | `  --keep-target` `--no-group` | Leave the current target as it is / do not put the tabs into the "Pilot" tab group. |
-| `pilot close [TAB…]` | Close tabs pilot opened: the target, or the ones named by handle, name or id. A tab pilot did not open is refused. |
+| `pilot close [TAB…]` | Close tabs pilot opened: the target, or the ones named by handle, name or id. A tab pilot did not open is refused. Closing the target says so (`pilot has no target now …`): the next command needs `--tab`, `pilot use` or `pilot open`. |
 | `  --all` | Every tab pilot opened, in every connected browser (`--browser` narrows it). A tab that a running capture, recording or simulation is using is left open (`--force` closes it too). |
 | `  --force` | Also close a tab pilot did not open: one of the user's own. Only on their word. |
 | `pilot focus [TAB]` | Bring a tab and its window to the front, for when the user has to look at it or do something in it. |
@@ -225,27 +229,31 @@ the extension is reloaded, and the tabs then count as the user's.
 | Command | Does |
 |---|---|
 | `pilot goto URL`, `back`, `forward`, `reload` | Navigation in the target tab. |
-| `pilot snap [--viewport] [--max N] [--all]` | Roles, names, values and text with refs. The content of an `<iframe>` of the page's own origin is listed under its `iframe` line with refs of its own, and its controls are found by the same locators; a frame of another site is one line. |
+| `pilot snap [--viewport] [--max N] [--all]` | Roles, names, values and text with refs. The content of an `<iframe>` of the page's own origin is listed under its `iframe` line with refs of its own, and its controls are found by the same locators; a frame of another site is one line that says where it is on screen (`on screen at 100,200 300×160`). When a layer covers most of the page (an open dialog's backdrop, a drawer, a cookie wall) and sits over controls that are not part of it, a `covered by eN div over 100% of the page` line under the header says so: what is listed behind it cannot be clicked until it is closed, and a click on it is refused with the layer named. Content inside a **closed** shadow root, which no script on the page can see, is read through the DevTools protocol and listed after the snapshot (`closed shadow root in x-wizard …`): its texts, and its controls with their place on screen (`button "Next" at 120,245`), to use with `pilot click --at` / `type --at` (up to six such roots, 30 lines each). |
 | `pilot snap --diff` | Only what is new (`+`), changed (`~`) or gone (`-`) since the last snapshot of this tab. The whole page is shown instead when it is a new page, or when the diff would be longer than the page. |
 | `pilot click REF [--double] [--right]`, `hover REF` | Real mouse input at the element. Waits for the element to appear (`--timeout MS`, default 5000). Reports if it is covered, where the page ended up, and what the action changed on screen (`appeared: …`, `new text`, `gone`, or `nothing visible changed`). |
 | `pilot fill REF TEXT`, `pilot check REF`, `pilot uncheck REF` | Replace a field's value; set a checkbox, radio or ARIA switch (a no-op when it already is). A date, time, month, week, colour or slider field is not typed into: its value is set directly (`pilot fill label="Start date" 2027-03-15`, `pilot fill role=slider 5`) and the page gets the `input` and `change` events. A value the field does not take is refused with the form it takes, and the field is left as it was. |
+| `pilot click --at X,Y [--double] [--right]`, `pilot hover --at X,Y`, `pilot type --at X,Y TEXT [--enter]` | Act at a point of the viewport instead of on an element: X,Y are CSS pixels from the top-left corner, the same as a pixel of `pilot shot` (without `--full`). This reaches inside a frame of another site, which cannot be read; the output says when the point is in one, and changes in there are only seen in a screenshot. `type --at` clicks the point, then types into whatever has focus. A point outside the viewport is refused. Under `pilot sim`, what `type --at` types into another site's frame is hidden in the walkthrough. |
 | `pilot drag REF TO_REF`, `pilot drag REF --by DX,DY` | Press, move, release: sliders, sortable lists, HTML5 drag and drop. |
 | `pilot resize W [H] [--mobile]`, `pilot resize reset` | Lay the page out at another size without touching the window. |
 | `pilot group [TAB]`, `pilot group off` | Put another tab into the "Pilot" tab group, or take the target out of it. |
 | `pilot pointer on\|off` | The pointer drawn in the page at each action (on by default; `BROWSER_PILOT_POINTER=0` turns it off for good). Never part of a capture. |
 | `pilot expect REF [--gone] [--text STR] [--timeout MS]` | Assert that the target is on screen (or, with `--gone`, is not), optionally containing STR. The command fails otherwise. |
 | `pilot type REF TEXT [--clear] [--enter] [--slow]` | Focus, optionally clear, type. |
-| `pilot press KEY` | `Enter`, `Escape`, `Tab`, `ArrowDown`, `a`, `Meta+k`, `Shift+Tab` … |
+| `pilot press KEY` | One character (`a`, `7`, `/`) or a named key: `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `ArrowUp` / `ArrowDown` / `ArrowLeft` / `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `Insert`, `ContextMenu`, `F1` to `F24`; modifiers joined with `+` (`Shift+Tab`, `Meta+k`, `Shift+F10`). An unknown key is refused with that list. |
 | `pilot select REF VALUE` | Choose an option of a `<select>` by value or label. |
 | `pilot upload [REF] FILE…` | Put files into a file input, as if they had been chosen in the file picker; the chooser never shows. REF is the input (found directly, inside REF, or through its label), or a button or drop zone: the chooser that clicking it opens is caught, and when none opens, the one file input next to it is used. Without REF, the page's only file input. |
 | `pilot dialog` (or `pilot dialog log`) | The JavaScript dialogs this tab raised since pilot attached, and how the next one will be answered. |
 | `pilot dialog accept [TEXT]` / `dismiss` | Answer the dialog that is open, or else the next one this tab raises (`TEXT` is the input for a prompt). `--always`: every dialog from now on; `pilot dialog default` goes back. |
 | `pilot scroll down\|up\|top\|bottom\|PX\|REF` | Scroll the page (or its main scrolling element). |
+| `pilot scroll down\|up\|PX --at X,Y` | Turn the mouse wheel at a point of the viewport (the pixels of `pilot shot`): 300 px for `down` / `up`, else PX (negative is up). Whatever is under the point and can scroll does: a list, a panel, or a frame of another site (a chart, a partner widget) that the page's own scrolling does not reach; works in a background tab too. Says what is at the point and, when nothing there could scroll, that the page itself scrolled instead (`the page itself scrolled, 0 → 300`). |
 | `pilot wait MS\|idle\|SELECTOR\|text=…  [--timeout MS]` | Wait for time, quiet, or something to appear. |
-| `pilot shot [--full] [--ref R] [--hires] [-o FILE]` | Screenshot (CSS-pixel resolution unless `--hires`). |
+| `pilot shot [--full] [--ref R] [--hires] [-o FILE]` | Screenshot (CSS-pixel resolution unless `--hires`). Prints the file's path; which page it is of goes to stderr (`screenshot of "Title" URL`), so `$(pilot shot)` is the path alone. |
 | `pilot text [SELECTOR]`, `pilot html [SELECTOR]` | Visible text / markup. |
 | `pilot eval JS [--isolated]` | Evaluate in the page (page's own globals by default). |
-| `pilot console [--clear] [--filter RE] [--level error]`, `pilot net [--bodies] [--all] [--filter RE]`, `pilot cookies [--values]` | Console and network since capture started for that tab; cookie names and flags. |
+| `pilot console [--clear] [--filter RE] [--level error]`, `pilot net [--reload] [--all] [--filter RE] [--bodies [--full]]`, `pilot cookies [--values]` | Console and network since capture started for that tab; cookie names and flags. The first `pilot net` on a tab only starts capturing; `--reload` loads the page again under capture, to see its load. Without `--all` only API calls are listed, and a last line says how many asset requests (images, scripts, styles) were left out. `--bodies` shows request and answer bodies cut to 600 and 1,200 characters with a note of how much more there is; `--full` gives them whole (up to 2 MB). |
+
+A ref (`e12`) belongs to the snapshot of one tab. Used without `--tab` (or `PILOT_TAB`) while the last snapshot was of another tab, it is refused, naming both tabs (`e20 is a ref from the last snapshot, which was of another tab (…); the target now is …`), instead of acting on whatever the target is now.
 
 REF is a snapshot ref (`e12`), a CSS selector, or a locator: `text=Label`, `role=button[name="Save"]` (name may be a `/regex/i`), `label=Email`, `placeholder=Search`, `testid=submit`, `alt=Logo`, `title=Close`; `>> nth=N` picks among several matches. Actions wait until the target is visible, enabled, at rest and not covered (`--timeout MS`; `--force` skips the enabled and covered checks; `--no-pointer` hides the pointer for one command).
 

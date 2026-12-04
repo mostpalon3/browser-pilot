@@ -90,8 +90,13 @@ export class Workspace {
       for (const id of [...m.keys()]) if (!live.has(id)) m.delete(id);
       rows = [...m.values()];
     }
-    rows.sort((x, y) => (x.n || 0) - (y.n || 0));
+    rows.sort((x, y) => (x.n || Infinity) - (y.n || Infinity));
     for (const r of rows) if ((r.n || 0) > (this.high.get(b.id) || 0)) this.high.set(b.id, r.n);
+    // tabs the extension took back from the "Pilot" group after a browser restart have no handle yet: give them one
+    for (const r of rows) if (!r.n) {
+      r.n = (this.high.get(b.id) || 0) + 1; this.high.set(b.id, r.n);
+      if (keepsTabs(b)) { const { tabId, ...meta } = r; await b.request({ type: 'own', op: 'add', tabId, meta }, 8000).catch(() => {}); }
+    }
     return rows;
   }
   async get(b, tabId) { return (await this.list(b)).find((e) => e.tabId === tabId) || null; }
@@ -99,6 +104,15 @@ export class Workspace {
   async find(b, q) {
     const want = String(q).toLowerCase();
     return (await this.list(b)).find((e) => 't' + e.n === want || (e.name && e.name.toLowerCase() === want)) || null;
+  }
+  /** Give one of pilot's own tabs a name (a tab taken back after a restart, reused by `pilot open --name`). */
+  async rename(b, tabId, name) {
+    const e = await this.get(b, tabId);
+    if (!e) return null;
+    const { tabId: _, ...meta } = { ...e, name };
+    if (keepsTabs(b)) await b.request({ type: 'own', op: 'add', tabId, meta }, 8000);
+    else this._mem(b).set(tabId, { ...e, name });
+    return { ...e, name };
   }
   /** by: 'open' (pilot open), 'tab' (opened from a tab pilot was driving), 'work' (a capture's own working tab). */
   async add(b, tabId, { by = 'open', name = null, opener = null } = {}) {

@@ -2,7 +2,9 @@
 // Listens on 127.0.0.1 only. CLI calls need the token from ~/.browser-pilot/config.json; browsers cannot forge them.
 import http from 'node:http';
 import { Bridge, isInternalUrl } from './bridge.mjs';
-import { ensureConfig, buildId, readBody, safeJson, parseArgs, sleep, suggest } from './util.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ensureConfig, buildId, readBody, safeJson, parseArgs, sleep, suggest, EXT_DIR } from './util.mjs';
 import { handleOf } from './tabs.mjs';
 import { logged } from './context.mjs';
 
@@ -16,7 +18,7 @@ const STICKY_IDLE_MS = 10 * 60000;
 const BOOLS = ['reload', 'full', 'bg', 'main', 'json', 'clear', 'enter', 'all', 'hires', 'replay', 'live', 'probe-maps',
   'with-storage', 'force', 'viewport', 'bodies', 'active', 'quiet', 'deep', 'guard', 'keep', 'slow', 'mirror-only', 'lite', 'here', 'source-stack', 'find', 'isolated', 'double', 'values', 'stop', 'responsive', 'states', 'static', 'dry-run',
   'echo', 'fail', 'trace', 'once', 'hold', 'send-to-server', 'current', 'writes', 'strict', 'retry', 'gone', 'open-routes', 'live-timers', 'no-forms', 'no-carousels', 'right', 'always', 'mobile', 'nested',
-  'mine', 'window', 'keep-target', 'delete', 'diff', 'reuse', 'projects', 'hashed-classes', 'tree', 'summary', 'no-probe', 'buttons-only'];
+  'mine', 'window', 'keep-target', 'new', 'delete', 'diff', 'reuse', 'projects', 'hashed-classes', 'tree', 'summary', 'no-probe', 'buttons-only'];
 // Commands that run for minutes: their start, progress and end go to the daemon log, so a run can be read afterwards.
 const LONG = new Set(['site', 'crawl', 'clone', 'scaffold', 'explore', 'verify', 'contract', 'record', 'qa']);
 const MULTI = ['set', 'del', 'from'];
@@ -54,6 +56,16 @@ async function recallPin(browsers) {
   }
 }
 
+/** Why there is no target after the working tab closed, and what is in front instead (pilot's own tab or the user's). */
+async function lostText(browsers) {
+  const b = browsers[0], act = b ? await b.activeTab().catch(() => null) : null;
+  const own = act ? await bridge.work.get(b, act.id).catch(() => null) : null;
+  const front = act && !isInternalUrl(act.url)
+    ? `: the tab in front now is ${own ? `pilot's ${handleOf(own)}` : "one of the user's own"} (${JSON.stringify((act.title || '').slice(0, 50))} ${act.url.slice(0, 90)})` : '';
+  return `The tab pilot was working in (${state.lost.label}) is closed, and pilot does not move on to another tab by itself${front}.`
+    + ' Say which tab: --tab ID on the command (pilot tabs lists them), pilot use ID, pilot open URL, or pilot use active to follow the tab in front.';
+}
+
 /** passive: only say which tab is meant (to close, pin or show it); do not attach to it. cmd: the command asking. */
 async function resolveTarget(flags = {}, { wait = 9000, passive = false, cmd = '' } = {}) {
   if (!(await bridge.waitForBrowser(wait))) throw new Error(NO_BROWSER);
@@ -88,16 +100,30 @@ async function resolveTarget(flags = {}, { wait = 9000, passive = false, cmd = '
       if (!t && !/^\d+$/.test(tq)) { const hit = tabs.filter((x) => (x.url + ' ' + x.title).toLowerCase().includes(tq)); t = hit.find((x) => x.active) || hit[0]; }
       if (t) return make(b, t);
     }
-    throw new Error(`No tab matches "${want}". Run: pilot tabs`);
+    // A handle or a name that matches nothing: say which of pilot's own tabs exist, or that there are none, which after
+    // a browser restart is the reason (pilot's own list lives in the browser session and goes with it).
+    let more = '';
+    if (/^t\d+$/i.test(tq) || (/^[a-z][\w-]{0,29}$/i.test(tq) && !/^\d+$/.test(tq))) {
+      const own = [];
+      for (const b of browsers) for (const e of await bridge.work.list(b).catch(() => [])) own.push(handleOf(e) + (e.name ? ' ' + JSON.stringify(e.name) : ''));
+      more = own.length ? ` pilot's own tabs now: ${own.slice(0, 12).join(', ')}.`
+        : ' pilot has no tabs of its own open now. Its handles and names last as long as the browser session: when the browser restarts (or the extension is reloaded) they are forgotten, and tabs it had opened count as the user\'s. Open the page again: pilot open URL --name NAME.';
+    }
+    throw new Error(`No tab matches "${want}".${more} Run: pilot tabs`);
   }
   await recallPin(browsers);
   if (state.pinned) {
     const b = bridge.browsers.get(state.pinned.browserId);
     const t = b && b.connected && (await b.tabs()).find((x) => x.id === state.pinned.tabId);
     if (t) return make(b, t);
+    const e = b && b.connected ? await bridge.work.get(b, state.pinned.tabId).catch(() => null) : null;
+    state.lost = { label: e ? handleOf(e) + (e.name ? ' ' + JSON.stringify(e.name) : '') : 'tab ' + state.pinned.tabId };
     state.pinned = null;
     if (b && b.connected) await bridge.work.pin(b, null);
   }
+  // The tab pilot was working in was closed (by pilot or by the user). Falling through to the tab in front would send
+  // the next click to a page nobody chose, often the user's own signed-in tab: refuse until the caller names one.
+  if (state.lost) throw new Error(await lostText(browsers));
   for (const b of browsers) { const t = await b.activeTab(); if (t && !isInternalUrl(t.url)) return make(b, t); }
   throw new Error('No normal web page is open in the connected browser. Open the page you want and try again.');
 }
@@ -112,6 +138,11 @@ commands.status = async (ctx) => {
     const tabs = await b.tabs().catch(() => []);
     const act = await b.activeTab().catch(() => null);
     lines.push(`browser  ${b.short}  ${b.name} ${b.info.version || ''}  (${tabs.length} tabs, via ${b.kind})`);
+    // the extension folder was updated but the browser still runs the build it loaded: it only changes on a reload
+    const disk = (() => { try { return JSON.parse(fs.readFileSync(path.join(EXT_DIR, 'manifest.json'), 'utf8')).version; } catch { return null; } })();
+    const loaded = b.kind === 'extension' ? String((b.info && b.info.ext) || '') : '';
+    const older = (x, y) => { const p = x.split('.').map(Number), q = y.split('.').map(Number); for (let i = 0; i < 3; i++) if ((p[i] || 0) !== (q[i] || 0)) return (p[i] || 0) < (q[i] || 0); return false; };
+    if (disk && loaded && older(loaded, disk)) lines.push(`  reload the extension: this browser runs Browser Pilot ${loaded}, the folder holds ${disk} (extensions page → Browser Pilot → reload, once per profile)`);
     if (act) lines.push(`  active ${act.id}  ${act.title.slice(0, 60)}  ${act.url.slice(0, 90)}`);
     const own = await bridge.work.list(b).catch(() => []);
     if (own.length) lines.push(`  own    ${own.length} tab${own.length === 1 ? '' : 's'} opened by pilot: ${own.map((e) => handleOf(e) + (e.name ? ' ' + e.name : '')).join(', ')}  (pilot tabs --mine · pilot close --all)`);

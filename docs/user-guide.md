@@ -19,8 +19,9 @@ How Browser Pilot is meant to be used, and the ideas behind its commands. For ex
 
 **Target tab.** Commands act on one tab: the pinned tab (the one `pilot open` made last, or the one chosen with
 `pilot use`), otherwise the active tab of the browser you focused most recently. `--tab` and `--browser` override
-this for one command, and the environment variables `PILOT_TAB` and `PILOT_BROWSER` for a whole shell. The tab does
-not have to be on screen; background tabs, minimised windows and tabs the browser unloaded to save memory all work.
+this for one command, and the environment variables `PILOT_TAB` and `PILOT_BROWSER` for a whole shell. When the
+pinned tab is closed, pilot does not move on to whatever tab is in front (often one of yours): commands without
+`--tab` are refused until `pilot use`, `pilot open` or `--tab` names the next tab. The tab does not have to be on screen; background tabs, minimised windows and tabs the browser unloaded to save memory all work.
 
 **Pilot's own tabs.** Tabs that pilot opened itself, as opposed to yours. Each has a handle (`t1`, `t2` …) and
 optionally a name. Pilot closes its own tabs freely and never closes one of yours unless told to with `--force`.
@@ -357,10 +358,17 @@ pilot close --all                                               # close everythi
 
 **Which tabs are its own.** A tab is pilot's own when `pilot open` made it, when a capture made it to work in, or
 when a page pilot was driving opened it. Everything else is yours. `pilot tabs` shows the difference, and where the
-browser has tab groups, pilot's tabs sit together in a group named "Pilot".
+browser has tab groups, pilot's tabs sit together in a group named "Pilot". When the browser restarts and restores
+that group, the tabs in it are pilot's again (`t5 (restored)`, without their names), so `pilot close --all` still
+clears them; a tab of yours that you put into the Pilot group then counts as pilot's.
+
+**One tab per page.** `pilot open URL` uses one of pilot's tabs that already shows that address instead of opening
+the same page again (`already open, so used again`), so the group does not fill up with copies. `--new` opens a
+second tab anyway.
 
 **Closing.** `pilot close` and `pilot close --all` only close pilot's own tabs. Asked to close one of yours, it
-refuses and says so; `--force` overrides that, and is meant for when you asked for that tab to be closed.
+refuses and says so; `--force` overrides that, and is meant for when you asked for that tab to be closed. Closing
+the target tab says that there is no target now.
 
 **Background work.** With `--bg` a tab opens without taking your focus, and is driven there as if it were visible.
 `pilot focus TAB` brings a tab to the front when you need to look at it or do something in it yourself, such as
@@ -374,6 +382,22 @@ clicked e7 link "Open invoice"
 opened a new tab t4: "Invoice 1042" https://app.example.com/invoices/1042
   it is pilot's own: carry on there with --tab t4, close it with `pilot close t4`
 ```
+
+**A frame of another site** (a payment form, a partner widget) cannot be read, so its fields have no refs. `pilot
+snap` says where it is on screen; act inside it by position, with the pixels of a `pilot shot`:
+
+```bash
+pilot shot -o page.png                 # find the control in the picture
+pilot click --at 180,240               # clicked at 180,240: … (inside a frame of another site, …)
+pilot type --at 220,295 "klaviyo"      # clicks the field, then types into it
+pilot scroll down --at 250,280         # the mouse wheel over the frame: scrolls inside it
+```
+
+`pilot scroll down --at X,Y` also scrolls a list, a chart or a panel of the page itself, which `pilot scroll` (the
+whole page) does not reach.
+
+**The page's requests.** `pilot net --reload --all` loads the page again and lists every request it made;
+`pilot net --bodies --full --filter /api/search` shows one answer whole.
 
 The browser usually brings such a tab to the front. When pilot was working in a tab behind the one you are looking
 at, it puts your tab back in front and says so; the new tab is driven in the background like any other

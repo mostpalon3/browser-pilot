@@ -232,6 +232,39 @@
   bp.describe = (t, h) => describe(bp.resolve(t, h));
 
   /** Scroll the target into view and return a clickable viewport point. */
+  /**
+   * A layer over most of the page that is not the page's own content: an open dialog's backdrop, a drawer, a cookie
+   * wall. What is on top at nine points of the viewport is climbed to its outermost fixed or absolute ancestor that
+   * covers at least half the viewport; that layer must be on top at three or more of the points, and over at least
+   * three controls that are not inside it (so a full-screen app shell, which holds the controls, is not one).
+   */
+  function coverEl() {
+    const W = innerWidth, H = innerHeight, votes = new Map();
+    for (const fx of [0.15, 0.5, 0.85]) for (const fy of [0.2, 0.5, 0.8]) {
+      let best = null;
+      for (let e = doc.elementFromPoint(W * fx, H * fy); e && e !== doc.body && e !== doc.documentElement; e = e.parentElement) {
+        if (!/^(fixed|absolute)$/.test(getComputedStyle(e).position)) continue;
+        const r = e.getBoundingClientRect();
+        if (r.width * r.height >= 0.5 * W * H) best = e;
+      }
+      if (best) votes.set(best, (votes.get(best) || 0) + 1);
+    }
+    let layer = null, n = 0;
+    for (const [e, v] of votes) if (v > n) { layer = e; n = v; }
+    if (!layer || n < 3) return null;
+    let covered = 0;
+    for (const c of doc.querySelectorAll('a[href],button,input,select,textarea,[role=button],[role=link],[role=tab],[role=menuitem]')) {
+      if (layer.contains(c) || !shown(c)) continue;
+      const r = c.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (r.width < 2 || r.height < 2 || x < 0 || y < 0 || x >= W || y >= H) continue;
+      const top = doc.elementFromPoint(x, y);
+      if (top && layer.contains(top) && ++covered >= 3) break;
+    }
+    return covered >= 3 ? layer : null;
+  }
+  const coverInfo = (el) => { const r = el.getBoundingClientRect(); return { desc: describe(el), pct: Math.round(100 * Math.min(1, (r.width * r.height) / (innerWidth * innerHeight))) }; };
+  bp.coverLayer = () => { const el = coverEl(); return el ? coverInfo(el) : null; };
+
   bp.point = (target, hint) => {
     bp.lastMatch = null;
     const el = bp.resolve(target, hint), also = bp.lastMatch;
@@ -263,9 +296,28 @@
     const first = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     // a styled checkbox or radio sits under its own label: a click there still reaches it
     const own = !pt && top && el.labels && [...el.labels].some((l) => l === top || l.contains(top));
-    return { ...(pt || first), desc: describe(el), obscuredBy: pt || own ? null : top ? describe(top) : 'nothing', disabled: !!off, box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+    // covered by a layer over the whole page (an open dialog): say so, so the next step is to close it, not to retry
+    const L = !pt && !own && top ? coverEl() : null, layer = L && L.contains(top) && !L.contains(el) ? coverInfo(L) : null;
+    return { ...(pt || first), desc: describe(el), obscuredBy: pt || own ? null : top ? describe(top) : 'nothing', layer, disabled: !!off, box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
       also, tag: el.localName, type: el.type || '', checked: el.localName === 'input' && /^(checkbox|radio)$/.test(el.type) ? el.checked : /^(checkbox|radio|switch|menuitemcheckbox|menuitemradio)$/.test(el.getAttribute('role') || '') ? el.getAttribute('aria-checked') === 'true' : null,
       loc: locator(el), role: roleOf(el) || el.localName, name: nameOf(el, 60) };
+  };
+
+  /**
+   * What is under a point of the viewport, looking into shadow roots and same-origin frames. A frame of another site
+   * is as far as can be seen: cross is then true, and what is inside it at that point stays unknown.
+   */
+  bp.at = (x, y) => {
+    let D = doc, ox = 0, oy = 0, hit = null;
+    for (let i = 0; i < 6; i++) {
+      hit = D.elementFromPoint(x - ox, y - oy);
+      while (hit && hit.shadowRoot) { const h = hit.shadowRoot.elementFromPoint(x - ox, y - oy); if (!h || h === hit) break; hit = h; }
+      if (!hit || !/^(iframe|frame)$/.test(hit.localName)) break;
+      const fd = frameDoc(hit);
+      if (!fd) { const r = topRect(hit); return { desc: describe(hit), name: '', cross: true, src: cut(hit.src || '', 100), box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] }; }
+      const fr = hit.getBoundingClientRect(); ox += fr.left + hit.clientLeft; oy += fr.top + hit.clientTop; D = fd;
+    }
+    return hit ? { desc: describe(hit), name: nameOf(hit, 60), cross: false, type: hit.type || '' } : { desc: 'nothing', name: '', cross: false };
   };
 
   bp.focus = (target, hint, clear) => {
@@ -431,7 +483,9 @@
       else if (tag === 'img' || (tag === 'svg' && role === 'img')) { const a = norm(el.getAttribute('alt') || el.getAttribute('aria-label')); if (a && want) push(depth, 'img ' + q(cut(a, 80))); return; }
       else if (tag === 'iframe' || tag === 'frame') {
         const fd = frameDoc(el), ttl = norm(el.getAttribute('title') || el.getAttribute('aria-label') || el.getAttribute('name'));
-        if (want) push(depth, 'iframe' + (ttl ? ' ' + q(cut(ttl, 50)) : '') + (el.src ? ' ' + cut(el.src, 80) : '') + (fd ? '' : '  (another site: its content cannot be read from this page)'));
+        // a frame of another site cannot be read, but it can be clicked and typed into by position: say where it is
+        const fr = fd ? null : topRect(el), at = fr ? ` at ${Math.round(fr.left)},${Math.round(fr.top)} ${Math.round(fr.width)}×${Math.round(fr.height)}` : '';
+        if (want) push(depth, 'iframe' + (ttl ? ' ' + q(cut(ttl, 50)) : '') + (el.src ? ' ' + cut(el.src, 80) : '') + (fd ? '' : `  (another site: its content cannot be read from this page; it is on screen${at}: act inside it with pilot click --at X,Y)`));
         if (fd && fd.body) walk(fd.body, depth + 1);
         return;
       }
@@ -441,7 +495,9 @@
     };
     walk(doc.body || doc.documentElement, 0);
     const i = bp.info();
-    const head = `page ${q(cut(i.title, 80))} ${i.url}\nviewport ${i.vw}x${i.vh}, scrolled ${i.scrollY}/${Math.max(0, i.docH - i.vh)}`;
+    const cover = coverEl(), c = cover ? coverInfo(cover) : null;
+    const head = `page ${q(cut(i.title, 80))} ${i.url}\nviewport ${i.vw}x${i.vh}, scrolled ${i.scrollY}/${Math.max(0, i.docH - i.vh)}` +
+      (c ? `\ncovered  by ${c.desc} over ${c.pct}% of the page (an open dialog, drawer or overlay): what is behind it is listed but cannot be clicked until it is closed` : '');
     return { text: head + '\n' + lines.join('\n') + (more ? `\n… ${more} more lines (use --max N, --viewport, or scroll)` : ''), hints, doc: Math.round(performance.timeOrigin) };
   };
 

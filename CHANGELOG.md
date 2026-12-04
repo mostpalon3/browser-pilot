@@ -9,8 +9,99 @@ the browser's extensions page in every profile.
 
 ## [Unreleased]
 
+Version 0.4.2 of the extension. **Reload the extension** (extensions page → Browser Pilot → reload, in every profile);
+`pilot status` now says when the browser still runs an older build than the extension folder holds.
+
+### Changed
+
+- **`pilot open` uses a tab it already has for the same page.** Opening an address that one of pilot's own tabs
+  already shows (same scheme, host, path, query and `#` part) brings that tab back as the target (`already open, so
+  used again`) instead of adding a copy to the Pilot group; with `--name`, an unnamed one is given the name. `--new`
+  opens a second tab anyway. In the QA run the group filled up with copies of the same sheets and pages.
+  `test/tabs.sh` asks for `--new` where it wants a second tab.
+
+### Fixed
+
+- **A simulation no longer signs an app out by answering its sign-in renewal.** A write to a sign-in address
+  (`/oauth/token`, `/session/refresh`, …) with nothing recorded to answer it got a made-up body; a real app took it
+  for a broken token and went to its sign-in page. It now fails as a network error instead, still without being
+  sent. Seen in the QA run: three such answers sent a live dashboard to its login page.
+- **`pilot sim off` restores a site the page left.** It took nothing back when the tab was on another site by then
+  (the sign-in page), so the app's storage stayed as the simulation left it. It now goes back to the address the
+  simulation began on first, puts the storage back there, and says so (`returned …`).
+- `test/sim.sh`: 5 more checks (68).
+- **A closed working tab no longer hands the next command to whatever tab is in front.** When the tab pilot was
+  working in (the one `pilot open` or `pilot use` pinned) was closed, by `pilot close`, by the page or by the user,
+  the next command without `--tab` went to the browser's active tab, often one of the user's own signed-in tabs.
+  Every such command is now refused, naming the closed tab and the tab in front (`The tab pilot was working in (t2)
+  is closed, and pilot does not move on to another tab by itself: the tab in front now is one of the user's own …`),
+  until `pilot use TAB`, `pilot use active`, `pilot open URL` or `--tab` names the next one; `pilot close` says when
+  it closed the target (`pilot has no target now …`). Seen in the QA run: a `pilot close --all` meant for one help
+  tab also closed the local app's tab, and the next commands went to a live settings page of the user's (the ref
+  guard stopped the click on it). `test/tabs.sh`: 4 more checks (59); `test/sim.sh` now names its target after
+  closing its tabs.
+
 ### Added
 
+- **Tabs left in the Pilot group after a browser restart are pilot's again.** Pilot's list of its own tabs lives in
+  the browser session, so a restart lost it, while the browser restored the "Pilot" tab group with the tabs: they
+  then counted as the user's, `pilot close --all` left them, and `pilot open` added more beside them. Once per browser
+  session, the first time pilot lists its tabs, the extension takes back the tabs still in that group, shown as
+  `t5 (restored)` (their names are not kept). A tab of the user's that was moved into the group counts as pilot's
+  then; this is in `docs/security.md` and `SECURITY.md`. **Reload the extension.**
+- **`pilot status` says `reload the extension`** when the browser runs an older Browser Pilot build than the extension
+  folder holds, as after an update.
+- `test/tabs.sh`: 7 more checks (68), including a restart of the test browser with its last session.
+- **`pilot scroll down|up|PX --at X,Y`** turns the mouse wheel at a point of the viewport (300 px a step by default),
+  so a list, a panel or a frame of another site under that point scrolls, as when a person scrolls it; it works in
+  a background tab. It says what is at the point, and when nothing there could scroll, that the page itself
+  scrolled instead. The QA session had to switch to another browser tool to scroll inside a live dashboard's chart
+  frame. `test/drive.sh`: 5 more checks.
+- **The simulation log no longer blames an answer for another request's network failure.** `page error right
+  after:` listed every console error of the next few seconds under the entry before it, so `AxiosError: Network
+  Error` appeared under analytics posts that had been answered 200. A network failure after an answer that arrived
+  (and drew no CORS complaint) is now marked `(a network failure, not this answer: …)`, naming the request the
+  browser's content blocker stopped then when there is one. Seen in the QA run under Brave. `test/sim.sh`: 1 more
+  check (69).
+- **`No tab matches "orig"` says what pilot's own tabs are now**, or that it has none and why that happens: its
+  handles and names last as long as the browser session, so a browser restart forgets them. In the QA run the
+  browser was restarted, every named tab was gone, and the session first suspected a restart of the daemon.
+  `test/tabs.sh`: 2 more checks (61).
+- **`pilot press` knows F1 to F24, `Insert` and `ContextMenu`**, with modifiers (`Shift+F10`). `pilot press F2`, the
+  key that starts editing a spreadsheet cell, was refused as an unknown key in the QA run. An unknown key now lists
+  the keys there are. `test/drive.sh`: 4 more checks (70).
+
+- **`pilot click --at X,Y`, `pilot hover --at X,Y`, `pilot type --at X,Y TEXT [--enter]`**: act at a point of the
+  viewport (the pixels of `pilot shot`) instead of on an element. This reaches inside a frame of another site, which
+  pilot cannot read: the output says when the point is in one. Under `pilot sim`, what is typed there is hidden in the
+  walkthrough. `pilot snap` now gives such a frame's place on screen (`on screen at 100,200 300×160`). Found while
+  watching the `QA` skill compare a real integrations page, whose content sits in frames of another site, with its
+  rebuild.
+- **`pilot net --reload`** loads the page again under capture, so its load is seen; the first `pilot net` on a tab
+  says so instead of only starting the capture. Without `--all`, a last line says how many asset requests were left
+  out. **`--bodies --full`** gives bodies whole (up to 2 MB); a cut body says how much more there is.
+- `pilot shot` says which page it captured, on stderr (`$(pilot shot)` is still the path alone).
+- **A ref is kept to its own tab.** A ref like `e20` used without `--tab` while the last snapshot was of another tab
+  is refused, naming both tabs and the `--tab` to use. In the QA run, a `pilot click e20` meant for the page just
+  read went to a Google Sheet a `pilot open` had made the target, and opened its Tools menu.
+- **Closed shadow roots are read.** `pilot snap` lists, after the snapshot, the texts and controls inside a closed
+  shadow root (which no script on the page can see), each control with its place on screen, through the DevTools
+  protocol (`closed shadow root in x-wizard …  button "Next" at 120,245`): use them with `pilot click --at`. A real
+  import dialog built this way was invisible to the QA run.
+- A tab can be named `v1`, `step2` or `a11y`: only names that `--tab` would read as something else are refused (a
+  handle `t3`, a browser `b1`, a ref `e12`, a number). Before, any letter followed by digits was.
+- An error raised in the page (`No element matches e47`) is reported as its message alone, without the stack of
+  pilot's page code: a caller keeping the last line of the output (`| tail -1`) saw only `at <anonymous>:1:40`.
+  `BROWSER_PILOT_DEBUG=1` keeps the stack.
+- **A layer over the page is named.** When an open dialog's backdrop, a drawer or a cookie wall covers most of the
+  page and sits over controls that are not part of it, `pilot snap` says `covered by eN div over N% of the page`,
+  and a click on a control behind it is refused with `is behind eN div, a layer over N% of the page … Close that
+  layer first`, instead of only `covered by eN div`. In the QA run, two clicks went to the navigation behind an open
+  import wizard.
+- The `QA` skill lists these, and tells Claude never to send pilot's output to `/dev/null`: in the run that found
+  these, a `pilot use` that failed that way left the next commands on another tab.
+- `test/drive.sh`: 27 more checks (61), `test/tabs.sh` 4 more (55), with fixture pages holding a frame of another site, an open wizard's backdrop
+  and a wizard in a closed shadow root.
 - **Licence: MIT** (`LICENSE`, and `license` in `.claude-plugin/plugin.json`). Until now all rights were reserved.
 - The plugin manifest names its author, display name (`Browser Pilot`), home page, repository and keywords, and
   carries an icon (`.claude-plugin/icon.png`, the extension's own, at 1024 px): what Anthropic's plugin directory asks

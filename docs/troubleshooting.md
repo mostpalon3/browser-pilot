@@ -89,7 +89,11 @@ normal web page, or name one with `--tab`.
 
 ### `No tab matches "…"`
 
-Run `pilot tabs` and pass a tab id, or a distinctive part of the title or URL.
+Run `pilot tabs` and pass a tab id, or a distinctive part of the title or URL. For a handle or a name (`t3`,
+`orig`), the message lists pilot's own tabs as they are now. If it says `pilot has no tabs of its own open now`
+although you opened some, the browser was restarted (or the extension reloaded): pilot keeps its handles and names
+in the browser session, so they went with it, and the tabs it had opened now count as yours. The daemon was not
+restarted for this. Open the pages again with `pilot open URL --name NAME`.
 
 ### The wrong tab or browser is used
 
@@ -119,8 +123,23 @@ command with `--force`. `pilot tabs` shows which tabs are pilot's (they carry a 
 
 ### `pilot tabs --mine` is empty although its tabs are still open
 
-The list is kept for the browser session by the extension. It is forgotten when the browser quits or the extension
-is reloaded; the tabs that are still open then count as yours. Close them by hand, or by id with `--force`.
+The list is kept for the browser session by the extension. When the browser restarts or the extension is reloaded,
+the tabs still in the "Pilot" tab group are taken back the first time pilot lists its tabs, as `t5 (restored)`.
+They are missing when the browser did not restore the group, when they were moved out of it, or when the extension
+loaded is older than 0.4.2 (`pilot status` then says `reload the extension`). Close such tabs by hand, or by id with
+`--force`.
+
+### `reload the extension: this browser runs Browser Pilot 0.4.1, the folder holds 0.4.2`
+
+The extension folder was updated, but the browser keeps running the build it loaded until it is reloaded. Open the
+extensions page, find Browser Pilot and press its reload button, once in each browser profile that uses it.
+
+### `pilot open` used a tab that was already open instead of opening a new one
+
+One of pilot's own tabs already showed exactly that address, so it was used again (the output says `already open,
+so used again`), to stop the same page piling up in the Pilot group. Add `--new` for a second tab of the same page.
+A name that is taken by a tab showing another page is refused: load the page there with `pilot goto URL --tab NAME`,
+or pick another name.
 
 ### `A confirm dialog is open in this tab and holds the page still`
 
@@ -154,8 +173,59 @@ range and on its step. The field is left as it was.
 ### A field inside an iframe is not in the snapshot
 
 Only a frame of the page's own origin can be read. A frame of another site appears as one line, `iframe … (another
-site: its content cannot be read from this page)`, and its fields cannot be addressed. Open the frame's address in
-a tab of its own (`pilot open URL`) when the flow allows it.
+site: its content cannot be read from this page; it is on screen at X,Y W×H …)`. Its fields have no refs, but they
+can be used by position: `pilot shot`, then `pilot click --at X,Y` and `pilot type --at X,Y TEXT` at the field's place
+in the screenshot. Or open the frame's address in a tab of its own (`pilot open URL`) when the flow allows it.
+
+### `The tab pilot was working in (t2) is closed, and pilot does not move on to another tab by itself`
+
+The tab that `pilot open` or `pilot use` had made the target was closed: by `pilot close` (`close --all` closes the
+target too), by the page itself, or by the user. Rather than act on whatever tab is in front, which is often one of
+your own signed-in tabs, pilot refuses every command that does not name a tab. The message says what is in front
+now. Say which tab is meant: `--tab t3` on the command (`pilot tabs` lists them), `pilot use t3`, `pilot open URL`
+for a new one, or `pilot use active` to follow the tab in front from now on. A restart of the daemon forgets that
+the target was closed, and commands follow the active tab again.
+
+### Something inside a frame, a chart or a panel does not scroll
+
+`pilot scroll down` scrolls the page (or its main scrolling element), not a list, panel or frame of another site
+inside it. Turn the mouse wheel over it instead: `pilot scroll down --at X,Y` (or `up`, or a number of pixels), at a
+point of `pilot shot`. If the output says `the page itself scrolled`, nothing under that point could scroll further
+that way: pick a point inside the area, or check with `pilot shot` that it is on screen.
+
+### `e20 is a ref from the last snapshot, which was of another tab`
+
+The ref was handed out by a snapshot of one tab, and the command, given no `--tab`, would have acted on another
+(often one a `pilot open` made the target since). Add the `--tab` the message names, or take `pilot snap` on the tab
+you mean and use its refs.
+
+### `Unknown key "…". Keys: …`
+
+`pilot press` takes one character or a named key from that list (`F2`, `Shift+F10`, `ArrowDown`, `Meta+k` …). Spell
+the key as listed; for several characters, use `pilot type`.
+
+### A dialog has no refs in the snapshot
+
+It may live in a **closed** shadow root, which no script on the page can see into. `pilot snap` reads it through
+DevTools and lists it after the snapshot as `closed shadow root in …`, with its controls' places on screen; use them
+with `pilot click --at X,Y`. If nothing is listed either, it may be drawn on a canvas or be inside a frame of
+another site (`pilot shot`, then `click --at`).
+
+### `… is behind eN div, a layer over N% of the page`
+
+Something covers most of the page: an open dialog's backdrop, a drawer, a cookie banner over everything. The
+controls behind it are still in the snapshot (`pilot snap` says `covered by …` under its header) but a click would
+land on the layer. Close it first, with its close or cancel button or `pilot press Escape`. `--force` clicks anyway,
+which on such a layer usually closes it or does nothing.
+
+### `pilot net` shows nothing, or not the request I am looking for
+
+- The first `pilot net` on a tab only starts capturing: nothing from before it is known. `pilot net --reload` loads
+  the page again under capture.
+- Without `--all` only API calls are listed; the last line says how many image, script and style requests were left
+  out.
+- Bodies are cut to keep the list readable (`… (N more characters: --full)`): `pilot net --bodies --full --filter RE`
+  gives one request's body whole.
 
 ### `pilot upload` says there is no file input
 
@@ -321,6 +391,15 @@ reloads. Choose one.
 
 Reload the extension on the extensions page. Until then one case is not covered: a request being held at the
 exact moment the daemon is killed.
+
+### The app went to its sign-in page under the simulation
+
+The app tried to renew its sign-in (`POST …/oauth/token` and the like) and could not: the simulation does not send
+it. Run `pilot sim off`: it takes the tab back to the address the simulation began on, puts that site's storage back
+(`returned …`, then `restored …`) and reloads, which normally signs it back in. Before this version, a renewal got a
+made-up answer and `sim off` could not restore a site the tab had left; if that happened, sign in again by hand. To
+keep a long simulation signed in, answer the renewal with a recorded one: `pilot sim rule 'POST /oauth/token'
+--from-call KIT/api/calls/…`.
 
 ### `pilot sim off` wrote no walkthrough
 

@@ -25,7 +25,7 @@ Check counts are the numbers of `ok` lines a passing run prints.
 |---|---|---|
 | `test/smoke.sh` | 7 | Snapshot refs, a clone whose mirror is at least 99.5% pixel-identical, API recording, `verify` passing on the mirror, accessibility comparison, a component clone, the codebase profiler. |
 | `test/scaffold.sh` | 19 | A three-route site is captured, generated as static files (with readable class names, colour variables, and `--hashed-classes` for the short names) and as Next.js + Tailwind + TypeScript, existing files are not overwritten, shared sections are written once, repeated cards become one template, breakpoints and theme tokens are used. |
-| `test/sim.sh` | 63 | Under simulation no write reaches a server that records everything it receives, including from a cross-site frame, over a WebSocket and after the daemon is killed; answers carry their source; gated UI, held states, variants and storage restore work. A rule's answer reaches a cross-origin request with its CORS preflight left alone; commands stay on the simulated tab while another tab is in front; storage after `--send-to-server` is kept, or restored with `--restore`; values in a constant list are found; long addresses keep their end; content-blocker refusals are not reported as page errors. The walkthrough of a simulated flow is written while the simulation is on and by `sim off`, into the isolated home's `Downloads/pilot`; a card number typed during the flow is not in it; opened in the test browser, it starts at step 1, the highlighted control leads to step 2 with that step's requests, and then to the screen the flow ended on. |
+| `test/sim.sh` | 69 | Under simulation no write reaches a server that records everything it receives, including from a cross-site frame, over a WebSocket and after the daemon is killed; answers carry their source; gated UI, held states, variants and storage restore work. A rule's answer reaches a cross-origin request with its CORS preflight left alone; commands stay on the simulated tab while another tab is in front; storage after `--send-to-server` is kept, or restored with `--restore`; values in a constant list are found; long addresses keep their end; content-blocker refusals are not reported as page errors, and a network failure right after an answer that arrived is marked as another request's, naming the blocked one. The walkthrough of a simulated flow is written while the simulation is on and by `sim off`, into the isolated home's `Downloads/pilot`; a card number typed during the flow is not in it; opened in the test browser, it starts at step 1, the highlighted control leads to step 2 with that step's requests, and then to the screen the flow ended on. A sign-in renewal with nothing to answer it fails as a network error and is not sent; a page that leaves its site under the simulation is taken back by `sim off` and its storage put back. |
 | `test/forms.sh` | 45 | A four-step form is driven to its confirmation and the server received exactly the typed values: nested fieldsets, a group a radio reveals, a select that fills another, validation messages, added and removed rows, a listbox that is not a `<select>` by mouse and by keyboard, a date and a slider (and the refusal of a value they do not take), a form inside a same-origin iframe, a field in a shadow root, a dialog with its own form, a file, a contenteditable, going back and forward. Under `pilot sim on` the same submit shows the confirmation and the server receives nothing. |
 | `test/verify.sh` | 21 | `verify` calls a much shorter rebuild partial and gives the `--clip` to use; the clipped band passes; a button without the original's inner span is not a difference and a wrong colour on it still is. `query` finds elements by text, tag and attribute, with inherited text style, the parent's box and position, in under 1.5 KB for one element. |
 | `test/flow.sh` | 47 | A four-part form is captured as a flow spec under a simulation: fields inside nested groups, a frame and a shadow root; a radio that reveals a group and a select that fills another; the messages for an empty part and for wrong values, each at its own field; the way through; the held request with 23 of 25 values traced to an entry. The check passes the unchanged form and fails six wrong builds at the right part: a reworded message, a lost fieldset, other choices in a dependent list, a missing field, a part that lets an empty form through, and a request with a renamed field and a wrong type. The server receives nothing. |
@@ -33,7 +33,8 @@ Check counts are the numbers of `ok` lines a passing run prints.
 | `test/hidden.sh` | 9 | Capturing and driving a background tab and a minimised window. Opens a visible browser window. |
 | `test/install.sh` | 25 | A copy of the working tree installed as a plugin (in a versioned folder under `~/.claude/plugins/cache`) links nothing, keeps the extension and its key in `~/.browser-pilot/extension`, writes nothing into its own folder, prints the command's full path, and after an update to a new folder the same extension folder has the new files. Installed with `./install.sh`, it links the four skills and `pilot`, and names them `/clone`, `/scaffold`, `/flow-sim` and `/QA`; the plugin is called `pilot`. Each skill's own `pilot` runs in both layouts, no skill text sends Claude through `../..`, and every skill's description fits the 1024 characters claude.ai accepts. It replaces a `~/.local/bin/pilot` link left by the `bin/pilot` layout, leaves a link to another program alone, and can run twice. Uses throwaway home folders; no browser. |
 | `test/context.sh` | 42 | A control pilot acted on is remembered by a steady locator and one that nothing tells apart is not; typed text, a password and a query string are not in the store; notes; `snap --diff` is shorter than the snapshot; `clone --reuse` does not capture again; a check result and the last commands show in the briefing; a new daemon acts on a remembered control without a snapshot; a locator that stops matching is forgotten; `off` stops saving; `--delete` removes the store and leaves the capture. |
-| `test/tabs.sh` | 51 | Pilot opens tabs of its own (one, several, named, in a new window), drives four at once, picks up tabs opened by a link and by `window.open` from a background tab, does not take over a tab it did not cause, answers alert, confirm and prompt, fills file inputs, refuses to close a tab it did not open, still knows its tabs and its target after the daemon restarts, and captures a page that raises dialogs while loading. When a tab pilot works in behind another opens a new one, the tab that was in front is put back in front. |
+| `test/tabs.sh` | 68 | Pilot opens tabs of its own (one, several, named, in a new window), drives four at once, picks up tabs opened by a link and by `window.open` from a background tab, does not take over a tab it did not cause, answers alert, confirm and prompt, fills file inputs, refuses to close a tab it did not open, still knows its tabs and its target after the daemon restarts, and captures a page that raises dialogs while loading. When a tab pilot works in behind another opens a new one, the tab that was in front is put back in front. A ref from another tab's snapshot, used without `--tab`, is refused; with `--tab` it acts there. Once the target tab is closed, by `pilot close --all` or by the page itself, a command without `--tab` is refused instead of acting on the tab in front, until `pilot use active` says to follow it. A handle or name that matches nothing lists pilot's own tabs, or says there are none and why. Opening a page one of its tabs already shows uses that tab again (`--new` opens another). After the browser is restarted with its last session, the tabs that were in the Pilot group are pilot's again (the user's tab is not), are reused by `pilot open` and closed by `close --all`, and `pilot status` says when the browser runs an older extension build than the folder holds. |
+| `test/drive.sh` | 70 | Locators (several matches, `nth`, role, label, placeholder), waiting for a disabled button, refusing a covered element and `--force`, checkboxes, ARIA switches and radios, uploads (by label, through a chooser a button opens), sliders and HTML5 drag and drop, alert, confirm and prompt, invalid values reported, `resize`, `shot -o`, leaving for another site said loudly, a guessed command name answered with the real one; a frame of another site listed with its place, and clicked, typed into and scrolled (`--at`) there, in front and in a background tab; the page itself scrolled when nothing at the point can; `pilot net` with `--reload`, `--all`, `--bodies --full`; a covering layer named in the snapshot and in a refused click; controls inside a closed shadow root listed with their places and clicked by position; `press` with function keys, a modifier and `Insert`, and an unknown key refused with the list of keys. |
 
 All of them run against a fixture site in a throwaway browser profile. They do not prove behaviour on any particular
 real application.
@@ -54,6 +55,12 @@ These paths exist in the code and have not been run against the situation they a
   that loaded it with `--plugin-dir` and was given the command's full path);
 - installing the plugin from the GitHub repository with `claude plugin marketplace add mostpalon3/browser-pilot`;
 - a real payment provider's embedded frame (the test uses a fixture frame on another origin);
+- taking back the Pilot group's tabs after a restart of a real browser profile ("continue where you left off", tabs
+  restored unloaded, several windows), and after a reload of the extension (the test restarts a headless browser
+  with `--restore-last-session`, one window);
+- `pilot scroll --at` on a real page (the test scrolls a fixture frame of another origin, in front and in a
+  background tab, and the fixture page itself); a list or panel of the page's own that scrolls; scrolling sideways
+  (there is no sideways form);
 - `pilot flow` on a real application (the test and the trial used the fixture wizard), on a flow that changes
   address between parts, on a form posted natively instead of with `fetch`, with `pilot guard on` instead of the
   simulation, with `--live`, and with a password field (the value is dropped; the check enters a stand-in);
@@ -70,8 +77,10 @@ These paths exist in the code and have not been run against the situation they a
   `--fail`, `--trace`, `--echo`; `--rules` was tried by hand on one real application, not in a test script;
 - a rule that names `OPTIONS` (the only kind that matches a CORS preflight);
 - `pilot sim off` handing the target back to a tab pinned in another connected browser;
-- a real content blocker during a test run: the check that its refusals are not reported as page errors uses a
-  console message with the same text; Brave Shields' own messages were seen only in a manual session;
+- a real content blocker during a test run: the check that its refusals are not reported as page errors, and that a
+  network failure then is not put on the answer before it, uses console messages with the same text; Brave
+  Shields' own messages were seen only in a manual session, and that a blocked request caused the `Network Error`
+  seen in the QA run is inferred (no CORS complaint was logged, and the simulated answers arrive in the test browser);
 - the simulation's idle time limit ending a session by itself;
 - `pilot sim variants` on a real site;
 - generating simulated and variant states through the Next.js scaffold;
@@ -117,8 +126,15 @@ These paths exist in the code and have not been run against the situation they a
 
 ## Driving the browser
 
-- **Which tabs are pilot's own is forgotten** when the browser quits or the extension is reloaded. Tabs still open
-  then count as yours and are not closed by `pilot close --all`.
+- **After the browser restarts (or the extension is reloaded), only the tabs still in the "Pilot" tab group are
+  known to be pilot's.** They are taken back once, the first time pilot lists its tabs in that browser session, as
+  `t5 (restored)` without their names. A tab pilot had opened that you moved out of the group then counts as yours;
+  a tab of yours that you moved into the group, or that the browser put there because you opened it from one of
+  pilot's tabs, counts as pilot's, and `pilot close --all` closes it. With tab groups turned off
+  (`BROWSER_PILOT_GROUP=0`, `--no-group`) nothing is taken back.
+- **`pilot open` reuses a tab only when it shows exactly that address** (scheme, host, path, query and `#` part; a
+  trailing slash aside). A tab that was redirected, or has moved on to another page, is not reused, and a second tab
+  opens.
 - **A tab opened by a page pilot was not attached to** is not noticed. Tabs are picked up when a page that pilot is
   driving opens them.
 - **A dialog that was already open before pilot attached to the tab** is not seen. Commands on that tab wait until
@@ -129,8 +145,15 @@ These paths exist in the code and have not been run against the situation they a
   that read `dataTransfer`. Dragging files in from the desktop is not; use `pilot upload` for those.
 - **`pilot upload` needs a file input behind the control.** A control that creates its input on click is handled
   (the chooser it opens is caught); pages that use the file-system picker API instead of an input are not covered.
-- **Content inside a frame from another site** is not listed by `pilot snap` and cannot be addressed by a ref. A
-  frame of the page's own origin is listed and driven like the page itself.
+- **Content inside a closed shadow root** is listed after the snapshot (read through DevTools: texts, and controls
+  with their place on screen) but has no refs: it is used by position (`click --at`, `type --at`), up to six roots
+  and 30 lines each, and what changes in it is seen in a new snapshot or a screenshot.
+- **Content inside a frame from another site** is not listed by `pilot snap` and cannot be addressed by a ref:
+  it is reached by position only (`pilot click --at X,Y`, `type --at`, `hover --at`, `scroll --at`, with the frame's
+  place on screen from `pilot snap`), and what changes inside it is only seen in a screenshot. `pilot select`, `check`, `fill` and
+  `upload` have no `--at`. A frame of the page's own origin is listed and driven like the page itself.
+- **That the target tab was closed is kept in the daemon's memory only.** After a daemon restart (an update, or
+  the idle exit after two hours), commands without `--tab` follow the active tab again instead of being refused.
 - **Inside a same-origin frame, less is reported.** What an action made appear there is reported as new text, not
   as an element with its box; `pilot text`, `pilot html`, `pilot clone` and `pilot explore` do not read into
   frames; a ref of a control in a frame is not carried over a page change (take a snapshot again).
@@ -173,7 +196,9 @@ By design:
 - **Server state does not change.** After a simulated "add to cart", a real read of the cart returns the old cart
   unless a rule changes that read.
 - **Reads sent as `POST` are held like writes** until allowed with a `--send-to-server` rule.
-- **A sign-in token that expires during a long session cannot be refreshed,** because the refresh is a write.
+- **A sign-in token that expires during a long session cannot be refreshed,** because the refresh is a write. With
+  nothing recorded to answer it, the renewal fails as a network error rather than getting a made-up answer; whether
+  the app then keeps its session depends on the app. `pilot sim off` puts the site's storage back, from that site.
 
 Technical:
 

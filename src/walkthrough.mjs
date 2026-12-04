@@ -35,8 +35,8 @@ function label(kind, p, x) {
   const field = p && (p.type === 'password' || SECRET_FIELD.test(`${p.name || ''} ${p.loc || ''} ${p.type || ''}`));
   const val = x.value !== undefined ? (field || secretValue(x.value) ? '“••••”' : q(x.value, 40)) : '';
   switch (kind) {
-    case 'click': return `${x.right ? 'Right-click' : x.double ? 'Double-click' : p && p.role === 'link' ? 'Open link' : 'Click'} ${who}`;
-    case 'type': return `Type ${val} into ${who}${x.enter ? ', then Enter' : ''}`;
+    case 'click': if (x.at) return `${x.right ? 'Right-click' : x.double ? 'Double-click' : 'Click'} at ${x.at[0]},${x.at[1]}${p && p.name ? ' (' + q(p.name) + ')' : ''}`; return `${x.right ? 'Right-click' : x.double ? 'Double-click' : p && p.role === 'link' ? 'Open link' : 'Click'} ${who}`;
+    case 'type': return `Type ${val} ${x.at ? `at ${x.at[0]},${x.at[1]}` : 'into ' + who}${x.enter ? ', then Enter' : ''}`;
     case 'fill': return `Fill ${who} with ${val}${x.enter ? ', then Enter' : ''}`;
     case 'clear': return `Clear ${who}`;
     case 'select': return `Choose ${val} in ${who}`;
@@ -67,7 +67,7 @@ export async function walkStep(s, kind, p, extra = {}) {
   } catch (e) { w.errors = (w.errors || 0) + 1; }
 }
 
-const answered = (e) => /answered here|answer changed|held|refused|SENT/.test(e.action || '');
+const answered = (e) => /answered here|answer changed|failed here|held|refused|SENT/.test(e.action || '');
 const reqLine = (e) => `${e.method} ${pathOf(e.path || e.url).slice(0, 90)}${e.op ? ' (' + e.op + ')' : ''} · ${e.action}${e.status ? ' → ' + e.status : ''}${e.source ? ' · ' + e.source : ''}`;
 
 /**

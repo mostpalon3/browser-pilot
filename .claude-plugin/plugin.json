@@ -1,7 +1,7 @@
 {
   "name": "pilot",
   "displayName": "Browser Pilot",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Clone and drive pages in the browser you are already signed into (Brave, Chrome, Edge, Arc) through a local extension bridge: the clone, scaffold, flow-sim and QA skills and the pilot CLI.",
   "author": {
     "name": "Sumit Sagar",

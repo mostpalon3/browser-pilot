@@ -365,6 +365,10 @@ export class Session {
 }
 
 function exText(d) {
-  const e = d.exception;
-  return ((e && (e.description || e.value)) || d.text || 'page script error').toString().split('\n').slice(0, 4).join('\n');
+  const e = d.exception, raw = ((e && (e.description || e.value)) || d.text || 'page script error').toString();
+  if (process.env.BROWSER_PILOT_DEBUG) return raw.split('\n').slice(0, 4).join('\n');
+  // The message alone. The stack of pilot's own page code helps nobody, and a caller that keeps the last line of the
+  // output (| tail -1) would see only "at <anonymous>:1:40". A plain "Error: " prefix goes too; TypeError and the like stay.
+  const msg = raw.split('\n').filter((l) => !/^\s+at\s/.test(l)).join('\n').replace(/^Error: /, '').trim();
+  return (msg || 'page script error').slice(0, 2000);
 }

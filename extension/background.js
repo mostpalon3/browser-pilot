@@ -28,6 +28,20 @@ async function failClosed() {
 let owned = new Map(), ownedLoad = null;
 const loadOwned = () => (ownedLoad = ownedLoad || chrome.storage.session.get(['owned']).then((st) => { owned = new Map(Object.entries(st.owned || {}).map(([k, v]) => [Number(k), v])); }, () => {}));
 const saveOwned = () => chrome.storage.session.set({ owned: Object.fromEntries(owned) }).catch(() => {});
+// That list goes when the browser restarts (or this extension is reloaded), but the browser restores the "Pilot" tab
+// group with the tabs in it. Once per browser session, the first time the list is asked for, the tabs still in that
+// group are taken back as pilot's own (by: 'restored'), so they can be closed and reused instead of piling up.
+async function regroup() {
+  if (!chrome.tabGroups) return;
+  const st = await chrome.storage.session.get(['regrouped']).catch(() => ({ regrouped: true }));
+  if (st.regrouped) return;
+  await chrome.storage.session.set({ regrouped: true }).catch(() => {});
+  let changed = false;
+  for (const g of await chrome.tabGroups.query({ title: 'Pilot' }).catch(() => [])) {
+    for (const t of await chrome.tabs.query({ groupId: g.id }).catch(() => [])) if (!owned.has(t.id)) { owned.set(t.id, { by: 'restored', t: Date.now() }); changed = true; }
+  }
+  if (changed) await saveOwned();
+}
 let cfg = null, base = '', auth = '', browserId = '', connected = false, connecting = false, enabled = true;
 let lastFocus = 0, lastError = '', evQueue = [], evTimer = null, dropTimer = null;
 
@@ -147,6 +161,7 @@ async function exec(c) {
     }
     case 'own': {
       await loadOwned();
+      if (c.op === 'list') await regroup();
       if (c.op === 'add') { owned.set(c.tabId, c.meta || {}); await saveOwned(); return true; }
       if (c.op === 'remove') { const had = owned.delete(c.tabId); if (had) await saveOwned(); return had; }
       // the pinned target outlives a daemon restart the same way: else the next command would land on whatever tab is in front

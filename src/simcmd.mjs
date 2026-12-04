@@ -70,7 +70,7 @@ async function on(ctx) {
   // The simulated tab stays pilot's target while the simulation is on: a tab the user opens or switches to must not
   // receive the next click, because there writes are real. `pilot sim off` gives back whatever was pinned before.
   sim.prevPin = ctx.state.pinned ? { ...ctx.state.pinned } : null;
-  ctx.state.pinned = { browserId: t.browser.id, tabId: t.tab.id };
+  ctx.state.pinned = { browserId: t.browser.id, tabId: t.tab.id }; ctx.state.lost = null;
   await ctx.bridge.work.pin(t.browser, t.tab.id);
   if (sim.rules.length) await sim._refresh();
   if (f.reload) {
@@ -114,7 +114,7 @@ function recentCaptures(cwd, origin) {
 async function off(ctx) {
   const t = await ctx.target(), s = t.session, sim = s.state.sim;
   if (!sim) return 'the simulation is already off for this tab';
-  const keep = !!ctx.flags.keep, restore = !!ctx.flags.restore, w = sim.log.filter((e) => e.write && /answered here/.test(e.action)).length;
+  const keep = !!ctx.flags.keep, restore = !!ctx.flags.restore, w = sim.log.filter((e) => e.write && /answered here|failed here/.test(e.action)).length;
   if (keep && restore) throw new Error('--keep leaves the simulated screen and its storage as they are; --restore puts storage back. Use one of them.');
   // the walkthrough ends on the screen the flow reached, so it is written before the tab goes back to the live app
   let walk = null;
@@ -132,7 +132,7 @@ async function off(ctx) {
   if (!keep) await settle(s, { max: 8000 }).catch(() => {});
   const L = [`simulation off. ${w} request${w === 1 ? '' : 's'} that would have changed data ${w === 1 ? 'was' : 'were'} answered in the browser and never sent${sim.counts.frames ? `; ${sim.counts.frames} socket frame(s) held` : ''}${sim.counts.beacons ? `; ${sim.counts.beacons} analytics beacon(s) held` : ''}${sim.counts.sent ? `; ${sim.counts.sent} SENT on purpose` : ''}.`];
   if (keep) L.push('kept     the tab still shows the simulated screen. It refuses to send anything that changes data until it is reloaded; browser storage was left as the page changed it.');
-  else { const x = r.restored; L.push(`restored ${!x ? 'nothing to restore' : x.error ? 'could not restore storage: ' + x.error : x.skipped ? x.skipped : `${x.storage} storage key${x.storage === 1 ? '' : 's'} and ${x.cookies} cookie${x.cookies === 1 ? '' : 's'} put back`}; the tab was reloaded and shows the live app again`); }
+  else { if (r.returned) L.push(`returned the tab had gone to ${r.returned.from}; it was taken back to ${r.returned.to} to put that site's storage back`); const x = r.restored; L.push(`restored ${!x ? 'nothing to restore' : x.error ? 'could not restore storage: ' + x.error : x.skipped ? x.skipped : `${x.storage} storage key${x.storage === 1 ? '' : 's'} and ${x.cookies} cookie${x.cookies === 1 ? '' : 's'} put back`}; the tab was reloaded and shows the live app again`); }
   if (sim.log.length) { sim.save(sim.dir); L.push(`log      ${path.join(sim.dir, 'SIM.md')}`); }
   if (walk) L.push(walkLine(walk));
   return L.join('\n');

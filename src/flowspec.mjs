@@ -23,7 +23,8 @@ const TELEMETRY = /collect|analytics|telemetry|beacon|sentry|events?\b|metrics|\
 const label = (f) => `${f.type && !/^(text|select|textarea|checkbox|radio)$/.test(f.type) && f.role === 'textbox' ? f.type : f.role} ${q(f.name)}`;
 
 /** Run one of the drive commands on a given tab, as if it had been typed. */
-const act = (ctx, s, name, args, flags = {}) => drive[name]({ ...ctx, args: args.map(String), flags: { ...flags }, target: async () => ({ session: s }) });
+// internal: these are pilot's own steps on a tab it chose, with refs from its own snapshots there (no refGuard)
+const act = (ctx, s, name, args, flags = {}) => drive[name]({ ...ctx, internal: true, args: args.map(String), flags: { ...flags }, target: async () => ({ session: s }) });
 const snap = (s) => s.call('formPart');
 const slim = (f) => { const { ref, box, ...x } = f; return x; };
 const find = async (s, what) => s.call('formFind', what).catch(() => null);

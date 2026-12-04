@@ -61,6 +61,7 @@ Each script starts its own daemon, fixture server and throwaway browser profile,
 | `test/scaffold.sh` | The same | 17583 | 8943 |
 | `test/sim.sh` | Brave or `BROWSER_BIN` | 17587 | 8947, and 8950 for the walkthrough file |
 | `test/tabs.sh` | Brave or `BROWSER_BIN`, `python3` | 17589 | 8949 |
+| `test/drive.sh` | Brave or `BROWSER_BIN` | 17591 | 8965 |
 | `test/context.sh` | Brave or `BROWSER_BIN`, `python3` | 17593 | 8953 |
 | `test/forms.sh` | Brave or `BROWSER_BIN` | 17597 | 8967 |
 | `test/verify.sh` | Brave or `BROWSER_BIN`, `python3` | 17599 | 8969 |
@@ -69,7 +70,7 @@ Each script starts its own daemon, fixture server and throwaway browser profile,
 | `test/qa.sh` | Brave or `BROWSER_BIN` | 17609 | 8977 |
 
 ```bash
-test/smoke.sh && test/scaffold.sh && test/sim.sh && test/tabs.sh && test/context.sh && test/forms.sh && test/verify.sh && test/flow.sh && test/install.sh && test/qa.sh
+test/smoke.sh && test/scaffold.sh && test/sim.sh && test/tabs.sh && test/drive.sh && test/context.sh && test/forms.sh && test/verify.sh && test/flow.sh && test/install.sh && test/qa.sh
 BROWSER_BIN=/path/to/chromium test/smoke.sh
 ```
 
