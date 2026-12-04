@@ -16,7 +16,7 @@ const IDLE_EXIT_MS = (Number(process.env.BROWSER_PILOT_IDLE_MIN) || 120) * 60000
 const STICKY_IDLE_MS = 10 * 60000;
 
 const BOOLS = ['reload', 'full', 'bg', 'main', 'json', 'clear', 'enter', 'all', 'hires', 'replay', 'live', 'probe-maps',
-  'with-storage', 'force', 'viewport', 'bodies', 'active', 'quiet', 'deep', 'guard', 'keep', 'slow', 'mirror-only', 'lite', 'here', 'source-stack', 'find', 'isolated', 'double', 'values', 'stop', 'responsive', 'states', 'static', 'dry-run',
+  'with-storage', 'force', 'viewport', 'bodies', 'active', 'quiet', 'deep', 'guard', 'keep', 'slow', 'focused', 'mirror-only', 'lite', 'here', 'source-stack', 'find', 'isolated', 'double', 'values', 'stop', 'responsive', 'states', 'static', 'dry-run',
   'echo', 'fail', 'trace', 'once', 'hold', 'send-to-server', 'current', 'writes', 'strict', 'retry', 'gone', 'open-routes', 'live-timers', 'no-forms', 'no-carousels', 'right', 'always', 'mobile', 'nested',
   'mine', 'window', 'keep-target', 'new', 'delete', 'diff', 'reuse', 'projects', 'hashed-classes', 'tree', 'summary', 'no-probe', 'buttons-only'];
 // Commands that run for minutes: their start, progress and end go to the daemon log, so a run can be read afterwards.

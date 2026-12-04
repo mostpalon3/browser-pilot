@@ -87,6 +87,12 @@ The daemon does not restart while a recording, a write guard or a simulation hol
 The target tab shows a browser page (`brave://`, `chrome://`, the extensions page, a new tab page). Switch to a
 normal web page, or name one with `--tab`.
 
+### `pilot use needs a tab`
+
+`pilot use` was given no tab, often because a shell variable was empty (in zsh, `set -- $pair` does not split a
+string into words). The target was left as it was. Name the tab (`pilot use t3`, `pilot use orig`), or say
+`pilot use active` to follow the tab in front. In scripts, prefer `--tab NAME` on each command.
+
 ### `No tab matches "…"`
 
 Run `pilot tabs` and pass a tab id, or a distinctive part of the title or URL. For a handle or a name (`t3`,
@@ -172,10 +178,11 @@ range and on its step. The field is left as it was.
 
 ### A field inside an iframe is not in the snapshot
 
-Only a frame of the page's own origin can be read. A frame of another site appears as one line, `iframe … (another
-site: its content cannot be read from this page; it is on screen at X,Y W×H …)`. Its fields have no refs, but they
-can be used by position: `pilot shot`, then `pilot click --at X,Y` and `pilot type --at X,Y TEXT` at the field's place
-in the screenshot. Or open the frame's address in a tab of its own (`pilot open URL`) when the flow allows it.
+A frame of the page's own origin is listed with refs. A frame of another site appears as an `iframe … (another
+site …; it is on screen at X,Y W×H …)` line, followed by `frame of another site …` and its controls read through
+DevTools, each with its place (`textbox "Search apps" at 220,295`): use `pilot click --at X,Y` and
+`pilot type --at X,Y TEXT` there. If that second part is missing, the frame is inside another frame, or it had not
+loaded yet (take `pilot snap` again). Or open the frame's address in a tab of its own (`pilot open URL`) when the flow allows it.
 
 ### `The tab pilot was working in (t2) is closed, and pilot does not move on to another tab by itself`
 
@@ -198,6 +205,15 @@ that way: pick a point inside the area, or check with `pilot shot` that it is on
 The ref was handed out by a snapshot of one tab, and the command, given no `--tab`, would have acted on another
 (often one a `pilot open` made the target since). Add the `--tab` the message names, or take `pilot snap` on the tab
 you mean and use its refs.
+
+### A value typed with `--enter` did not stick (a spreadsheet cell comes back empty)
+
+Some pages ignore text that is inserted in one go and only react to key presses: Google Sheets' grid is one. Type
+key by key: select the cell (the name box: `pilot type NAMEBOX_REF M12 --clear --enter`), then
+`pilot type --focused "TEXT" --slow --enter`. `pilot type REF TEXT --enter` also waits for the page to go quiet
+before pressing Enter, at most about a second; an editor that takes longer still commits what it had. Type without
+`--enter`, check the field (`pilot text REF`), then `pilot press Enter`. In a spreadsheet, check that the ref really is the formula bar or the cell editor: a ref taken
+from a snapshot before the cell was selected can point at something else.
 
 ### `Unknown key "…". Keys: …`
 
@@ -239,6 +255,13 @@ it is used. Pages that use the file-system picker API (`showOpenFilePicker`) ins
 
 It reads the `.pilot/` folder of the project around the current directory. Run it from inside that project.
 `pilot context where` shows which file it uses.
+
+### `No element matches text=…`
+
+`text=` matches any case, and a part of the text when nothing matches it whole, on the page and its frames of the
+same site. When the output goes on with `It is not on the page itself but inside a frame of another site …`, use the
+`pilot click --at X,Y` it gives. Otherwise the text is not on screen yet (open the menu or tab that shows it), or it
+is worded differently: `pilot find PART` lists what says a part of it.
 
 ### A locator from `pilot context page` fails with `No element matches`
 

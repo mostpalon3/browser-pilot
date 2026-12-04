@@ -129,9 +129,11 @@ DRIVE
   pilot click REF | hover REF | type REF TEXT [--enter] [--clear] | fill REF TEXT | press KEY | select REF VALUE
                                    KEY: a character, Enter, Tab, Escape, Arrow…, Home, End, PageUp, F1-F24 …, with
                                    modifiers as Shift+Tab, Meta+k
+  pilot type REF TEXT --slow | type --focused TEXT [--slow]   key by key, each with its own key (for pages that ignore
+                                   inserted text, like a spreadsheet's grid) / into what has focus, without a click
   pilot click --at X,Y | hover --at X,Y | type --at X,Y TEXT [--enter]   act at a point of the viewport instead
-                                   (pixels of pilot shot): this reaches inside a frame of another site, which pilot snap
-                                   lists with where it is on screen but cannot look into
+                                   (pixels of pilot shot): this reaches inside a frame of another site, whose controls
+                                   pilot snap lists with their place (read through DevTools; they have no refs)
   pilot check REF | uncheck REF | upload [REF] FILE... | drag REF TO_REF | drag REF --by DX,DY
                                    Every action waits until its target is there, enabled, at rest and not covered by
                                    something else (--timeout 5000; --force skips the covered/disabled checks), then
@@ -149,6 +151,8 @@ DRIVE
   pilot pointer on|off             a pointer drawn in the page shows where each action lands (on by default; it is
                                    never part of a capture or screenshot, and fades when idle)
   pilot expect REF [--gone] [--text STR] [--timeout MS]   assert that something is (not) on screen; fails otherwise
+  pilot find TEXT [--role ROLE]     the lines of a full snapshot that say TEXT (any case), with their refs, including
+                                   frames of other sites and closed shadow roots (with their place, for --at)
   pilot scroll down|up|top|bottom|PX|REF | wait MS|SELECTOR|text=...|idle
   pilot scroll down|up|PX --at X,Y the mouse wheel at a point of \`pilot shot\` (300 px a step): scrolls the list, panel
                                    or frame of another site under it, which the page's own scrolling does not reach

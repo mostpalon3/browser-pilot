@@ -174,6 +174,12 @@ adds the tabs still in that group as `by: 'restored'`, and `Workspace.list` in `
 `--new` is given. `pilot status` compares the extension build the browser runs with the version in the extension
 folder and says when a reload is needed.
 
+**Frames of other sites.** `crossFrameLines` in `src/control.mjs` turns on auto-attach for the tab (left as the
+simulation set it when one is on), keeps the attached `iframe` targets by session, finds each frame's element in the
+page (`DOM.getFrameOwner`, `DOM.getBoxModel`) for its place on screen, and runs a read-only script in the frame's
+session that returns its text and visible controls; their coordinates are the frame's own plus that place. Used by
+`pilot snap` and `pilot find`.
+
 **When the target closes.** If the pinned tab is gone (`pilot close`, the page, or the user closed it),
 `resolveTarget` in `src/daemon.mjs` records it in `state.lost` and refuses every command without `--tab` instead of
 falling through to the browser's active tab. `pilot use`, `pilot open` (without `--keep-target`) and `pilot sim on`

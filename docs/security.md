@@ -32,7 +32,10 @@ To report a vulnerability, see [SECURITY.md](../SECURITY.md).
 
 While a tab is attached, the daemon can do in that tab what a person with the browser's developer tools open can
 do: read the page and its network traffic, read cookies, run script, take screenshots, and send real mouse and
-keyboard input in the signed-in session.
+keyboard input in the signed-in session. That includes frames of other sites inside the page (a payment form, a
+partner widget): the developer tools attach to them as targets of their own, and `pilot snap` / `pilot find` read
+their text and controls there (a script, run in the frame, that only reads). The simulation already attached to them
+to hold their requests.
 
 It can also open tabs and windows of its own in that profile, and close tabs. A tab it opens has the same signed-in
 session as yours. It closes only tabs it opened; closing one of yours takes an explicit `--force`.

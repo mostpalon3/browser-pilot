@@ -9,6 +9,10 @@
 //   /overlay a page whose controls sit behind an open wizard's full-page backdrop, until Cancel closes it
 //   /closed  a wizard inside a CLOSED shadow root (no script on the page can see into it) at a fixed place
 //   /keys    a page that shows the last key pressed (with Shift), for function keys and the other named keys
+//   /grid    a spreadsheet-like grid: a selected cell starts editing on a key press, ignores text inserted without
+//            one, commits on Enter and moves down on ArrowDown, as Google Sheets does
+//   /lagged  an editor that takes in what was typed a moment after the input event (updating a preview then) and
+//            commits what it has on Enter, as a spreadsheet's formula bar does
 import http from 'node:http';
 const PORT = Number(process.argv[2]) || 8965;
 const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Drive</title><style>
@@ -99,6 +103,8 @@ http.createServer((req, res) => {
   if (u.pathname === '/posts') { res.writeHead(200); return res.end(String(posts)); }
   if (u.pathname === '/api/long') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(LONG); }
   if (u.pathname === '/img/dot.svg') { res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' }); return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><circle cx="5" cy="5" r="5"/></svg>'); }
+  if (u.pathname === '/grid') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end('<!doctype html><html lang="en"><title>Grid</title><div id="grid" role="grid" tabindex="0" aria-label="Cells" style="width:400px;height:120px;border:1px solid #888"></div><p id="out">nothing committed</p><script>var buf = null, g = document.getElementById("grid"); g.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); document.getElementById("out").textContent = "committed:" + (buf || ""); buf = null; return; } if (e.key === "ArrowDown") { document.getElementById("out").textContent = "moved down, editing stopped at:" + (buf || ""); buf = null; return; } if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) { e.preventDefault(); buf = (buf || "") + e.key; } });</script></html>'); }
+  if (u.pathname === '/lagged') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end('<!doctype html><html lang="en"><title>Lagged editor</title><div id="ed" contenteditable="true" role="textbox" aria-label="Formula" style="border:1px solid #888;min-height:24px;width:600px"></div><p id="preview"></p><p id="out">nothing committed</p><script>var model = "", ed = document.getElementById("ed"); ed.addEventListener("input", function () { setTimeout(function () { model = ed.textContent; document.getElementById("preview").textContent = model; }, 120); }); ed.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); document.getElementById("out").textContent = "committed:" + model; } });</script></html>'); }
   if (u.pathname === '/keys') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end('<!doctype html><html lang="en"><title>Keys</title><p id="k">none</p><script>addEventListener("keydown", function (e) { e.preventDefault(); document.getElementById("k").textContent = (e.shiftKey ? "Shift+" : "") + e.key + " " + e.keyCode; });</script></html>'); }
   if (u.pathname === '/closed') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(closed); }
   if (u.pathname === '/overlay') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(overlay); }

@@ -63,8 +63,15 @@ check "nothing was posted"                                  "$(curl -s "$B/posts
 # ---- a frame of another site, by position; the page's requests
 "$PILOT" goto "$B/xframe" >/dev/null 2>&1
 out=$("$PILOT" snap 2>&1);                                  check "a frame of another site is listed with where it is" "$out" 'iframe "Partner widget".*another site.*on screen at 100,200 300×160'
+check "… what is inside it is read through DevTools"        "$out" 'frame of another site +http://localhost:[0-9]+/inner +on screen at 100,200'
+check "… with its controls at their place on the page"      "$out" '^  button "Connect" at 180,240$'
+check "… its field too"                                     "$out" '^  textbox "Search apps" at 220,295$'
 refute "… and a page with no overlay is not called covered" "$out" '^covered'
 refute "… nor said to have closed shadow roots"            "$out" 'closed shadow root'
+out=$("$PILOT" find connect 2>&1);                          check "find lists what says a text, inside such a frame too" "$out" '^  button "Connect" at 180,240$'
+out=$("$PILOT" find "no such words here" 2>&1);              check "… and says so when nothing does"                    "$out" 'nothing on the page says "no such words here"'
+out=$("$PILOT" click 'text=Connect' --timeout 500 2>&1 || true); check "a locator that names a control inside such a frame says where it is" "$out" '^  button "Connect" at 180,240$'
+check "… and how to act there"                              "$out" 'Act there by position: pilot click --at 180,240'
 out=$("$PILOT" click --at 180,240 2>&1);                    check "click --at lands inside a frame of another site"    "$out" 'clicked at 180,240: .*inside a frame of another site'
 check "… and the frame's button got the click"              "$("$PILOT" text '#xstatus' 2>&1)" '^connected'
 out=$("$PILOT" type --at 220,295 "hello from pilot" 2>&1);  check "type --at types into a field there"                 "$out" 'typed 16 characters at 220,295'
@@ -113,6 +120,22 @@ check "click --at that place reaches the button"            "$("$PILOT" text '#c
 "$PILOT" press Shift+F10 >/dev/null 2>&1;                   check "… and Shift+F10 with its modifier"                  "$("$PILOT" text '#k' 2>&1)" '^Shift\+F10 121'
 "$PILOT" press Insert >/dev/null 2>&1;                      check "… and Insert"                                       "$("$PILOT" text '#k' 2>&1)" '^Insert 45'
 out=$("$PILOT" press F25 2>&1 || true);                     check "an unknown key lists the keys there are"            "$out" 'Unknown key "F25"\. Keys: .*F1 to F24'
+
+# ---- punctuation keys, and a grid that only takes key presses (as a spreadsheet's selected cell does)
+"$PILOT" goto "$B/keys" >/dev/null 2>&1
+"$PILOT" press "(" >/dev/null 2>&1;                         check "press ( sends Shift+9, not ArrowDown (40)"          "$("$PILOT" text '#k' 2>&1)" '^Shift\+\( 57'
+"$PILOT" press . >/dev/null 2>&1;                           check "… and . its own key, not Delete (46)"                "$("$PILOT" text '#k' 2>&1)" '^\. 190'
+"$PILOT" goto "$B/grid" >/dev/null 2>&1; "$PILOT" click '#grid' >/dev/null 2>&1
+"$PILOT" type --focused "abc" --enter >/dev/null 2>&1
+check "inserted text is not taken by such a grid"           "$("$PILOT" text '#out' 2>&1)" '^committed:$'
+out=$("$PILOT" type --focused "Fixed (as on live): 100% done, see #12." --slow --enter 2>&1)
+check "type --focused --slow types key by key into what has focus" "$out" 'typed 39 characters key by key into what had focus \(div "Cells"\)'
+check "… and the grid commits every character, brackets and stops included" "$("$PILOT" text '#out' 2>&1)" '^committed:Fixed \(as on live\): 100% done, see #12\.$'
+
+# ---- type --enter into an editor that takes in input a moment later
+"$PILOT" goto "$B/lagged" >/dev/null 2>&1
+"$PILOT" type '#ed' "Not reproducible: the settings page opens in a new tab, as on the original site." --enter >/dev/null 2>&1
+check "type --enter waits for the editor to take in the text before Enter" "$("$PILOT" text '#out' 2>&1)" '^committed:Not reproducible: the settings page opens in a new tab, as on the original site\.$'
 
 "$PILOT" detach >/dev/null 2>&1 || true
 [ $fail = 0 ] && echo "ALL PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

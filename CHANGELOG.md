@@ -52,11 +52,40 @@ Version 0.4.2 of the extension. **Reload the extension** (extensions page → Br
 - **`pilot status` says `reload the extension`** when the browser runs an older Browser Pilot build than the extension
   folder holds, as after an update.
 - `test/tabs.sh`: 7 more checks (68), including a restart of the test browser with its last session.
+- **Frames of other sites are read.** `pilot snap` lists, after such a frame's line, its text and its visible
+  controls with their place on the page's screen (`button "Connect" at 180,240`), read through the DevTools
+  protocol, which attaches to the frame as a target of its own; act there with `click --at` / `type --at` /
+  `scroll --at`. Up to four frames, 30 controls each; a frame inside such a frame is not read. The QA session could
+  not see inside the live site's embedded frames and switched to another browser tool for them.
+- **`pilot find TEXT [--role ROLE]`** lists the lines of a full snapshot that say TEXT, frames of other sites and
+  closed shadow roots included, with their refs or places, instead of grepping `pilot snap`.
+- **A locator that matches nothing on the page looks in those frames too.** `pilot click 'text=…'` (or `type`) that
+  names a control inside a frame of another site or a closed shadow root now says so, with its place and the
+  `pilot click --at X,Y` to use, instead of only `No element matches`. In the QA run, `text=Email Settings` failed
+  on the live site because the control was in such a frame. `test/drive.sh`: 7 more checks (83).
 - **`pilot scroll down|up|PX --at X,Y`** turns the mouse wheel at a point of the viewport (300 px a step by default),
   so a list, a panel or a frame of another site under that point scrolls, as when a person scrolls it; it works in
   a background tab. It says what is at the point, and when nothing there could scroll, that the page itself
   scrolled instead. The QA session had to switch to another browser tool to scroll inside a live dashboard's chart
   frame. `test/drive.sh`: 5 more checks.
+- **`pilot press` sends punctuation as its own key.** A single character's key code was its character code, so
+  `(` went out as ArrowDown (40), `.` as Delete (46), `%` as ArrowLeft, `-` as Insert, `$` as Home: pages that act
+  on key codes moved or deleted instead of typing. In the QA run, comments typed into a Google Sheet key by key were
+  cut off at the first `(`. Each character now has the key it sits on in a US layout, with Shift where needed.
+- **`pilot type --slow` types real key presses**, each with its key code and Shift, and also works with `--at`.
+  **`pilot type --focused TEXT`** types into whatever has the keyboard focus without clicking first. Together they
+  write a Google Sheets cell, whose grid ignores text inserted without key presses: select the cell with the name box,
+  then `pilot type --focused "TEXT" --slow --enter`. The QA run had resorted to one `pilot press` per character
+  (12 minutes for two comments). `test/drive.sh`: 5 more checks (76), on a fixture grid that takes only key presses.
+- **`pilot use` with no tab is refused.** It meant "follow the active tab", so an empty shell variable
+  (`pilot use $TAB`) quietly made the next commands act on whatever tab was in front: in the QA run a script's
+  `pilot reload` that followed it reloaded the user's own tab. Following the tab in front is now asked for by name,
+  `pilot use active`; the target stays as it was otherwise. `test/tabs.sh`: 1 more check (69).
+- **`pilot type … --enter` lets the page take the text in before pressing Enter.** It pressed Enter straight after
+  the text went in, so an editor that takes input a moment later (a spreadsheet's formula bar) committed what it
+  had: in the QA run, status and comment cells written into a Google Sheet came back blank now and then. Enter now
+  waits for the page to go quiet after the typing (at most about a second). `test/drive.sh`: 1 more check (71),
+  on an editor that commits nothing without the wait.
 - **The simulation log no longer blames an answer for another request's network failure.** `page error right
   after:` listed every console error of the next few seconds under the entry before it, so `AxiosError: Network
   Error` appeared under analytics posts that had been answered 200. A network failure after an answer that arrived

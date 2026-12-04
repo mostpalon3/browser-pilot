@@ -232,7 +232,8 @@ see [SECURITY.md](SECURITY.md).
 - Tested on macOS with Brave only. Windows is not supported.
 - The extension is loaded unpacked by each user; it is not in an extension store.
 - Code generation targets Next.js and React; other codebases get exact static HTML and CSS to port from.
-- Closed shadow roots and cross-origin iframes cannot be read; canvases are frozen as images.
+- Closed shadow roots and cross-origin iframes are not captured into a kit (driving reads them through DevTools and
+  acts on them by position); canvases are frozen as images.
 - Driving covers clicks, typing, keys, scrolling, file inputs, drag and drop and JavaScript dialogs. Browser
   permission prompts and downloads are not handled.
 - The simulation cannot produce what only the server has: a page the server renders after a form post, or data the

@@ -270,8 +270,10 @@ pilot shot --full -o page.png   # also: text, html, eval, console, net, cookies,
 
 A form inside an `<iframe>` of the page's own origin, and a field inside a shadow root, are listed by `pilot snap`
 and found by the same refs and locators as the rest of the page. A frame of another site (a payment form, a partner widget, an
-embedded dashboard) cannot be read: `pilot snap` lists it as one `iframe` line with where it is on screen
-(`on screen at 100,200 300×160`). Act inside it by position: take `pilot shot`, find the control in the picture, and
+embedded dashboard) cannot be read from the page, but `pilot snap` reads it through DevTools: after its `iframe` line
+(`on screen at 100,200 300×160`) come `frame of another site …` and its text and controls with their place on the
+page (`button "Connect" at 180,240`). `pilot find TEXT` searches it too. Act inside it by position, with those
+numbers or the pixels of a `pilot shot`:
 `pilot click --at X,Y` / `pilot type --at X,Y TEXT` / `pilot hover --at X,Y` / `pilot scroll down --at X,Y` (X,Y are
 pixels of that screenshot, from its top-left corner; add the frame's position to a point you know inside the frame).
 The output says the point is inside another site's frame, and what changes in there is only visible in a new

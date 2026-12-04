@@ -114,6 +114,29 @@ const KEYS = {
 // F1 … F24 (F2 edits a spreadsheet cell, F10/Shift+F10 open menus, F6 moves between page regions)
 for (let n = 1; n <= 24; n++) KEYS['f' + n] = ['F' + n, 'F' + n, 111 + n];
 const MODS = { alt: 1, option: 1, control: 2, ctrl: 2, meta: 4, cmd: 4, command: 4, shift: 8 };
+// The key a character sits on (US layout): its code, its Windows key code and whether Shift is down. A key code is
+// what many pages act on, so it must be the character's own key: "(" is Shift+9 (57), not 40, which is ArrowDown.
+const PUNCT = { '`': ['Backquote', 192], '-': ['Minus', 189], '=': ['Equal', 187], '[': ['BracketLeft', 219], ']': ['BracketRight', 221], '\\': ['Backslash', 220], ';': ['Semicolon', 186], "'": ['Quote', 222], ',': ['Comma', 188], '.': ['Period', 190], '/': ['Slash', 191] };
+const SHIFTED = { '~': '`', '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6', '&': '7', '*': '8', '(': '9', ')': '0', '_': '-', '+': '=', '{': '[', '}': ']', '|': '\\', ':': ';', '"': "'", '<': ',', '>': '.', '?': '/' };
+function charKey(ch) {
+  const base = SHIFTED[ch] || ch, shift = !!SHIFTED[ch] || (/[A-Z]/.test(ch));
+  if (/^[a-z]$/i.test(base)) return { key: ch, code: 'Key' + base.toUpperCase(), vk: base.toUpperCase().charCodeAt(0), shift };
+  if (/^\d$/.test(base)) return { key: ch, code: 'Digit' + base, vk: base.charCodeAt(0), shift };
+  if (PUNCT[base]) return { key: ch, code: PUNCT[base][0], vk: PUNCT[base][1], shift };
+  if (ch === ' ') return { key: ' ', code: 'Space', vk: 32, shift: false };
+  if (ch === '\n') return { key: 'Enter', code: 'Enter', vk: 13, shift: false, text: '\r' };
+  return { key: ch, code: '', vk: 0, shift: false };   // a character of another script or layout: the text carries it
+}
+/** Type text as key presses, one character after another, each with its own key (for pages that ignore inserted text). */
+export async function typeKeys(s, text, delay = 15) {
+  for (const ch of text) {
+    const k = charKey(ch), modifiers = k.shift ? 8 : 0, t = k.text || ch;
+    const base = { key: k.key, code: k.code, windowsVirtualKeyCode: k.vk, nativeVirtualKeyCode: k.vk, modifiers };
+    await s.send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: t, unmodifiedText: t });
+    await s.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    if (delay) await sleep(delay);
+  }
+}
 
 export async function pressKey(s, combo) {
   const parts = String(combo).split('+');
@@ -122,9 +145,10 @@ export async function pressKey(s, combo) {
   for (const m of parts) { const v = MODS[m.toLowerCase()]; if (!v) throw new Error('Unknown modifier: ' + m); modifiers |= v; }
   let def = KEYS[keyName.toLowerCase()];
   if (!def) {
+    if ([...keyName].length === 1) { const k = charKey(keyName); if (k.shift) modifiers |= 8; def = [k.key, k.code, k.vk, k.text || keyName]; }
+  }
+  if (!def) {
     if ([...keyName].length !== 1) throw new Error(`Unknown key "${keyName}". Keys: one character (a, 7, /), Enter, Tab, Escape, Backspace, Delete, Space, ArrowUp/Down/Left/Right, Home, End, PageUp, PageDown, Insert, ContextMenu, F1 to F24; with modifiers: Shift+Tab, Meta+k, Control+Alt+Delete.`);
-    const up = keyName.toUpperCase();
-    def = [keyName, /[a-z]/i.test(keyName) ? 'Key' + up : /\d/.test(keyName) ? 'Digit' + keyName : '', up.charCodeAt(0), keyName];
   }
   const [key, code, vk, text] = def;
   const base = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers };
@@ -240,6 +264,12 @@ export async function actionPoint(s, target, hint, ms = 5000, { force = false } 
     last = p; await sleep(still ? 150 : 60);
   }
 }
+/**
+ * Between typing and Enter: let the page take the text in first. An editor that keeps its own model (a spreadsheet's
+ * formula bar, a rich-text box) can take a long insert a moment after the input event; Enter before that commits
+ * what it had, often nothing. Waits for the page to go quiet (at most a second).
+ */
+async function letTypingLand(s) { await sleep(60); await settle(s, { quiet: 200, max: 1200, dom: true }).catch(() => {}); }
 const alsoNote = (p, target) => (p.also ? `\nwarning: ${p.also.n} elements match ${target}; this acted on the first. Others: ${p.also.others.join(' · ')}. Choose with a ref, or "${target} >> nth=1".` : '');
 const waitMs = (ctx) => (ctx.flags.timeout && ctx.flags.timeout !== true ? Number(ctx.flags.timeout) : 5000);
 /**
@@ -255,6 +285,62 @@ async function refGuard(ctx, s, ref) {
   const e = b ? (await ctx.bridge.work.list(b).catch(() => [])).find((x) => x.tabId === last.tabId) : null;
   const there = e ? (e.name || handleOf(e)) : String(last.tabId);
   throw new Error(`${ref} is a ref from the last snapshot, which was of another tab (${last.label}); the target now is ${here ? `${JSON.stringify(here.title.slice(0, 50))} ${here.url.slice(0, 90)}` : 'another tab'}. Act where the ref came from with --tab ${there}, or take pilot snap here first.`);
+}
+
+/**
+ * Frames of another site: no script on the page can read them, but each is a target of its own that the DevTools
+ * protocol attaches to. Each visible one is listed with its text and its controls at their place on the page's
+ * screen (the frame's position added), for click/type/scroll --at. Read-only: nothing is run that changes the frame.
+ */
+const FRAME_READ = `(() => {
+  const vis = (e) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 1 && r.height > 1 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth && cs.visibility !== 'hidden' && cs.display !== 'none'; };
+  const clean = (t) => String(t || '').replace(/\\s+/g, ' ').trim();
+  const name = (e) => clean(e.getAttribute('aria-label') || (e.labels && e.labels[0] && e.labels[0].textContent) || e.getAttribute('placeholder') || e.getAttribute('title') || e.innerText || e.value || e.getAttribute('alt')).slice(0, 60);
+  const role = (e) => e.getAttribute('role') || ({ a: 'link', button: 'button', select: 'combobox', textarea: 'textbox' })[e.localName] || (e.localName === 'input' ? (({ checkbox: 'checkbox', radio: 'radio', submit: 'button', button: 'button', reset: 'button', range: 'slider' })[e.type] || 'textbox') : e.isContentEditable ? 'textbox' : e.localName);
+  const controls = [];
+  for (const e of document.querySelectorAll('a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=option],[role=switch],[contenteditable=""],[contenteditable=true]')) {
+    if (controls.length >= 30) break;
+    if (!vis(e)) continue;
+    const r = e.getBoundingClientRect();
+    controls.push({ role: role(e), name: name(e), x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), off: e.disabled || e.getAttribute('aria-disabled') === 'true' });
+  }
+  return { url: location.href, title: document.title, text: clean(document.body && document.body.innerText).slice(0, 400), controls };
+})()`;
+async function crossFrameLines(s, { max = 4 } = {}) {
+  if (!s.frameWatch) {   // the frames attached to this tab, by session: kept up to date for the life of the session
+    s.frameWatch = new Map();
+    s.on('Target.attachedToTarget', (p) => { const i = p.targetInfo || {}; if (i.type === 'iframe') s.frameWatch.set(p.sessionId, { targetId: i.targetId, url: i.url }); });
+    s.on('Target.detachedFromTarget', (p) => s.frameWatch.delete(p.sessionId));
+  }
+  const sim = s.state.sim;
+  // under a simulation the frames are attached already, held until it has set them up: leave that as it is
+  if (!sim) await s.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }).catch(() => {});
+  await sleep(200);
+  const frames = new Map(s.frameWatch);
+  if (sim && sim.children) for (const [sid, c] of sim.children) if (c.type === 'iframe' && !frames.has(sid)) frames.set(sid, { targetId: null, url: c.url });
+  if (!frames.size) return '';
+  await s.send('DOM.getDocument', { depth: 0 }).catch(() => {});
+  const out = [];
+  for (const [sid, f] of [...frames].slice(0, max)) {
+    let origin = null;
+    try {
+      const tid = f.targetId || (await s.send('Target.getTargetInfo', {}, { sessionId: sid, timeout: 3000 })).targetInfo.targetId;
+      const own = await s.send('DOM.getFrameOwner', { frameId: tid });
+      const box = (await s.send('DOM.getBoxModel', { backendNodeId: own.backendNodeId })).model;
+      origin = { x: box.content[0], y: box.content[1], w: box.width, h: box.height };
+    } catch { continue; }   // a frame inside a frame, or one that has gone: not placed on the page's screen
+    const r = await s.send('Runtime.evaluate', { expression: FRAME_READ, returnByValue: true }, { sessionId: sid, timeout: 4000 }).catch(() => null);
+    const v = r && r.result && r.result.value;
+    if (!v) continue;
+    const i = await s.call('info').catch(() => ({ vw: 1e9, vh: 1e9 }));
+    out.push(`frame of another site  ${v.url.slice(0, 100)}  on screen at ${Math.round(origin.x)},${Math.round(origin.y)} (read through DevTools: act with pilot click --at / type --at / scroll --at)`);
+    if (v.text) out.push(`  text ${JSON.stringify(v.text.slice(0, 200))}${v.text.length > 200 ? '…' : ''}`);
+    for (const c of v.controls) {
+      const x = Math.round(origin.x + c.x), y = Math.round(origin.y + c.y), seen = x >= 0 && y >= 0 && x < i.vw && y < i.vh;
+      out.push(`  ${c.role} ${JSON.stringify(c.name)}${c.off ? ' [disabled]' : ''} at ${x},${y}${seen ? '' : ' (off screen: scroll the page first)'}`);
+    }
+  }
+  return out.join('\n');
 }
 
 /**
@@ -370,7 +456,29 @@ async function flowAct(s, action, target, extra = {}) {
  */
 async function pointOf(ctx, s, before, t, get = () => s.call('point', t, hintFor(s, t))) {
   try { return await get(); }
-  catch (e) { if (!/^e\d+$/.test(t) && /No element matches/.test(String(e.message))) saved.unlearn(ctx.cwd, before.url, t); throw e; }
+  catch (e) {
+    if (!/^e\d+$/.test(t) && /No element matches/.test(String(e.message))) {
+      saved.unlearn(ctx.cwd, before.url, t);
+      const more = await elsewhere(s, t).catch(() => '');
+      if (more) throw Object.assign(new Error(String(e.message) + more), { page: e.page });
+    }
+    throw e;
+  }
+}
+/**
+ * A locator that matches nothing on the page may name a control inside a frame of another site or a closed shadow
+ * root, which locators cannot reach: look there (through DevTools) and say where it is, for click/type --at.
+ */
+async function elsewhere(s, t) {
+  const m = /^(text|label|placeholder|title|alt)=(.+)$/.exec(t) || /^role=([\w-]+)\s*\[\s*name\s*=\s*["']?([^"'\]]+)["']?\s*\]$/.exec(t);
+  if (!m) return '';
+  const role = t.startsWith('role=') ? m[1].toLowerCase() : null, want = m[2].replace(/\s*>>\s*nth=-?\d+\s*$/, '').trim().toLowerCase();
+  if (!want) return '';
+  const lines = [await closedShadowLines(s).catch(() => ''), await crossFrameLines(s).catch(() => '')].join('\n').split('\n');
+  const hits = lines.map((l) => l.trim()).filter((l) => / at -?\d+,-?\d+/.test(l) && l.toLowerCase().includes(want) && (!role || l.toLowerCase().startsWith(role + ' ')));
+  if (!hits.length) return '';
+  const at = /at (-?\d+,-?\d+)/.exec(hits[0])[1];
+  return `\nIt is not on the page itself but inside a frame of another site or a closed shadow root, which locators do not reach (read through DevTools):\n${hits.slice(0, 5).map((l) => '  ' + l).join('\n')}\nAct there by position: pilot ${'click'} --at ${at}`;
 }
 /** Pilot acted on a control: keep how to find it again, for sessions to come. Never what was typed. */
 const remember = (ctx, page, act, p) => { if (p && p.loc && /^https?:/.test(page.url)) saved.learned(ctx.cwd, page.url, page.title, { act, role: p.role, name: p.name, loc: p.loc }); };
@@ -415,7 +523,10 @@ export const commands = {
     return lines.join('\n') + '\n(▶ focused, • active in its window. t1, t2 … are tabs pilot opened itself; the rest are the user\'s own.\n Target one with --tab followed by its handle, its name, its id, or part of its title or URL.)';
   },
   async use(ctx) {
-    if (!ctx.args[0] || ctx.args[0] === 'active') { ctx.state.pinned = null; ctx.state.lost = null; for (const b of ctx.bridge.list()) await ctx.bridge.work.pin(b, null); return 'following the active tab'; }
+    // a missing name (an empty shell variable, a typo in a script) must not quietly hand the next commands to whatever
+    // tab is in front: following that tab is asked for by name
+    if (!ctx.args[0] || !String(ctx.args[0]).trim()) throw new Error('pilot use needs a tab: pilot use TAB (a handle, name or id from pilot tabs), or pilot use active to follow the tab in front. The target was not changed.');
+    if (ctx.args[0] === 'active') { ctx.state.pinned = null; ctx.state.lost = null; for (const b of ctx.bridge.list()) await ctx.bridge.work.pin(b, null); return 'following the active tab'; }
     const t = await ctx.targetFor({ ...ctx.flags, tab: ctx.args[0] }, { passive: true });
     ctx.state.pinned = { browserId: t.browser.id, tabId: t.tab.id }; ctx.state.lost = null;
     await ctx.bridge.work.pin(t.browser, t.tab.id);
@@ -625,6 +736,8 @@ export const commands = {
       Object.assign(s.refHints, r.hints);
       const closed = await closedShadowLines(s).catch(() => '');
       if (closed) r.text += '\n' + closed;
+      const framed = /another site/.test(r.text) ? await crossFrameLines(s).catch(() => '') : '';
+      if (framed) r.text += '\n' + framed;
       ctx.state.lastSnap = { browserId: s.browser.id, tabId: s.tabId, label: r.text.split('\n')[0].replace(/^page\s+/, '') };   // whose refs these are (refGuard)
       // A ref stays with its element for as long as the document lives, so two snapshots of one document can be told apart line by line.
       const lines = r.text.split('\n'), head = lines.slice(0, 2), now = new Map(), count = new Map();
@@ -698,6 +811,21 @@ export const commands = {
   },
   async type(ctx) {
     const at = parseAt(ctx.flags.at);
+    // --focused: into whatever has the keyboard focus now (a spreadsheet cell selected by keyboard, an editor that
+    // keeps focus itself), without clicking anything first
+    if (ctx.flags.focused) {
+      if (at || ctx.flags.clear) throw new Error('--focused types into what has focus now: it takes no REF, --at or --clear');
+      const text = String(need(ctx.args[0], 'type --focused TEXT [--slow] [--enter]'));
+      return withSession(ctx, async (s) => {
+        const before = await s.call('info');
+        await simMark(s);
+        const f = await s.eval('(() => { const a = document.activeElement; return a && a !== document.body ? (a.localName + (a.getAttribute("aria-label") ? " " + JSON.stringify(a.getAttribute("aria-label")) : "")) : "the page itself" })()').catch(() => '?');
+        await walkStep(s, 'type', { name: '', type: 'password', tag: 'the focused field' }, { value: text, enter: !!ctx.flags.enter });   // the field is not known: what is typed is hidden
+        if (ctx.flags.slow) await typeKeys(s, text); else await s.send('Input.insertText', { text });
+        if (ctx.flags.enter) { await letTypingLand(s); await pressKey(s, 'Enter'); }
+        return `typed ${text.length} character${text.length === 1 ? '' : 's'}${ctx.flags.slow ? ' key by key' : ''} into what had focus (${f})` + (await afterAction(s, before));
+      }, ACT);
+    }
     if (at) {
       // a field reached by position (inside a frame of another site, typically): click it, then type into whatever has focus
       if (ctx.flags.clear) throw new Error('--clear needs a REF; with --at, empty the field first (pilot press Meta+a, then pilot press Backspace)');
@@ -711,9 +839,9 @@ export const commands = {
         const eff = ctx.flags.enter ? null : await effectBegin(s);
         await clickAt(s, at.x, at.y);
         await sleep(80);
-        if (text) await s.send('Input.insertText', { text });
-        if (ctx.flags.enter) await pressKey(s, 'Enter');
-        return `typed ${text.length} character${text.length === 1 ? '' : 's'} at ${at.x},${at.y}: ${w.desc}${note}` + (ctx.flags.enter ? await afterAction(s, before) : (await (async () => { await sleep(250); await settle(s, { quiet: 300, max: 2500, dom: true }); const e = await effectEnd(s, eff); return /nothing visible changed/.test(e) ? '' : e; })()));
+        if (text) { if (ctx.flags.slow) await typeKeys(s, text); else await s.send('Input.insertText', { text }); }
+        if (ctx.flags.enter) { if (text) await letTypingLand(s); await pressKey(s, 'Enter'); }
+        return `typed ${text.length} character${text.length === 1 ? '' : 's'}${ctx.flags.slow ? ' key by key' : ''} at ${at.x},${at.y}: ${w.desc}${note}` + (ctx.flags.enter ? await afterAction(s, before) : (await (async () => { await sleep(250); await settle(s, { quiet: 300, max: 2500, dom: true }); const e = await effectEnd(s, eff); return /nothing visible changed/.test(e) ? '' : e; })()));
       }, ACT);
     }
     const t = need(ctx.args[0], 'type REF TEXT [--enter] [--clear]   |   type --at X,Y TEXT');
@@ -738,9 +866,9 @@ export const commands = {
       remember(ctx, before, 'type', p);
       const f = await s.call('focus', t, hintFor(s, t), !!ctx.flags.clear);
       if (ctx.flags.clear && f.hasText) await pressKey(s, 'Backspace');
-      if (ctx.flags.slow) for (const ch of text) { await s.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, text: ch }); await s.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch }); await sleep(25); }
+      if (ctx.flags.slow) await typeKeys(s, text, 25);
       else if (text) await s.send('Input.insertText', { text });
-      if (ctx.flags.enter) await pressKey(s, 'Enter');
+      if (ctx.flags.enter) { if (text) await letTypingLand(s); await pressKey(s, 'Enter'); }
       const v = ctx.flags.enter ? null : await s.call('valueOf', t, hintFor(s, t)).catch(() => null);
       return `${text ? 'typed into' : 'cleared'} ${f.desc}` + (v ? `  (now "${String(v.value).slice(0, 80)}"${v.valid === false ? `, invalid: ${v.message}` : ''})` : '') + alsoNote(p, t) + (ctx.flags.enter ? await afterAction(s, before) : (await (async () => { await sleep(250); await settle(s, { quiet: 300, max: 2500, dom: true }); const e = await effectEnd(s, eff); return /nothing visible changed/.test(e) ? '' : e; })()));
     }, ACT);
@@ -916,6 +1044,25 @@ export const commands = {
       const file = path.resolve(ctx.cwd, ctx.flags.out && ctx.flags.out !== true ? ctx.flags.out : path.join(pilotDir(ctx.cwd).dir, `shot-${Date.now()}.png`));
       ensureDir(path.dirname(file)); fs.writeFileSync(file, r.png);
       return `${file}${r.truncated ? '  (page is very tall; capture was capped)' : ''}`;
+    }, { sticky: false, awake: true });
+  },
+  /** The lines of a full snapshot (frames of other sites and closed shadow roots included) that say TEXT, with their refs or places. */
+  async find(ctx) {
+    const raw = ctx.args.join(' ').trim();
+    if (!raw) throw new Error('Usage: pilot find TEXT [--role ROLE]   (what an element says, any case; --role button narrows it)');
+    const q = raw.toLowerCase(), role = ctx.flags.role && ctx.flags.role !== true ? String(ctx.flags.role).toLowerCase() : null;
+    return withSession(ctx, async (s) => {
+      const r = await s.call('snapshot', { viewport: false, max: 5000 });
+      Object.assign(s.refHints, r.hints);
+      let text = r.text;
+      const closed = await closedShadowLines(s).catch(() => ''); if (closed) text += '\n' + closed;
+      const framed = /another site/.test(text) ? await crossFrameLines(s).catch(() => '') : ''; if (framed) text += '\n' + framed;
+      ctx.state.lastSnap = { browserId: s.browser.id, tabId: s.tabId, label: r.text.split('\n')[0].replace(/^page\s+/, '') };   // its refs are this tab's (refGuard)
+      const lines = text.split('\n').slice(2);
+      const hits = lines.filter((l) => l.toLowerCase().includes(q) && (!role || new RegExp('(^|\\s)' + role.replace(/[^a-z]/g, '') + '(\\s|$)').test(l.toLowerCase().trim()))).map((l) => l.trim());
+      if (!hits.length) return `nothing on the page says ${JSON.stringify(raw)}${role ? ` as a ${role}` : ''} (looked at ${lines.length} lines: the page, its frames of the same site, closed shadow roots and frames of other sites). Try a shorter part of the text, or pilot snap.`;
+      return `${hits.length} line${hits.length === 1 ? '' : 's'} say ${JSON.stringify(raw)}${role ? ` (as a ${role})` : ''}:\n` + hits.slice(0, 30).map((l) => '  ' + l).join('\n') + (hits.length > 30 ? `\n  … and ${hits.length - 30} more` : '')
+        + `\nAct on one: pilot click eN (a ref above), pilot click --at X,Y (a line with "at X,Y"), or by what it says: pilot click 'text=…'`;
     }, { sticky: false, awake: true });
   },
   async text(ctx) { return withSession(ctx, (s) => s.call('text', ctx.args[0] || null), { sticky: false, awake: true }); },

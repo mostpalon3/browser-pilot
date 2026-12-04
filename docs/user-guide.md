@@ -383,8 +383,10 @@ opened a new tab t4: "Invoice 1042" https://app.example.com/invoices/1042
   it is pilot's own: carry on there with --tab t4, close it with `pilot close t4`
 ```
 
-**A frame of another site** (a payment form, a partner widget) cannot be read, so its fields have no refs. `pilot
-snap` says where it is on screen; act inside it by position, with the pixels of a `pilot shot`:
+**A frame of another site** (a payment form, a partner widget) cannot be read by the page, so its fields have no
+refs. `pilot snap` reads it through DevTools instead and lists its text and controls with their place on the screen
+(`button "Connect" at 180,240`); `pilot find connect` finds them too. Act inside it by position, with those numbers or
+the pixels of a `pilot shot`:
 
 ```bash
 pilot shot -o page.png                 # find the control in the picture

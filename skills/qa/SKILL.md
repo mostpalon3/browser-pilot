@@ -65,10 +65,13 @@ The commands this needs, by their exact names (do not guess others; `pilot help 
 | go to an address, back, forward, reload | `pilot goto URL`, `pilot back`, `pilot forward`, `pilot reload` |
 | list what is on screen, with refs | `pilot snap` (then `pilot snap --diff` for what changed) |
 | act | `pilot click REF`, `pilot type REF TEXT`, `pilot fill REF TEXT`, `pilot select REF VALUE`, `pilot check REF`, `pilot press KEY` |
+| act by what it says, without a snapshot | REF can be a locator: `pilot click 'text=Account Settings'`, `pilot click 'role=button[name="Save"]'`, `pilot fill 'label=Email' a@b.test`, `placeholder=Search`, `testid=submit`; `>> nth=1` picks the second match. A ref (`e48`) is only needed when nothing tells the element apart |
 | assert | `pilot expect REF [--text STR] [--gone]` |
 | look | `pilot shot -o FILE`, `pilot text SELECTOR`, `pilot eval JS` |
-| act inside a frame of another site (payment form, partner widget, chart) | `pilot click --at X,Y`, `pilot type --at X,Y TEXT`, `pilot hover --at X,Y`: pixels of `pilot shot`; `pilot snap` gives the frame's place |
+| find an element by what it says | `pilot find TEXT [--role button]`: the matching lines with refs, or with `at X,Y` inside frames of other sites and closed shadow roots |
+| act inside a frame of another site (payment form, partner widget, chart) | `pilot snap` reads it through DevTools and lists its controls with their place (`button "Connect" at 180,240`): `pilot click --at 180,240`, `pilot type --at X,Y TEXT`, `pilot hover --at X,Y` |
 | scroll a frame, a chart, a list or a panel (not the page) | `pilot scroll down --at X,Y` (or `up`, or pixels): the mouse wheel at that point |
+| type where inserted text is ignored (a spreadsheet's grid; typed text that does not stick) | `pilot type REF TEXT --slow` (key by key), or `pilot type --focused TEXT --slow --enter` into what has focus, without a click |
 | act inside a closed shadow root (a dialog `snap` shows no refs for) | `pilot snap` lists its controls with their place (`button "Next" at 812,560`): `pilot click --at 812,560` |
 | see the page's requests | `pilot net --reload --all` (the load, assets included), `pilot net --bodies --full --filter RE` (one answer, whole) |
 

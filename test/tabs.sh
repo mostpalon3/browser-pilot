@@ -30,6 +30,7 @@ out=$(p open "$U/docs.html" "$U/pricing.html" "$U/index.html" --bg --keep-target
                                                                          check "several tabs in one command"                 "$out" 'opened 3 tabs'
                                                                          check "… each loaded and with its own handle"       "$out" 't2 +docs - Acme.*t3 +pricing - Acme.*t4 +Pilot Test Page'
 out=$(p eval "location.pathname");                                       check "--keep-target leaves the target where it was" "$out" '^/tabs.html'
+out=$(p use ""; p eval "location.pathname");                             check "pilot use with no tab (an empty variable) is refused and the target stays" "$out" 'pilot use needs a tab.*The target was not changed.*/tabs.html'
 out=$(p eval "location.pathname" --tab t3);                              check "a handle addresses its tab"                  "$out" '^/pricing.html'
 p snap --tab t3 >/dev/null
 out=$(p expect e1);                                                      check "a ref from another tab's snapshot, without --tab, is refused" "$out" 'e1 is a ref from the last snapshot, which was of another tab \(.*pricing.*\); the target now is .*tabs.html.*--tab t3'
