@@ -265,6 +265,15 @@
   const coverInfo = (el) => { const r = el.getBoundingClientRect(); return { desc: describe(el), pct: Math.round(100 * Math.min(1, (r.width * r.height) / (innerWidth * innerHeight))) }; };
   bp.coverLayer = () => { const el = coverEl(); return el ? coverInfo(el) : null; };
 
+  /** Where an element is now, without scrolling or touching it: for telling apart several that say the same. */
+  bp.placeOf = (target, hint) => {
+    const el = bp.resolve(target, hint);
+    if (!shown(el)) return { hidden: true };
+    const r = topRect(el);
+    if (r.width < 1 || r.height < 1) return { hidden: true };
+    const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+    return { x, y, off: x < 0 || y < 0 || x >= innerWidth || y >= innerHeight };
+  };
   bp.point = (target, hint) => {
     bp.lastMatch = null;
     const el = bp.resolve(target, hint), also = bp.lastMatch;

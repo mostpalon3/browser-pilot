@@ -17,6 +17,7 @@ export class Workspace {
     this.bridge = bridge;
     this.mem = new Map();     // browser id -> Map(tab id -> entry), for browsers that do not keep the list themselves
     this.high = new Map();    // browser id -> highest handle number given out, so a handle is not reused straight away
+    this.seen = new Map();    // browser id -> Map(tab id -> entry) as last listed: what an extension reload makes it forget
     this.news = new Map();    // "browser:tab" -> what tabs opened from that tab came to, not yet shown to anyone
     this.busy = new Map();    // "browser:tab" -> promises: a tab opened from that tab is still being matched and recorded
     this.works = new Set();   // "browser:tab" of working tabs captures made for themselves: nobody but pilot is ever in those
@@ -92,11 +93,17 @@ export class Workspace {
     }
     rows.sort((x, y) => (x.n || Infinity) - (y.n || Infinity));
     for (const r of rows) if ((r.n || 0) > (this.high.get(b.id) || 0)) this.high.set(b.id, r.n);
-    // tabs the extension took back from the "Pilot" group after a browser restart have no handle yet: give them one
+    // Tabs the extension took back from the "Pilot" group have no handle yet. After a reload of the extension the tab ids
+    // are the same and this daemon still knows them: they get their handle and name back. After a browser restart the
+    // ids are new: they get a new handle and no name.
+    const before = this.seen.get(b.id) || new Map();
     for (const r of rows) if (!r.n) {
-      r.n = (this.high.get(b.id) || 0) + 1; this.high.set(b.id, r.n);
+      const old = before.get(r.tabId);
+      if (old && old.n) Object.assign(r, { n: old.n, by: old.by, t: old.t, ...(old.name ? { name: old.name } : {}), ...(old.opener != null ? { opener: old.opener } : {}) });
+      else { r.n = (this.high.get(b.id) || 0) + 1; this.high.set(b.id, r.n); }
       if (keepsTabs(b)) { const { tabId, ...meta } = r; await b.request({ type: 'own', op: 'add', tabId, meta }, 8000).catch(() => {}); }
     }
+    this.seen.set(b.id, new Map(rows.map((r) => [r.tabId, { ...r }])));
     return rows;
   }
   async get(b, tabId) { return (await this.list(b)).find((e) => e.tabId === tabId) || null; }

@@ -131,7 +131,9 @@ command with `--force`. `pilot tabs` shows which tabs are pilot's (they carry a 
 
 The list is kept for the browser session by the extension. When the browser restarts or the extension is reloaded,
 the tabs still in the "Pilot" tab group are taken back the first time pilot lists its tabs, as `t5 (restored)`.
-They are missing when the browser did not restore the group, when they were moved out of it, or when the extension
+After a reload of the extension, a daemon that kept running gives them their handles and names back; a daemon that
+restarted too cannot, and the tabs show as `(restored)`: name one again with `pilot open URL --name NAME`, which
+reuses the tab already showing that address. They are missing when the browser did not restore the group, when they were moved out of it, or when the extension
 loaded is older than 0.4.2 (`pilot status` then says `reload the extension`). Close such tabs by hand, or by id with
 `--force`.
 

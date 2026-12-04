@@ -1059,9 +1059,22 @@ export const commands = {
       const framed = /another site/.test(text) ? await crossFrameLines(s).catch(() => '') : ''; if (framed) text += '\n' + framed;
       ctx.state.lastSnap = { browserId: s.browser.id, tabId: s.tabId, label: r.text.split('\n')[0].replace(/^page\s+/, '') };   // its refs are this tab's (refGuard)
       const lines = text.split('\n').slice(2);
-      const hits = lines.filter((l) => l.toLowerCase().includes(q) && (!role || new RegExp('(^|\\s)' + role.replace(/[^a-z]/g, '') + '(\\s|$)').test(l.toLowerCase().trim()))).map((l) => l.trim());
+      const roleOk = (l) => !role || new RegExp('(^|\\s)' + role.replace(/[^a-z]/g, '') + '(\\s|$)').test(l.toLowerCase().trim());
+      let hits = lines.filter((l) => l.toLowerCase().includes(q) && roleOk(l)).map((l) => l.trim()), loose = '';
+      // "order #10521" for a button that says "order 10521": nothing matches as typed, so try again with only letters and digits
+      if (!hits.length) {
+        const bare = (x) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), lq = bare(raw);
+        if (lq) { hits = lines.filter((l) => bare(l).includes(lq) && roleOk(l)).map((l) => l.trim()); if (hits.length) loose = ' (matched ignoring punctuation and spacing)'; }
+      }
+      // several that say the same: where each one is (or that it is hidden) tells them apart, without scrolling to any
+      for (const [i, l] of hits.slice(0, 20).entries()) {
+        const m = /^(e\d+) /.exec(l);
+        if (!m || / at -?\d+,-?\d+/.test(l)) continue;
+        const p = await s.call('placeOf', m[1], hintFor(s, m[1])).catch(() => null);
+        if (p) hits[i] = l + (p.hidden ? '   (hidden: not on screen now)' : `   at ${p.x},${p.y}${p.off ? ' (off screen: scroll first)' : ''}`);
+      }
       if (!hits.length) return `nothing on the page says ${JSON.stringify(raw)}${role ? ` as a ${role}` : ''} (looked at ${lines.length} lines: the page, its frames of the same site, closed shadow roots and frames of other sites). Try a shorter part of the text, or pilot snap.`;
-      return `${hits.length} line${hits.length === 1 ? '' : 's'} say ${JSON.stringify(raw)}${role ? ` (as a ${role})` : ''}:\n` + hits.slice(0, 30).map((l) => '  ' + l).join('\n') + (hits.length > 30 ? `\n  … and ${hits.length - 30} more` : '')
+      return `${hits.length} ${hits.length === 1 ? 'line says' : 'lines say'} ${JSON.stringify(raw)}${role ? ` (as a ${role})` : ''}${loose}:\n` + hits.slice(0, 30).map((l) => '  ' + l).join('\n') + (hits.length > 30 ? `\n  … and ${hits.length - 30} more` : '')
         + `\nAct on one: pilot click eN (a ref above), pilot click --at X,Y (a line with "at X,Y"), or by what it says: pilot click 'text=…'`;
     }, { sticky: false, awake: true });
   },

@@ -134,5 +134,20 @@ miss "… and the user's tabs are not"                                    "$out"
 out=$(p open "$U/docs.html" --bg --keep-target);                         check "… so opening the same page uses that tab instead of a second one" "$out" 'already open, so used again'
 out=$(p close --all);                                                    check "… and close --all closes them"               "$out" 'closed 2 tabs that pilot had opened'
 out=$(p status);                                                         check "status says when the browser runs an older build than the extension folder" "$out" 'reload the extension: this browser runs Browser Pilot 0\.4\.0, the folder holds [0-9.]+'
+
+# --- a reload of the extension (same browser session, same tab ids): its list is gone, and the tabs still in the
+# group come back without a handle; this daemon still knows them by id. (A headless browser does not load an
+# unpacked extension again after chrome.runtime.reload, so the registry is checked with a stand-in for the browser.)
+out=$(cd "$ROOT" && node --input-type=module -e '
+import { Workspace } from "./src/tabs.mjs";
+const own = new Map(), b = { id: "b", kind: "extension", info: { ext: "0.4.2" }, request: async (c) => {
+  if (c.op === "add") { own.set(c.tabId, c.meta); return true; }
+  if (c.op === "list") return [...own].map(([tabId, m]) => ({ ...m, tabId }));
+  return null; } };
+const w = new Workspace({ on() {}, sessions: new Map() });
+await w.add(b, 101, { by: "open", name: "sheet" }); await w.add(b, 102, { by: "open" }); await w.list(b);
+own.clear(); own.set(101, { by: "restored" }); own.set(102, { by: "restored" }); own.set(103, { by: "restored" });
+console.log((await w.list(b)).map((e) => "t" + e.n + (e.name ? ":" + e.name : "") + ":" + e.by).join(" "));' 2>&1)
+check "after an extension reload, tabs the daemon knew get their handle and name back; a new one gets a new handle" "$out" '^t1:sheet:open t2:open t3:restored *$'
 "$PILOT" detach >/dev/null 2>&1 || true
 [ $fail = 0 ] && echo "ALL PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

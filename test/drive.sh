@@ -22,6 +22,8 @@ mkdir -p "$TMP/work" && cd "$TMP/work"
 echo hello > a.txt; echo x > b.txt
 "$PILOT" goto "$B/" >/dev/null 2>&1
 out=$("$PILOT" click "text=Asha Rao" 2>&1);                 check "several matches: the first is used and the others are named" "$out" 'warning: 2 elements match .*button "Asha Rao"'
+out=$("$PILOT" find "asha rao" 2>&1);                       check "find gives each of several that say the same its place" "$(echo "$out" | grep -cE '^  e[0-9]+ (link|button) "Asha Rao".* at [0-9]+,[0-9]+$')" '^2$'
+out=$("$PILOT" find "asha rao" --role button 2>&1);         check "… and --role keeps one role"                         "$out" '^1 line says "asha rao" \(as a button\)'
 out=$("$PILOT" go "$B/drive.html" 2>&1 || true);            check "a guessed command name is answered with the real one" "$out" 'Unknown command "go"\. Did you mean: pilot goto\?'
 out=$("$PILOT" help clik 2>&1);                             check "… and help for a name that does not exist says so"    "$out" 'There is no command "clik"\. Did you mean: pilot click\?'
 out=$("$PILOT" click "text=Asha Rao >> nth=1" 2>&1);        check "nth picks another match"                        "$out" 'clicked e[0-9]+ button "Asha Rao"'
@@ -70,6 +72,8 @@ refute "… and a page with no overlay is not called covered" "$out" '^covered'
 refute "… nor said to have closed shadow roots"            "$out" 'closed shadow root'
 out=$("$PILOT" find connect 2>&1);                          check "find lists what says a text, inside such a frame too" "$out" '^  button "Connect" at 180,240$'
 out=$("$PILOT" find "no such words here" 2>&1);              check "… and says so when nothing does"                    "$out" 'nothing on the page says "no such words here"'
+out=$("$PILOT" find "search-apps!" 2>&1);                    check "… and finds a text written with other punctuation"  "$out" 'matched ignoring punctuation and spacing'
+check "… naming the line it matched"                        "$out" '^  textbox "Search apps" at 220,295$'
 out=$("$PILOT" click 'text=Connect' --timeout 500 2>&1 || true); check "a locator that names a control inside such a frame says where it is" "$out" '^  button "Connect" at 180,240$'
 check "… and how to act there"                              "$out" 'Act there by position: pilot click --at 180,240'
 out=$("$PILOT" click --at 180,240 2>&1);                    check "click --at lands inside a frame of another site"    "$out" 'clicked at 180,240: .*inside a frame of another site'

@@ -47,8 +47,11 @@ Version 0.4.2 of the extension. **Reload the extension** (extensions page → Br
   the browser session, so a restart lost it, while the browser restored the "Pilot" tab group with the tabs: they
   then counted as the user's, `pilot close --all` left them, and `pilot open` added more beside them. Once per browser
   session, the first time pilot lists its tabs, the extension takes back the tabs still in that group, shown as
-  `t5 (restored)` (their names are not kept). A tab of the user's that was moved into the group counts as pilot's
-  then; this is in `docs/security.md` and `SECURITY.md`. **Reload the extension.**
+  `t5 (restored)` (their names are not kept). After a reload of the extension (the same browser session, so the
+  same tab ids), a running daemon gives them back their handles and names: in the QA run, reloading the extension
+  renumbered every working tab and dropped the names `sheet`, `orig`, `real` and `local`. A tab of the user's that
+  was moved into the group counts as pilot's then; this is in `docs/security.md` and `SECURITY.md`. **Reload the
+  extension.**
 - **`pilot status` says `reload the extension`** when the browser runs an older Browser Pilot build than the extension
   folder holds, as after an update.
 - `test/tabs.sh`: 7 more checks (68), including a restart of the test browser with its last session.
@@ -58,11 +61,13 @@ Version 0.4.2 of the extension. **Reload the extension** (extensions page → Br
   `scroll --at`. Up to four frames, 30 controls each; a frame inside such a frame is not read. The QA session could
   not see inside the live site's embedded frames and switched to another browser tool for them.
 - **`pilot find TEXT [--role ROLE]`** lists the lines of a full snapshot that say TEXT, frames of other sites and
-  closed shadow roots included, with their refs or places, instead of grepping `pilot snap`.
+  closed shadow roots included, with their refs or places, instead of grepping `pilot snap`. When nothing matches as
+  typed, it compares letters and digits only (`order #10521` finds `Actions for order 10521`), and says so. Each match
+  with a ref also says where it is now, or that it is hidden, so three `button "Reviews"` can be told apart.
 - **A locator that matches nothing on the page looks in those frames too.** `pilot click 'text=…'` (or `type`) that
   names a control inside a frame of another site or a closed shadow root now says so, with its place and the
   `pilot click --at X,Y` to use, instead of only `No element matches`. In the QA run, `text=Email Settings` failed
-  on the live site because the control was in such a frame. `test/drive.sh`: 7 more checks (83).
+  on the live site because the control was in such a frame. `test/drive.sh`: 11 more checks (87).
 - **`pilot scroll down|up|PX --at X,Y`** turns the mouse wheel at a point of the viewport (300 px a step by default),
   so a list, a panel or a frame of another site under that point scrolls, as when a person scrolls it; it works in
   a background tab. It says what is at the point, and when nothing there could scroll, that the page itself
