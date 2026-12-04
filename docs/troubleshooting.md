@@ -217,6 +217,18 @@ before pressing Enter, at most about a second; an editor that takes longer still
 `--enter`, check the field (`pilot text REF`), then `pilot press Enter`. In a spreadsheet, check that the ref really is the formula bar or the cell editor: a ref taken
 from a snapshot before the cell was selected can point at something else.
 
+### `Usage: pilot fill REF TEXT (got only "…")`
+
+`fill` was given one argument. Usually the REF came from a shell variable that was empty, so the text took its place.
+Check the variable (in zsh, `$(…)` that matched nothing), or use a locator: `pilot fill 'label=Search' "Quality"`.
+To empty a field: `pilot fill REF ""`.
+
+### `SyntaxError` from `pilot eval`
+
+`pilot eval` accepts what the DevTools console accepts: statements, top-level `await`, and a `const` declared again.
+A `SyntaxError` is then the script itself; in a shell, quote it with single quotes so `$` and backticks reach the
+page unchanged.
+
 ### `Unknown key "…". Keys: …`
 
 `pilot press` takes one character or a named key from that list (`F2`, `Shift+F10`, `ArrowDown`, `Meta+k` …). Spell
@@ -257,6 +269,12 @@ it is used. Pages that use the file-system picker API (`showOpenFilePicker`) ins
 
 It reads the `.pilot/` folder of the project around the current directory. Run it from inside that project.
 `pilot context where` shows which file it uses.
+
+### `No element matches e (read as a CSS selector for an element <e>, which is not an HTML tag)`
+
+A target that is one plain word is read as a CSS selector, and pilot says when that word is not an HTML tag. Usually
+a ref lost its digits (`e` from a script that cut `e12` short) or text was given without `text=`. Use the ref as
+`pilot snap` or `pilot find` prints it, or `pilot click 'text=Quality'`.
 
 ### `No element matches text=…`
 

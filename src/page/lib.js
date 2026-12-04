@@ -206,7 +206,15 @@
     // "text=Save >> nth=1" picks among several matches (0 is the first)
     const nm = /\s*>>\s*nth=(-?\d+)\s*$/.exec(target), base = nm ? target.slice(0, nm.index) : target;
     const all = matches(base), el = nm ? all[Number(nm[1]) < 0 ? all.length + Number(nm[1]) : Number(nm[1])] : all[0];
-    if (!el) throw new Error('No element matches ' + target + (nm && all.length ? ` (${all.length} match ${base})` : ''));
+    if (!el) {
+      // a bare word that is not an HTML tag ("e" cut from a ref, "Quality" meant as text) is almost never a CSS selector
+      let why = '';
+      if (!LOCATOR.test(base) && /^[a-z][\w]*$/i.test(base)) {
+        let unknown = false; try { unknown = doc.createElement(base) instanceof HTMLUnknownElement; } catch (e) {}
+        if (unknown) why = ` (read as a CSS selector for an element <${base}>, which is not an HTML tag). A ref has digits (e12, from pilot snap); for an element by what it says: 'text=${base}'`;
+      }
+      throw new Error('No element matches ' + target + (nm && all.length ? ` (${all.length} match ${base})` : '') + why);
+    }
     bp.lastMatch = nm || all.length < 2 ? null : { n: all.length, others: all.slice(1, 5).map((e) => describe(e)) };
     return el;
   };
@@ -333,6 +341,11 @@
     const el = bp.resolve(target, hint);
     el.focus();
     if (clear) { if (el.select) el.select(); else (el.ownerDocument || doc).execCommand('selectAll'); }
+    else {
+      // typed text goes after what is there, wherever the click put the caret (a click in the middle of a long value)
+      try { if (typeof el.value === 'string' && el.setSelectionRange) el.setSelectionRange(el.value.length, el.value.length); } catch (e) {}
+      if (el.isContentEditable) { const D = el.ownerDocument || doc, r = D.createRange(), sel = D.getSelection(); r.selectNodeContents(el); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); }
+    }
     return { desc: describe(el), editable: el.isContentEditable || /^(input|textarea)$/.test(el.localName), hasText: !!(el.value || (el.isContentEditable && el.textContent)) };
   };
 

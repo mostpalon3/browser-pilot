@@ -114,6 +114,7 @@ const KEYS = {
 // F1 … F24 (F2 edits a spreadsheet cell, F10/Shift+F10 open menus, F6 moves between page regions)
 for (let n = 1; n <= 24; n++) KEYS['f' + n] = ['F' + n, 'F' + n, 111 + n];
 const MODS = { alt: 1, option: 1, control: 2, ctrl: 2, meta: 4, cmd: 4, command: 4, shift: 8 };
+const EDIT_CMDS = { a: 'selectAll', c: 'copy', x: 'cut', v: 'paste', z: 'undo', 'shift+z': 'redo' };
 // The key a character sits on (US layout): its code, its Windows key code and whether Shift is down. A key code is
 // what many pages act on, so it must be the character's own key: "(" is Shift+9 (57), not 40, which is ArrowDown.
 const PUNCT = { '`': ['Backquote', 192], '-': ['Minus', 189], '=': ['Equal', 187], '[': ['BracketLeft', 219], ']': ['BracketRight', 221], '\\': ['Backslash', 220], ';': ['Semicolon', 186], "'": ['Quote', 222], ',': ['Comma', 188], '.': ['Period', 190], '/': ['Slash', 191] };
@@ -152,6 +153,10 @@ export async function pressKey(s, combo) {
   }
   const [key, code, vk, text] = def;
   const base = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers };
+  // On macOS, Cmd+A and the other editing shortcuts come from the app's menu, not from the key event: the protocol needs
+  // the editing command named, or the key does nothing. Only there: elsewhere the page would run it a second time.
+  const cmd = process.platform === 'darwin' && (modifiers & 4) && !(modifiers & 3) ? EDIT_CMDS[(modifiers & 8 ? 'shift+' : '') + String(key).toLowerCase()] : null;
+  if (cmd) base.commands = [cmd];
   const withText = text && !(modifiers & ~8);
   await s.send('Input.dispatchKeyEvent', { type: withText ? 'keyDown' : 'rawKeyDown', ...base, ...(withText ? { text, unmodifiedText: text } : {}) });
   await s.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
@@ -399,14 +404,14 @@ async function closedShadowLines(s, { maxRoots = 6, maxNodes = 40000 } = {}) {
 /** --at X,Y: a point of the viewport in CSS pixels, the same numbers as a pixel of `pilot shot`. */
 function parseAt(v) {
   if (v === undefined || v === false) return null;
-  const m = /^\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*$/.exec(String(v));
-  if (!m) throw new Error('--at takes X,Y: pixels from the top-left corner of what `pilot shot` shows, for example --at 640,380');
+  const m = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(String(v));
+  if (!m) throw new Error(`--at takes X,Y: pixels from the top-left corner of what \`pilot shot\` shows, for example --at 640,380 (${v === true ? 'it was given no value: an empty shell variable?' : 'got ' + JSON.stringify(String(v))})`);
   return { x: +m[1], y: +m[2] };
 }
 /** What is at that point; refuses one outside the viewport. Inside a frame of another site, only the frame is known. */
 async function atPoint(s, at) {
   const i = await s.call('info');
-  if (at.x >= i.vw || at.y >= i.vh) throw new Error(`--at ${at.x},${at.y} is outside the ${i.vw}×${i.vh} viewport. The numbers are pixels of what \`pilot shot\` shows (without --full), from its top-left corner.`);
+  if (at.x < 0 || at.y < 0 || at.x >= i.vw || at.y >= i.vh) throw new Error(`--at ${at.x},${at.y} is outside the ${i.vw}×${i.vh} viewport${at.y < 0 ? ' (above it)' : at.y >= i.vh ? ' (below it)' : ''}. The numbers are pixels of what \`pilot shot\` shows (without --full), from its top-left corner. A place outside it is scrolled away: scroll the page (pilot scroll), then take the place again from pilot find or pilot snap.`);
   const w = await s.call('at', at.x, at.y).catch(() => ({ desc: 'something', name: '', cross: false }));
   return { before: i, w, note: w.cross ? `  (inside a frame of another site, ${w.src || 'no address'}: what changes in it cannot be read from here; look with pilot shot)` : '' };
 }
@@ -484,7 +489,8 @@ async function elsewhere(s, t) {
 const remember = (ctx, page, act, p) => { if (p && p.loc && /^https?:/.test(page.url)) saved.learned(ctx.cwd, page.url, page.title, { act, role: p.role, name: p.name, loc: p.loc }); };
 const simBrief = (s) => (s.state.sim ? s.state.sim.brief().catch(() => '') : '');
 const simMark = (s) => (s.state.sim ? s.call('ensureMark').catch(() => {}) : null);
-const need = (v, usage) => { if (v === undefined || v === true || v === '') throw new Error('Usage: pilot ' + usage); return v; };
+// a missing value in a script is most often a shell variable that came out empty: say so with the usage line
+const need = (v, usage) => { if (v === undefined || v === true || v === '') throw new Error('Usage: pilot ' + usage + '   (a value is missing here; in a script, check for a shell variable that came out empty)'); return v; };
 
 async function withSession(ctx, fn, { sticky = true, awake = false } = {}) {
   const t = await ctx.target();
@@ -882,7 +888,11 @@ export const commands = {
     return withSession(ctx, async (s) => { await refGuard(ctx, s, t); const before = await s.call('info'); await simMark(s); await flowAct(s, 'select', t, { value: v }); if (s.state.sim && s.state.sim.walk) await walkStep(s, 'select', await s.call('point', t, hintFor(s, t)).catch(() => null), { value: v }); const eff = await effectBegin(s); const r = await s.call('selectOption', t, hintFor(s, t), v); return 'selected ' + r + (await afterAction(s, before)) + (await effectEnd(s, eff)); }, ACT);
   },
   /** type with --clear: replace what the field holds. */
-  async fill(ctx) { ctx.flags.clear = true; return commands.type(ctx); },
+  async fill(ctx) {
+    // one argument is a REF without its TEXT (often an empty shell variable in front of it): say so rather than look for an element named like the text
+    if (ctx.args.length < 2) throw new Error(`Usage: pilot fill REF TEXT   (got ${ctx.args.length ? 'only ' + JSON.stringify(String(ctx.args[0])) : 'nothing'}; to empty a field: pilot fill REF "")`);
+    ctx.flags.clear = true; return commands.type(ctx);
+  },
   async check(ctx) { return setChecked(ctx, true); },
   async uncheck(ctx) { return setChecked(ctx, false); },
   /** Press on one element, move to another (or by an offset), release. Works for sliders, sortable lists and HTML5 drag and drop. */
@@ -1083,7 +1093,7 @@ export const commands = {
   async eval(ctx) {
     const js = need(ctx.args.join(' ') || undefined, 'eval JS [--isolated]');
     return withSession(ctx, async (s) => {
-      const v = await s.eval(js, { main: !ctx.flags.isolated });
+      const v = await s.eval(js, { main: !ctx.flags.isolated, repl: true });
       if (/\bopen\s*\(|\.click\s*\(|alert|confirm|prompt/.test(js)) await sleep(250);      // let a tab or dialog it set off be noticed
       const out = typeof v === 'string' ? v : v === undefined ? 'undefined' : JSON.stringify(v, null, 2);
       return out.length > 120000 ? out.slice(0, 120000) + `\n… (${out.length} chars, truncated)` : out;

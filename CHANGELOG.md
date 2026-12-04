@@ -82,6 +82,28 @@ Version 0.4.2 of the extension. **Reload the extension** (extensions page → Br
   write a Google Sheets cell, whose grid ignores text inserted without key presses: select the cell with the name box,
   then `pilot type --focused "TEXT" --slow --enter`. The QA run had resorted to one `pilot press` per character
   (12 minutes for two comments). `test/drive.sh`: 5 more checks (76), on a fixture grid that takes only key presses.
+- **`pilot press Meta+a` selects all on macOS**, and `Meta+c`, `Meta+x`, `Meta+v`, `Meta+z`, `Shift+Meta+z` copy, cut,
+  paste, undo and redo. On macOS those come from the app's menu, so the key event alone did nothing: in the QA run,
+  "select all, Backspace" removed one character and the next text landed beside the old.
+- **`pilot type` without `--clear` adds to the end of the field.** It typed wherever the click put the caret, often in
+  the middle of the value ("jennifer" + "Quality" became "jenniferuQualityality").
+- **A command missing a value says so beside its usage line** (`a value is missing here; in a script, check for a
+  shell variable that came out empty`), as `pilot click "$R"` with an empty `$R` did in the QA run.
+  `test/drive.sh`: 1 more check (97).
+- **A malformed `--at` says what it got** (`got "12x40"`, or that it had no value, as when a shell variable was empty).
+  A place above or left of the view (`1428,-33`, taken from an element scrolled out of sight) is reported as outside
+  the viewport, with the advice to scroll and take the place again. `test/drive.sh`: 2 more checks (96).
+- **A target that is a bare word and not an HTML tag says what was probably meant.** `pilot click e` (a ref cut short
+  by a script) or `pilot click Quality` (text without `text=`) failed with only `No element matches e`; the message
+  now says it was read as a CSS selector for an element that is not an HTML tag, how a ref looks, and offers
+  `'text=…'`. A real tag name (`button`) and custom elements (`my-widget`) are left alone. `test/drive.sh`: 2 more
+  checks (94).
+- **`pilot fill` with one argument is refused with a usage line** naming what it got, instead of looking for an element
+  named like the text (an empty shell variable in front of it, in the QA run). `test/drive.sh`: 3 more checks (92).
+- **`pilot eval` runs code as the DevTools console does.** Running the same script twice failed with
+  `Identifier 'walk' has already been declared`, and `await` at the top level was a syntax error; both came up in the
+  QA run. A `const` or `let` may now be declared again, and `await` works without an async wrapper.
+  `test/drive.sh`: 2 more checks (89).
 - **`pilot use` with no tab is refused.** It meant "follow the active tab", so an empty shell variable
   (`pilot use $TAB`) quietly made the next commands act on whatever tab was in front: in the QA run a script's
   `pilot reload` that followed it reloaded the user's own tab. Following the tab in front is now asked for by name,

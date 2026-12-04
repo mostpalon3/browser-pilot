@@ -81,6 +81,8 @@ check "… and the frame's button got the click"              "$("$PILOT" text '
 out=$("$PILOT" type --at 220,295 "hello from pilot" 2>&1);  check "type --at types into a field there"                 "$out" 'typed 16 characters at 220,295'
 check "… and the field got the text"                        "$("$PILOT" text '#xstatus' 2>&1)" 'typed:hello from pilot'
 out=$("$PILOT" click --at 5000,10 2>&1 || true);            check "a point outside the viewport is refused"            "$out" 'outside the [0-9]+×[0-9]+ viewport'
+out=$("$PILOT" click --at 12x40 2>&1 || true);              check "a malformed --at says what it got"                  "$out" 'got "12x40"'
+out=$("$PILOT" click --at 100,-20 2>&1 || true);            check "a place above the view says so and to scroll first" "$out" 'outside the [0-9]+×[0-9]+ viewport \(above it\).*scroll the page'
 out=$("$PILOT" scroll down --at 250,280 2>&1);              check "scroll --at turns the wheel inside a frame of another site" "$out" 'wheel down 300px at 250,280: .*inside a frame of another site'
 check "… and the frame scrolled"                            "$("$PILOT" text '#xstatus' 2>&1)" '^scrolled:[1-9]'
 out=$("$PILOT" scroll top --at 250,280 2>&1 || true);       check "… and takes only up, down or pixels"                "$out" 'With --at, scroll takes up, down or a number of pixels'
@@ -91,6 +93,9 @@ out=$("$PILOT" scroll down --at 250,280 --tab bgx 2>&1 && "$PILOT" text '#xstatu
 check "… also in a tab in the background"                   "$out" 'scrolled:[1-9]'
 "$PILOT" close bgx >/dev/null 2>&1
 out=$("$PILOT" click "#no-such-thing" --timeout 300 2>&1 || true); check "an error from the page is its message, on one line" "$out" '^error: No element matches #no-such-thing'
+"$PILOT" eval "const walk = 1; walk" >/dev/null 2>&1
+out=$("$PILOT" eval "const walk = 2; walk" 2>&1);             check "eval can declare the same const again, as the console can" "$out" '^2$'
+out=$("$PILOT" eval "await new Promise((r) => setTimeout(() => r(7), 20))" 2>&1); check "… and await at the top level"  "$out" '^7$'
 refute "… without a stack of pilot's page code"              "$out" 'at <anonymous>|at bp\.'
 out=$("$PILOT" net 2>&1);                                   check "the first pilot net says how to see the page load"   "$out" 'pilot net --reload'
 out=$("$PILOT" net --reload 2>&1);                          check "net --reload captures the page loading"             "$out" 'GET .*/api/long'
@@ -140,6 +145,13 @@ check "… and the grid commits every character, brackets and stops included" "$
 "$PILOT" goto "$B/lagged" >/dev/null 2>&1
 "$PILOT" type '#ed' "Not reproducible: the settings page opens in a new tab, as on the original site." --enter >/dev/null 2>&1
 check "type --enter waits for the editor to take in the text before Enter" "$("$PILOT" text '#out' 2>&1)" '^committed:Not reproducible: the settings page opens in a new tab, as on the original site\.$'
+out=$("$PILOT" type '#t' '!' 2>&1);                         check "type adds to the end of what a field holds, wherever the click landed" "$("$PILOT" eval "document.querySelector('#t').value" 2>&1)" '^abcdefghijklmnopqrstuvwxyz0123456789!$'
+"$PILOT" click '#t' >/dev/null 2>&1; "$PILOT" press Meta+a >/dev/null 2>&1; "$PILOT" press Backspace >/dev/null 2>&1
+check "Meta+a selects everything in the field (macOS)"      "$("$PILOT" eval "document.querySelector('#t').value" 2>&1)" '^$'
+out=$("$PILOT" click 2>&1 || true);                         check "a command missing its target says a value is missing" "$out" 'Usage: pilot click REF.*a value is missing here'
+out=$("$PILOT" fill Quality 2>&1 || true);                  check "fill with only one argument says TEXT is missing"   "$out" 'Usage: pilot fill REF TEXT +\(got only "Quality"'
+out=$("$PILOT" click e --timeout 300 2>&1 || true);         check "a bare word that is no HTML tag says how a ref looks and offers text=" "$out" "not an HTML tag\\). A ref has digits \\(e12.*'text=e'"
+out=$("$PILOT" click button --timeout 300 2>&1 || true);    refute "… but a real tag name is left as a selector"       "$out" 'not an HTML tag'
 
 "$PILOT" detach >/dev/null 2>&1 || true
 [ $fail = 0 ] && echo "ALL PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

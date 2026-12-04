@@ -337,14 +337,28 @@ export class Session {
     }
     return (this.ctx = executionContextId);
   }
-  async _eval(expression, { main = false, ms = 60000 } = {}) {
+  /** The value of a console-mode result: a promise is waited for (the console mode leaves it pending), an object comes back as JSON. */
+  async _value(res, ms) {
+    if (res.subtype === 'promise' && res.objectId) {
+      const a = await this.send('Runtime.awaitPromise', { promiseObjectId: res.objectId, returnByValue: true }, { timeout: ms });
+      if (a.exceptionDetails) throw Object.assign(new Error(exText(a.exceptionDetails)), { page: true });
+      return a.result.value;
+    }
+    if (!res.objectId) return res.value;
+    const g = await this.send('Runtime.callFunctionOn', { objectId: res.objectId, functionDeclaration: 'function () { return this; }', returnByValue: true }).catch(() => null);
+    return g && g.result && 'value' in g.result ? g.result.value : (res.description || '');
+  }
+  async _eval(expression, { main = false, ms = 60000, repl = false } = {}) {
     for (let attempt = 0; ; attempt++) {
       try {
         const params = { expression, awaitPromise: true, returnByValue: true, userGesture: true };
+        // as the DevTools console does: top-level await, and a const or let that an earlier eval declared may be declared again
+        if (repl) Object.assign(params, { replMode: true, returnByValue: false, objectGroup: 'bp-eval' });
         if (!main) params.contextId = await this.world(attempt > 0);
         const r = await this.send('Runtime.evaluate', params, { timeout: ms });
         if (r.exceptionDetails) throw Object.assign(new Error(exText(r.exceptionDetails)), { page: true });
-        return r.result.value;
+        if (!repl) return r.result.value;
+        return await this._value(r.result, ms).finally(() => this.send('Runtime.releaseObjectGroup', { objectGroup: 'bp-eval' }).catch(() => {}));
       } catch (e) {
         if (!e.page && attempt < 2 && /context|navigat|frame/i.test(e.message)) { this.ctx = null; await sleep(150); continue; }
         throw e;
