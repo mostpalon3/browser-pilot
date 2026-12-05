@@ -9,8 +9,11 @@ the browser's extensions page in every profile.
 
 ## [Unreleased]
 
-Version 0.4.2 of the extension. **Reload the extension** (extensions page → Browser Pilot → reload, in every profile);
-`pilot status` now says when the browser still runs an older build than the extension folder holds.
+## [0.5.0] - 2026-12-05
+
+Version 0.5.0 of the extension (its code changed since 0.4.1). **Reload the extension** (extensions page → Browser
+Pilot → reload, in every profile); `pilot status` now says when the browser still runs an older build than the
+extension folder holds. Three new skills: `rl-env`, `rl-tasks`, `parity`.
 
 ### Added
 
@@ -53,6 +56,12 @@ Version 0.4.2 of the extension. **Reload the extension** (extensions page → Br
     `published_at` …), a start before its end.
 
 ### Changed
+
+- **Installing from GitHub is documented for every way in.** `docs/installation.md` and the README now give the
+  `/plugin` commands inside Claude Code, installing by asking Claude, the `.claude/settings.json` entries that offer
+  it to a whole team, and how updates arrive (only when `version` changes, and automatically only with auto-update
+  on). Checked against Claude Code's plugin documentation; installing from the GitHub repository itself has still not
+  been exercised.
 
 - **`pilot open` uses a tab it already has for the same page.** Opening an address that one of pilot's own tabs
   already shows (same scheme, host, path, query and `#` part) brings that tab back as the target (`already open, so

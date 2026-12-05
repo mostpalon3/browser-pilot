@@ -44,6 +44,39 @@ Use one of them on a machine, not both: with both, Claude Code lists every skill
   claude plugin install pilot@browser-pilot
   ```
 
+  The same inside Claude Code, where the second command opens the `/plugin` panel to choose the scope (user,
+  project or local) before it installs:
+
+  ```
+  /plugin marketplace add mostpalon3/browser-pilot
+  /plugin install pilot@browser-pilot
+  ```
+
+  Or ask for it: *"Install the Browser Pilot plugin from github.com/mostpalon3/browser-pilot"*. Claude runs the two
+  `claude plugin` commands above with its shell tool, which Claude Code's documentation allows from inside a session.
+  A plugin installed from a shell loads at the next start of Claude Code or after `/reload-plugins`; then the skills
+  are listed as `/pilot:clone`, `/pilot:scaffold`, `/pilot:flow-sim`, `/pilot:QA`, `/pilot:rl-env`,
+  `/pilot:rl-tasks` and `/pilot:parity`.
+
+- For a whole team, in the project's committed `.claude/settings.json`. Each teammate is offered the marketplace
+  after accepting the folder's trust dialog, and still installs the plugin once with
+  `claude plugin install pilot@browser-pilot --scope project`:
+
+  ```json
+  {
+    "extraKnownMarketplaces": {
+      "browser-pilot": { "source": { "source": "github", "repo": "mostpalon3/browser-pilot" }, "autoUpdate": true }
+    },
+    "enabledPlugins": { "pilot@browser-pilot": true }
+  }
+  ```
+
+Browser Pilot is not listed in Anthropic's own plugin directories, so it is found by its repository name, not by a
+search in `/plugin` → **Discover**. Updates arrive when `version` in `.claude-plugin/plugin.json` changes: Claude Code
+does not update a plugin from a third-party marketplace by itself unless auto-update is on for it (`"autoUpdate":
+true` above, or the toggle in `/plugin` → **Marketplaces**). Otherwise run `/plugin marketplace update browser-pilot`
+or `claude plugin update pilot@browser-pilot`.
+
 Claude Code keeps each version of a plugin in a folder of its own under `~/.claude/plugins/cache/` and removes old
 ones after an update. Nothing the browser needs is left there (see step 2).
 
@@ -76,7 +109,7 @@ folder, then install again.
 
 ```
 paired   key stored in /Users/you/.browser-pilot/config.json (this Mac only, mode 600)
-plugin   skills come from the Claude Code plugin; the command is "/Users/you/.claude/plugins/cache/browser-pilot/pilot/0.4.2/scripts/pilot"
+plugin   skills come from the Claude Code plugin; the command is "/Users/you/.claude/plugins/cache/browser-pilot/pilot/0.5.0/scripts/pilot"
 
 One step left, once per browser profile (about 30 seconds):
   1. In Brave/Chrome open   brave://extensions   or   chrome://extensions

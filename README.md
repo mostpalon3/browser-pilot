@@ -6,7 +6,7 @@ into code with measured, checkable fidelity. It consists of seven Claude Code sk
 
 | | |
 |---|---|
-| **Version** | 0.4.2 ([changelog](CHANGELOG.md)) |
+| **Version** | 0.5.0 ([changelog](CHANGELOG.md)) |
 | **Status** | Pre-1.0. Used in development work; interfaces may still change. |
 | **Tested on** | macOS with Brave. Other Chromium browsers are expected to work ([support matrix](docs/limitations.md#support-matrix)). |
 | **Requires** | Node.js 20+, a Chromium-based browser (120+), Claude Code for the skills. No other dependencies. |
@@ -162,7 +162,10 @@ claude plugin marketplace add mostpalon3/browser-pilot
 claude plugin install pilot@browser-pilot
 ```
 
-and ask Claude to set up Browser Pilot. Or install it with the script:
+and ask Claude to set up Browser Pilot. Inside Claude Code the same is `/plugin marketplace add
+mostpalon3/browser-pilot` and `/plugin install pilot@browser-pilot`, or just ask: *"install the Browser Pilot plugin
+from github.com/mostpalon3/browser-pilot"*. Teams can enable it in `.claude/settings.json`
+([installation](docs/installation.md#1-get-the-code)). Or install it with the script:
 
 ```bash
 git clone https://github.com/mostpalon3/browser-pilot.git ~/browser-pilot

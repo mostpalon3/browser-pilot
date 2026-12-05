@@ -137,7 +137,7 @@ reuses the tab already showing that address. They are missing when the browser d
 loaded is older than 0.4.2 (`pilot status` then says `reload the extension`). Close such tabs by hand, or by id with
 `--force`.
 
-### `reload the extension: this browser runs Browser Pilot 0.4.1, the folder holds 0.4.2`
+### `reload the extension: this browser runs Browser Pilot 0.4.1, the folder holds 0.5.0`
 
 The extension folder was updated, but the browser keeps running the build it loaded until it is reloaded. Open the
 extensions page, find Browser Pilot and press its reload button, once in each browser profile that uses it.
