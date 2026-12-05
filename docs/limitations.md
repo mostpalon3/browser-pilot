@@ -70,7 +70,10 @@ These paths exist in the code and have not been run against the situation they a
   installed it from a library and its skills were listed; the rest was exercised only with a plugin installed by
   `claude plugin marketplace add` from a local folder into a throwaway Claude Code configuration, and one session
   that loaded it with `--plugin-dir` and was given the command's full path);
-- installing the plugin from the GitHub repository with `claude plugin marketplace add mostpalon3/browser-pilot`;
+- connecting the browser after installing the plugin from the GitHub repository: `claude plugin marketplace add
+  mostpalon3/browser-pilot` and `claude plugin install pilot@browser-pilot` were run once by hand with Claude Code
+  2.1.337 in a throwaway configuration folder (version 0.5.0 and its seven skills installed, its `pilot` ran); setup
+  and the extension were not done from that install;
 - a real payment provider's embedded frame (the test uses a fixture frame on another origin);
 - a real reload of the extension keeping handles and names (a headless browser does not load an unpacked extension
   again after `chrome.runtime.reload`, so the test checks the registry with a stand-in for the browser);

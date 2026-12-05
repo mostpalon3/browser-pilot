@@ -9,6 +9,12 @@ the browser's extensions page in every profile.
 
 ## [Unreleased]
 
+### Changed
+
+- **Installing from GitHub has been tried.** `claude plugin marketplace add mostpalon3/browser-pilot` and
+  `claude plugin install pilot@browser-pilot` installed 0.5.0 with its seven skills in a throwaway Claude Code 2.1.337
+  configuration, and its `pilot` ran; `docs/limitations.md` says so and keeps setup from that install as not exercised.
+
 ## [0.5.0] - 2026-12-05
 
 Version 0.5.0 of the extension (its code changed since 0.4.1). **Reload the extension** (extensions page → Browser
