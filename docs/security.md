@@ -47,6 +47,31 @@ deactivate, revoke, disconnect, cancel, confirm, approve, reject or reset, or th
 one of the others: point `pilot qa` at your own app, not at an account whose data must not change.
 `test/qa.sh` checks that a "Log out" link is skipped.
 
+`pilot rl` (building an RL environment from a clone) reaches the original application in three ways, each held to
+the same rules as above:
+
+- `pilot rl parity` replays a recorded task on the original with every write held in the browser, as `pilot sim on`
+  does, in a background tab of pilot's own. It cannot be turned off for the original's side. `test/rl.sh` checks
+  that the fixture original received nothing during parity.
+- `pilot rl drift` opens each captured page of the original again with the write guard on: reads go out as the page
+  makes them, writes are answered locally. `test/rl.sh` checks that nothing was written.
+- `pilot rl replay` and `pilot rl determinism` do a task's steps for real on the address they are given, unless
+  `--sim` (replay) holds the writes. A task recorded under `pilot sim` on an origin is refused for real replay on that
+  same origin unless `--sim` or `--live` is given (`test/rl.sh` checks the refusal). Point them at the clone.
+- `pilot rl check` and `pilot rl consistency` crawl the address they are given by its same-origin links, opening
+  each as a page; links that look like log out, delete and the others `pilot qa` never fetches are not followed.
+
+`pilot rl determinism --reset CMD` (and `pilot rl replay --reset CMD`) runs `CMD` with `/bin/sh` in the project
+folder, as the user, before every run. It is a command the user or the skill chose; pilot does not inspect it. In a
+repository that already is an RL environment it suggests the repository's own reset script but never runs it unless
+it is given as `--reset`, because that script wipes the local database.
+
+In such a repository, `pilot rl` also reads the backend's whole database export (`GET /api/v2/state`), its API
+documentation (`GET /api/openapi.json`) and calls its grader (`POST /api/grade`, which only reads). It asks only the
+app's own address + `/api`, and only for an address on this machine (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`,
+`*.test`) unless `--api` names another. The key for those endpoints is the caller's `AUTH_KEY`: the CLI passes it to
+the daemon for `pilot rl` commands only, it is not written to disk, and it is sent only to those addresses.
+
 It is driven by commands, and in normal use the commands come from Claude Code following the installed skills.
 The skills tell the model to ask before anything that submits, buys, sends or deletes. **That rule is guidance to
 a model, not a technical control.** The technical controls are listed under
@@ -215,6 +240,10 @@ when the loaded build is older; reload the extension once.
 | Simulation logs | `<project>/.pilot/sim/`, a kit's `sim/` | Request and answer bodies. Card numbers, security codes and password fields are kept out. |
 | Walkthroughs | `~/Downloads/pilot/` (or `BROWSER_PILOT_DOWNLOADS`) | **Confidential.** Screenshots of every screen of a simulated flow in the signed-in account, the labels of the controls used, and each step's request addresses and how they were answered (no bodies). What was typed is in the labels, except into fields that look like a password, card, security code, expiry, one-time code, PIN, social security, IBAN, account or routing number, secret or token, and values made only of 12 or more digits, which are written as dots; a typed value can still be visible in a later screenshot. Outside the project, so `.pilot/.gitignore` does not cover it. |
 | QA reports | `<project>/.pilot/qa/` | **Confidential** when the page is a signed-in one: full-page screenshots, console messages, request and link addresses. |
+| RL tasks | `<project>/.pilot/rl/tasks/` | **Confidential** when recorded on a signed-in page: a screenshot and the page's text before every step, the values typed (not into password, card, security code, one-time code, PIN or token fields: those are kept as `secret` with no value), and the bodies of the requests the task sent (secrets redacted). `pilot rl export` copies the page text and the screenshot paths into `datasets/`. Record what is meant to leave the machine on the clone. |
+| RL reports and runs | `<project>/.pilot/rl/reports/`, `runs/` | What the checked pages showed: `pilot rl check` quotes the personal values it found and where; replays keep each step's texts and the final screenshot. |
+| Database changes | `<project>/.pilot/rl/tasks/<task>/state-diff.json`, and the state checks in `task.json` / `grader.json` | Rows of the local environment's database that a recorded task added, changed or removed, whole. Its data is the environment's seed data, not a real account's, unless the environment was seeded from one. |
+| Seed data | `<project>/.pilot/rl/seed/` | Made-up records. Taken from the capture: field names, types, formats, number ranges and enumeration values; an enumeration that holds the signed-in account's own values or an email is not copied. `test/rl.sh` checks that no captured name or email is in the output. |
 | Pilot's own tabs | The extension's session storage, in the browser profile | Tab ids, handle numbers and the names given with `--name`. No addresses or page content. Cleared when the browser quits. |
 | Saved context | `<project>/.pilot/context/context.json`; outside a project `~/.browser-pilot/context/` | **Private.** Notes; for pages pilot acted on, the address without its query string and the label and locator of each control; the last 60 capture and check commands with their one-line outcome. Mode 600. |
 | List of projects with saved context | `~/.browser-pilot/contexts.json` | Folder paths on this machine. |

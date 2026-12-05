@@ -1,6 +1,6 @@
 # Browser Pilot: instructions for Claude
 
-Browser Pilot is four Claude Code skills, the `pilot` CLI, a local daemon and a browser extension. Start with
+Browser Pilot is seven Claude Code skills, the `pilot` CLI, a local daemon and a browser extension. Start with
 [docs/architecture.md](docs/architecture.md) for how it fits together and [CONTRIBUTING.md](CONTRIBUTING.md) for
 the ground rules (no third-party dependencies, never develop against the user's own browser, no captured data in
 the repository, fail closed).
@@ -18,7 +18,8 @@ features, fixes, flags, defaults, output text, error messages, tests, file locat
 | Anything at all | An entry under `Unreleased` in `CHANGELOG.md` |
 | A command, flag, default or output format | `references/commands.md`, the `HELP` text in `src/cli.mjs`, the skill that teaches it, and `docs/user-guide.md` when a workflow changes |
 | What a kit, a site capture or a state contains | `references/cloning.md` |
-| How Claude should work with the tool (method, order, rules) | `SKILL.md`, `skills/site-scaffold/SKILL.md`, `skills/flow-sim/SKILL.md` or `skills/qa/SKILL.md` |
+| What `pilot rl` writes (tasks, graders, runs, reports, seed data, datasets) | `references/rl-environment.md` |
+| How Claude should work with the tool (method, order, rules) | `SKILL.md`, `skills/site-scaffold/SKILL.md`, `skills/flow-sim/SKILL.md`, `skills/qa/SKILL.md`, `skills/rl-env/SKILL.md`, `skills/rl-tasks/SKILL.md` or `skills/parity/SKILL.md` |
 | Installation, setup, configuration, environment variables, file locations | `docs/installation.md`, and the quick start in `README.md` |
 | Processes, protocol, pairing, lifetimes, a module's responsibility; a new or removed source file | `docs/architecture.md` (including its source map) and the header comment of the file |
 | What the tool can reach, extension permissions, redaction, guard or simulation guarantees, data written to disk | `docs/security.md`, and the scope in `SECURITY.md` |

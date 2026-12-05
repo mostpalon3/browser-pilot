@@ -97,7 +97,7 @@ async function on(ctx) {
 }
 
 /** The newest clone kits / site captures of this origin under the project's .pilot folder (they hold recorded API answers). */
-function recentCaptures(cwd, origin) {
+export function recentCaptures(cwd, origin) {
   const base = outputBase(cwd).dir, found = [];
   for (const [root, marker] of [[base.replace(/clones$/, 'sites'), 'site.json'], [base, 'kit.json']]) {
     let names = []; try { names = fs.readdirSync(root); } catch { continue; }

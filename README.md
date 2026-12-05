@@ -1,7 +1,7 @@
 # Browser Pilot
 
 Browser Pilot lets Claude Code work in **the browser you are already signed into**, and turn what it sees there
-into code with measured, checkable fidelity. It consists of four Claude Code skills, a command-line tool
+into code with measured, checkable fidelity. It consists of seven Claude Code skills, a command-line tool
 (`pilot`), a local daemon and a small browser extension.
 
 | | |
@@ -34,6 +34,7 @@ into code with measured, checkable fidelity. It consists of four Claude Code ski
 | **See screens that cannot be reached for real** | `flow-sim` | `pilot sim on`, `pilot sim rule`, `pilot sim off` | What comes after a payment or a submit, UI behind a plan or role, loading, empty and error states, with nothing that changes data leaving the tab. The flow is also saved as one HTML file in `~/Downloads/pilot/` that is clicked through like the app: each screen, the control used on it, and the requests it set off. |
 | **QA a page and fix it** | `QA` | `pilot qa`, `pilot verify`, `pilot flow check` | What is measurably wrong at each width (console errors, failed requests, broken links and images, sideways scrolling, cut or overlapping text, `undefined` on screen, unnamed controls, low contrast) with numbered, boxed screenshots; parity with the original and every flow walked; each defect fixed in the code and proven fixed by the check that found it, then a summary of the fixes. A bug someone describes is reproduced, fixed and re-run the same way. |
 | **Capture a form's behaviour and hold a rebuild to it** | `clone` | `pilot flow part`, `pilot flow try`, `pilot flow check` | A *flow spec*, taken from the live form one step at a time without submitting anything: fields and how they nest, what each choice reveals, the exact validation messages, the way through, and the request the submit makes. A rebuild is then checked step by step against it. |
+| **Turn the clone into an RL environment** | `rl-env`, `rl-tasks`, `parity` | `pilot rl task`, `pilot rl replay`, `pilot rl parity`, `pilot rl check`, `pilot rl determinism` | A task done once in the browser becomes an instruction, steps, a grader and training data (observation / action pairs); the same task is replayed on the original (every write simulated) and on the clone and compared step by step; the clone is checked for personal data from the capture, links out and words that give it away, seeded with made-up records shaped like the original's, and run several times with a fixed clock to show what is not repeatable. The original is compared with its capture to see what changed since. In a codebase that already is an RL environment it audits instead: what each task changes in the database, whether the environment's own grader tells a done task from an untouched one, and the words its rules forbid. |
 | **Drive the browser by itself** | `clone` | `pilot open`, `pilot click`, `pilot close --all` | Tabs of its own in your signed-in browser, as many as the work needs: opened in the background, driven, and closed again. Tabs that a click opens are followed, JavaScript dialogs are answered, files are uploaded, and long forms are filled in, including fields inside a same-origin iframe or a shadow root, date and slider fields, and custom dropdowns. Your own tabs are never closed unless you say so. |
 
 ### The clone is held to the original's behaviour, not only its looks
@@ -64,6 +65,11 @@ no record to check a rebuild against, and cannot stop the submit at the network.
 replay a script, but in a browser of its own that is not signed in, and the script has to be written by someone
 who already knows what the form does. Here the specification comes from the original, and the same procedure
 that produced it judges the rebuild.
+
+The same idea scales from a form to a task. `pilot rl task` records a task done once on the original (under the
+simulation), and `pilot rl parity` replays it on the original and on the clone and compares every step, including
+the requests and their fields and the controls the original keeps disabled; the recorded checks become the task's
+grader when the clone is used as an RL environment.
 
 ### Measured against Claude in Chrome
 
@@ -174,7 +180,7 @@ pilot clone --reload     # the tab you are looking at → a clone kit
 ```
 
 In Claude Code, ask for what you want: *"clone this page into the app"*, *"scaffold the whole site that is open in
-my browser"*, *"show me what happens after payment without paying"*.
+my browser"*, *"show me what happens after payment without paying"*, *"make this clone into an RL environment"*.
 
 Full instructions, configuration, updating and uninstalling: [docs/installation.md](docs/installation.md).
 
@@ -184,7 +190,7 @@ Full instructions, configuration, updating and uninstalling: [docs/installation.
 |---|---|
 | [Installation](docs/installation.md) | Install, configure, update, uninstall |
 | [Getting started](docs/getting-started.md) | Each capability once, in fifteen minutes |
-| [User guide](docs/user-guide.md) | Concepts and the three workflows |
+| [User guide](docs/user-guide.md) | Concepts and the workflows |
 | [Command reference](references/commands.md) | Every command and flag |
 | [Clone kit anatomy](references/cloning.md) | Every file in a kit |
 | [Security and privacy](docs/security.md) | What the tool can touch, how it is contained, handling captured data |
@@ -251,6 +257,9 @@ SKILL.md                the clone skill (instructions Claude Code loads)
 skills/site-scaffold/   the scaffold skill (a whole site)
 skills/flow-sim/        the flow-sim skill (simulation)
 skills/qa/              the QA skill (check a page, fix it, prove it)
+skills/rl-env/          the rl-env skill (a clone made into an RL environment: seed, readiness, determinism)
+skills/rl-tasks/        the rl-tasks skill (tasks, graders and training data from one demonstration)
+skills/parity/          the parity skill (the clone behaves like the original; states; drift)
 references/             command reference, kit anatomy, notes for reference-clone environment repositories
 scripts/pilot           CLI entry point
 install.sh              runs `pilot setup`

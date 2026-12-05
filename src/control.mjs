@@ -702,7 +702,7 @@ export const commands = {
       if (found.found && files.length > 1 && !found.multiple) throw one(found.desc);
       if (ref) await flowAct(s, 'upload', ref, { files });
       await simMark(s);
-      if (s.state.sim && s.state.sim.walk) await walkStep(s, 'upload', ref ? await s.call('point', ref, hintFor(s, ref)).catch(() => null) : null, { files: files.map((f) => path.basename(f)) });
+      if ((s.state.sim && s.state.sim.walk) || s.state.rltask) await walkStep(s, 'upload', ref ? await s.call('point', ref, hintFor(s, ref)).catch(() => null) : null, { files: files.map((f) => path.basename(f)) });
       const eff = await effectBegin(s);
       let into = found.desc, how = '';
       if (found.found) await fill();
@@ -885,7 +885,7 @@ export const commands = {
   },
   async select(ctx) {
     const t = need(ctx.args[0], 'select REF VALUE'), v = String(need(ctx.args[1], 'select REF VALUE'));
-    return withSession(ctx, async (s) => { await refGuard(ctx, s, t); const before = await s.call('info'); await simMark(s); await flowAct(s, 'select', t, { value: v }); if (s.state.sim && s.state.sim.walk) await walkStep(s, 'select', await s.call('point', t, hintFor(s, t)).catch(() => null), { value: v }); const eff = await effectBegin(s); const r = await s.call('selectOption', t, hintFor(s, t), v); return 'selected ' + r + (await afterAction(s, before)) + (await effectEnd(s, eff)); }, ACT);
+    return withSession(ctx, async (s) => { await refGuard(ctx, s, t); const before = await s.call('info'); await simMark(s); await flowAct(s, 'select', t, { value: v }); if ((s.state.sim && s.state.sim.walk) || s.state.rltask) await walkStep(s, 'select', await s.call('point', t, hintFor(s, t)).catch(() => null), { value: v }); const eff = await effectBegin(s); const r = await s.call('selectOption', t, hintFor(s, t), v); return 'selected ' + r + (await afterAction(s, before)) + (await effectEnd(s, eff)); }, ACT);
   },
   /** type with --clear: replace what the field holds. */
   async fill(ctx) {

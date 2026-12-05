@@ -1,0 +1,14 @@
+#!/usr/bin/env node
+// The Browser Pilot CLI, reached from this skill's own folder. The skill tells Claude to run "${CLAUDE_SKILL_DIR}/pilot":
+// one path with no "../.." in it, which works the same in a plugin install and through the ~/.claude/skills link of a
+// script install (a "../.." after a symbolic link is easily resolved by hand to the wrong folder).
+import { realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+if (Number(process.versions.node.split('.')[0]) < 20) {
+  console.error('Browser Pilot needs Node 20 or newer (found ' + process.versions.node + ').');
+  process.exit(1);
+}
+const here = dirname(realpathSync(fileURLToPath(import.meta.url)));
+await import(pathToFileURL(join(here, '..', '..', 'src', 'cli.mjs')).href);

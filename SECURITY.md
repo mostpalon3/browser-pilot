@@ -38,6 +38,10 @@ Do not include data captured from a real account in a report.
 - A link that `pilot qa` fetches although its address or text is one the documentation says is never fetched.
 - A request that changes data leaving a tab during `pilot flow part`, `pilot flow try`, `pilot flow end` (started
   without `--live`) or `pilot flow check`, and a password field's value written into a flow spec.
+- A request that changes data reaching the original application during `pilot rl parity` or `pilot rl drift`; a real
+  replay (`pilot rl replay` without `--sim`, `pilot rl determinism`) on the origin a task was recorded on under
+  `pilot sim`, without `--live`; a captured value other than an enumeration value in `pilot rl seed` output; the
+  caller's `AUTH_KEY` sent anywhere other than the app's own address + `/api` on this machine or the `--api` given.
 - Captures written outside the folder that ignores itself in version control.
 
 ## Out of scope
@@ -45,4 +49,5 @@ Do not include data captured from a real account in a report.
 - Actions by a process already running as the same operating-system user. That is the documented trust boundary.
 - A user explicitly allowing a request with `--send-to-server`, or capturing session storage with
   `--with-storage`.
+- What a `pilot rl determinism --reset` or `pilot rl replay --reset` command does: it is the user's own shell command.
 - The content of a capture itself: a kit is expected to contain what the signed-in page showed.

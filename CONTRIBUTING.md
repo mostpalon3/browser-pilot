@@ -68,9 +68,10 @@ Each script starts its own daemon, fixture server and throwaway browser profile,
 | `test/flow.sh` | Brave or `BROWSER_BIN` | 17603 | 8973 |
 | `test/install.sh` | `git`, no browser | 17605, 17606 | none |
 | `test/qa.sh` | Brave or `BROWSER_BIN` | 17609 | 8977 |
+| `test/rl.sh` | Brave or `BROWSER_BIN`, `curl` | 17621 | 8991 (the original), 8992 (the clone) |
 
 ```bash
-test/smoke.sh && test/scaffold.sh && test/sim.sh && test/tabs.sh && test/drive.sh && test/context.sh && test/forms.sh && test/verify.sh && test/flow.sh && test/install.sh && test/qa.sh
+test/smoke.sh && test/scaffold.sh && test/sim.sh && test/tabs.sh && test/drive.sh && test/context.sh && test/forms.sh && test/verify.sh && test/flow.sh && test/install.sh && test/qa.sh && test/rl.sh
 BROWSER_BIN=/path/to/chromium test/smoke.sh
 ```
 
@@ -94,6 +95,19 @@ sweep looks for, and the script checks each is found, by kind and element, at th
 to it (`good.html`) must give no error and no warning. It also checks that a "Log out" link is never fetched and
 that a fix is listed as fixed on the next run. A change to `src/qa.mjs` or `src/page/qa.js` is not done until it
 passes, and a new kind of finding needs a defect in `bad.html` and a check for it.
+
+`test/rl.sh` is the test of `pilot rl`. Its fixture (`test/rl-server.mjs`) serves the same small app twice, as the
+"original" and as a "clone" with known differences, and a capture of the original is written by the script with
+invented values. It records a task on the original, replays it on both (full score and 0.6), compares them with
+`parity` and asserts that the original received nothing during parity, a simulated replay and drift, that a task
+recorded under simulation is refused for a real replay there, that determinism finds the differences a missing
+reset and an unfixed clock cause and none with both, that `check` finds each planted leak, `consistency` the one
+count that disagrees, `states` each outcome, and that seed data holds no captured name or email. Its last section
+makes a folder that looks like an environment of the reference-clone template, with the clone as its backend
+(`/api/v2/state`, `POST /api/grade`, `/api/openapi.json`, all behind an invented key), and checks the database
+diff, the grader verdicts, the forbidden-word list and the reset hint. A change to
+`src/rl.mjs`, `src/rlenv.mjs`, `src/rlseed.mjs`, `src/page/rl.js` or the `walkStep` hook is not done until it passes. `RL_LOG=FILE`
+also writes every output it checked to FILE.
 
 `test/tabs.sh` is the test of the rule that pilot closes only what it opened. The tab the test browser starts with,
 and one created beside pilot's tabs without any page having opened it, stand for the user's tabs; the script asserts
@@ -148,8 +162,8 @@ it touches are in [CLAUDE.md](CLAUDE.md#documentation-rule), which applies to pe
 The version number is in two files that always carry the same number: `extension/manifest.json` and
 `.claude-plugin/plugin.json`. Releases are commits on the default branch.
 
-1. Run `test/smoke.sh`, `test/scaffold.sh`, `test/sim.sh`, `test/tabs.sh`, `test/context.sh`, `test/install.sh` and
-   `test/qa.sh`.
+1. Run `test/smoke.sh`, `test/scaffold.sh`, `test/sim.sh`, `test/tabs.sh`, `test/context.sh`, `test/install.sh`,
+   `test/qa.sh` and `test/rl.sh`.
    Run `test/hidden.sh` when focus handling, tab revival or screenshots changed.
 2. Raise `version` in `.claude-plugin/plugin.json` and in `extension/manifest.json` to the same new number. Claude
    Code installs a plugin update only when the plugin's version changes. If anything under `extension/` changed,

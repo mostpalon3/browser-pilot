@@ -27,7 +27,7 @@ check "the copy holds the pairing key and port"          'node -e "const a=requi
 check "nothing written into the plugin folder"           '[ ! -e "$PL/extension/pilot.config.json" ]'
 check "setup names the stable extension folder"          '[[ "$out" == *"$H1/.browser-pilot/extension"* ]]'
 check "setup gives the command by its full path"         '[[ "$out" == *"Check with: \"$PL/scripts/pilot\" status"* ]]'
-check "each skill's own pilot runs in the plugin"          '"$PL/scripts/pilot" --help | grep -q "^Browser Pilot" && for s in flow-sim site-scaffold qa; do "$PL/skills/$s/pilot" --help | grep -q "^Browser Pilot" || exit 1; done'
+check "each skill's own pilot runs in the plugin"          '"$PL/scripts/pilot" --help | grep -q "^Browser Pilot" && for s in flow-sim site-scaffold qa rl-env rl-tasks parity; do "$PL/skills/$s/pilot" --help | grep -q "^Browser Pilot" || exit 1; done'
 check "no skill sends Claude through ../.. to find pilot"   '! grep -q "\.\./\.\./scripts/pilot" "$PL/SKILL.md" "$PL"/skills/*/SKILL.md && grep -q "CLAUDE_SKILL_DIR}/pilot" "$PL/skills/qa/SKILL.md"'
 # an update installs into a new versioned folder: the extension stays in the same folder and gets the new files
 PL2="$H1/.claude/plugins/cache/test-market/pilot/0.3.1"; copy "$ROOT" "$PL2"; echo "// changed" >> "$PL2/extension/popup.js"
@@ -38,15 +38,15 @@ HOME="$H1" BROWSER_PILOT_PORT=$P1 node "$PL2/scripts/pilot" stop >/dev/null 2>&1
 echo "== with ./install.sh, where an older install left a pilot link to bin/pilot"
 H2="$T/home2"; R="$H2/browser-pilot"; copy "$ROOT" "$R"; mkdir -p "$H2/.local/bin"; ln -s "$R/bin/pilot" "$H2/.local/bin/pilot"
 out=$(cd "$R" && HOME="$H2" BROWSER_PILOT_PORT=$P2 ./install.sh 2>&1)
-for s in browser-pilot site-scaffold flow-sim qa; do check "skill $s linked" "[ -f \"\$H2/.claude/skills/$s/SKILL.md\" ]"; done
-check "setup names the skills /clone, /scaffold, /flow-sim and /QA" '[[ "$out" == *"skill    /clone linked at $H2/.claude/skills/browser-pilot"* && "$out" == *"skill    /scaffold linked at"* && "$out" == *"skill    /flow-sim linked at"* && "$out" == *"skill    /QA linked at $H2/.claude/skills/qa"* ]]'
-check "the skill files carry those names"                '[ "$(sed -n 2p "$R/SKILL.md")" = "name: clone" ] && [ "$(sed -n 2p "$R/skills/site-scaffold/SKILL.md")" = "name: scaffold" ] && [ "$(sed -n 2p "$R/skills/flow-sim/SKILL.md")" = "name: flow-sim" ] && [ "$(sed -n 2p "$R/skills/qa/SKILL.md")" = "name: QA" ]'
+for s in browser-pilot site-scaffold flow-sim qa rl-env rl-tasks parity; do check "skill $s linked" "[ -f \"\$H2/.claude/skills/$s/SKILL.md\" ]"; done
+check "setup names the skills /clone, /scaffold, /flow-sim, /QA, /rl-env, /rl-tasks and /parity" '[[ "$out" == *"skill    /clone linked at $H2/.claude/skills/browser-pilot"* && "$out" == *"skill    /scaffold linked at"* && "$out" == *"skill    /flow-sim linked at"* && "$out" == *"skill    /QA linked at $H2/.claude/skills/qa"* && "$out" == *"skill    /rl-env linked at"* && "$out" == *"skill    /rl-tasks linked at"* && "$out" == *"skill    /parity linked at $H2/.claude/skills/parity"* ]]'
+check "the skill files carry those names"                '[ "$(sed -n 2p "$R/SKILL.md")" = "name: clone" ] && [ "$(sed -n 2p "$R/skills/site-scaffold/SKILL.md")" = "name: scaffold" ] && [ "$(sed -n 2p "$R/skills/flow-sim/SKILL.md")" = "name: flow-sim" ] && [ "$(sed -n 2p "$R/skills/qa/SKILL.md")" = "name: QA" ] && [ "$(sed -n 2p "$R/skills/rl-env/SKILL.md")" = "name: rl-env" ] && [ "$(sed -n 2p "$R/skills/rl-tasks/SKILL.md")" = "name: rl-tasks" ] && [ "$(sed -n 2p "$R/skills/parity/SKILL.md")" = "name: parity" ]'
 check "the plugin is called pilot"                       'node -e "process.exit(require(process.argv[1]).name===\"pilot\"?0:1)" "$R/.claude-plugin/plugin.json"'
 check "every skill's description fits claude.ai's 1024 characters" 'for f in "$R/SKILL.md" "$R"/skills/*/SKILL.md; do n=$(sed -n "s/^description: //p" "$f" | head -1 | tr -d "\n" | wc -m); [ "$n" -le 1024 ] || exit 1; done'
 check "the dead bin/pilot link now leads to scripts/pilot" '[ "$(readlink "$H2/.local/bin/pilot")" = "$R/scripts/pilot" ]'
 check "pilot runs through the link"                      '"$H2/.local/bin/pilot" --help | grep -q "^Browser Pilot"'
 check "the extension is loaded from the repository"      '[ -f "$R/extension/pilot.config.json" ] && [ ! -e "$H2/.browser-pilot/extension" ]'
-check "each skill's own pilot runs through its link"      'for s in flow-sim site-scaffold qa; do "$H2/.claude/skills/$s/pilot" --help | grep -q "^Browser Pilot" || exit 1; done && "$H2/.claude/skills/browser-pilot/scripts/pilot" --help | grep -q "^Browser Pilot"'
+check "each skill's own pilot runs through its link"      'for s in flow-sim site-scaffold qa rl-env rl-tasks parity; do "$H2/.claude/skills/$s/pilot" --help | grep -q "^Browser Pilot" || exit 1; done && "$H2/.claude/skills/browser-pilot/scripts/pilot" --help | grep -q "^Browser Pilot"'
 out=$(cd "$R" && HOME="$H2" BROWSER_PILOT_PORT=$P2 ./install.sh 2>&1)
 check "running the installer again is harmless"          '[[ "$out" == *"command  $H2/.local/bin/pilot"* && "$out" != *"could not"* ]]'
 ln -sfn /usr/bin/true "$H2/.local/bin/pilot"; out=$(cd "$R" && HOME="$H2" BROWSER_PILOT_PORT=$P2 ./install.sh 2>&1)

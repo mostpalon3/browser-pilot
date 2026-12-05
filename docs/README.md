@@ -4,7 +4,7 @@
 |---|---|
 | [Installation](installation.md) | Install, configure, update or remove Browser Pilot |
 | [Getting started](getting-started.md) | See each capability once, in fifteen minutes |
-| [User guide](user-guide.md) | Understand the concepts and the three workflows: clone a page, scaffold a site, simulate a flow |
+| [User guide](user-guide.md) | Understand the concepts and the workflows: clone a page, scaffold a site, simulate a flow, QA, an RL environment |
 | [Command reference](../references/commands.md) | Look up a command or a flag |
 | [Clone kit anatomy](../references/cloning.md) | Know what every file in a kit is for |
 | [Security and privacy](security.md) | Know what the tool can touch, how it is contained, and how captured data must be handled |
@@ -35,7 +35,10 @@ useful reading for people too, but they address the model.
 | [`skills/site-scaffold/SKILL.md`](../skills/site-scaffold/SKILL.md) | `scaffold`: every route of a site, as code |
 | [`skills/flow-sim/SKILL.md`](../skills/flow-sim/SKILL.md) | `flow-sim`: screens that cannot be reached for real, saved as a click-through walkthrough |
 | [`skills/qa/SKILL.md`](../skills/qa/SKILL.md) | `QA`: check a page or flow, fix what is wrong, prove each fix, summarise the fixes |
-| [`references/rl-environment.md`](../references/rl-environment.md) | Using a kit in a reference-clone environment repository |
+| [`skills/rl-env/SKILL.md`](../skills/rl-env/SKILL.md) | `rl-env`: a clone made into an RL environment: the order of work, seed data, readiness check, consistency, determinism |
+| [`skills/rl-tasks/SKILL.md`](../skills/rl-tasks/SKILL.md) | `rl-tasks`: a task done once becomes an instruction, a grader and training data; replay and grade |
+| [`skills/parity/SKILL.md`](../skills/parity/SKILL.md) | `parity`: the clone behaves like the original, task by task and state by state; drift of the original |
+| [`references/rl-environment.md`](../references/rl-environment.md) | Using a kit in a reference-clone environment repository, and the files `pilot rl` writes |
 
 ## Conventions used in these documents
 

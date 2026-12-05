@@ -18,9 +18,9 @@ const STICKY_IDLE_MS = 10 * 60000;
 const BOOLS = ['reload', 'full', 'bg', 'main', 'json', 'clear', 'enter', 'all', 'hires', 'replay', 'live', 'probe-maps',
   'with-storage', 'force', 'viewport', 'bodies', 'active', 'quiet', 'deep', 'guard', 'keep', 'slow', 'focused', 'mirror-only', 'lite', 'here', 'source-stack', 'find', 'isolated', 'double', 'values', 'stop', 'responsive', 'states', 'static', 'dry-run',
   'echo', 'fail', 'trace', 'once', 'hold', 'send-to-server', 'current', 'writes', 'strict', 'retry', 'gone', 'open-routes', 'live-timers', 'no-forms', 'no-carousels', 'right', 'always', 'mobile', 'nested',
-  'mine', 'window', 'keep-target', 'new', 'delete', 'diff', 'reuse', 'projects', 'hashed-classes', 'tree', 'summary', 'no-probe', 'buttons-only'];
+  'mine', 'window', 'keep-target', 'new', 'delete', 'diff', 'reuse', 'projects', 'hashed-classes', 'tree', 'summary', 'no-probe', 'buttons-only', 'sim', 'freeze'];
 // Commands that run for minutes: their start, progress and end go to the daemon log, so a run can be read afterwards.
-const LONG = new Set(['site', 'crawl', 'clone', 'scaffold', 'explore', 'verify', 'contract', 'record', 'qa']);
+const LONG = new Set(['site', 'crawl', 'clone', 'scaffold', 'explore', 'verify', 'contract', 'record', 'qa', 'rl']);
 const MULTI = ['set', 'del', 'from'];
 
 const NO_BROWSER = `No browser is connected to Browser Pilot.
@@ -28,7 +28,7 @@ const NO_BROWSER = `No browser is connected to Browser Pilot.
   - Already installed? Click the Browser Pilot toolbar icon and switch on "Allow Claude to connect".`;
 
 const commands = {};
-for (const mod of ['control', 'clone', 'verify', 'flow', 'target', 'scaffold', 'site', 'simcmd', 'context', 'query', 'flowspec', 'qa']) {
+for (const mod of ['control', 'clone', 'verify', 'flow', 'target', 'scaffold', 'site', 'simcmd', 'context', 'query', 'flowspec', 'qa', 'rl']) {
   try { Object.assign(commands, (await import(`./${mod}.mjs`)).commands); }
   catch (e) { console.error(`[daemon] module ${mod} failed to load:`, e.stack || e); }
 }
@@ -192,7 +192,7 @@ const server = http.createServer(async (req, res) => {
       const acting = new Set();
       const track = async (p) => { const t = await p; if (t.session && !acting.has(t.session)) { acting.add(t.session); t.session.acting++; } return t; };
       const ctx = {
-        name, args, flags, cwd: body.cwd || process.cwd(), bridge, state, cfg, signal: ac.signal,
+        name, args, flags, cwd: body.cwd || process.cwd(), bridge, state, cfg, signal: ac.signal, authKey: env.authKey ? String(env.authKey) : undefined,   // AUTH_KEY of the caller, for pilot rl only
         cancelled: () => ac.signal.aborted,
         log: (msg) => { emit({ log: String(msg) }); if (long) console.error(`[${name}] ${String(msg).split('\n')[0].slice(0, 300)}`); },
         target: (opts) => track(resolveTarget(flags, { ...opts, cmd: name })),

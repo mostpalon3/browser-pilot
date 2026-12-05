@@ -342,6 +342,101 @@ A number in brackets at the end of a line is the width it was found at, when not
 - What it does not measure: whether the page looks like an original (`pilot verify`) and whether its flows behave
   (`pilot flow check`, or the skill driving each one). The skill does both.
 
+## Workflow E: an RL environment from the clone
+
+A clone that looks like the original is the start of a reinforcement-learning environment, not the end. The agent
+trained in it also needs tasks with a way to score them, data that is made up, nothing in front of it that leaks the
+original or the person it was captured from, and the same result each time it does the same thing. `pilot rl`
+covers what a browser can check. Three skills teach it: `rl-env` (the order of work), `rl-tasks` (tasks and graders)
+and `parity` (does the clone behave like the original). `pilot rl` on its own shows where the environment stands.
+
+**Make a task by doing it once.** On the original, with the simulation on so that nothing is really sent:
+
+```bash
+pilot sim on
+pilot rl task start "create a campaign" --instruction "Create an email campaign named Spring sale"
+pilot click 'text=New campaign'
+pilot fill 'label=Campaign name' 'Spring sale'
+pilot select 'label=Type' Email
+pilot click 'text=Save campaign'
+pilot rl task stop
+pilot sim off
+```
+
+Output of `task stop` on the test fixture (`test/rl-server.mjs`, invented data):
+
+```
+task "create a campaign": 4 steps, 1 request that changes data, 5 checks
+  check  POST /api/campaigns {"name":"Spring sale","type":"Email"}
+  check  ends at /campaigns/:id
+  check  shows "Campaign saved"
+  check  shows "Saved at 23:35:00 UTC"
+  check  shows "Spring sale"
+files  .pilot/rl/tasks/create-a-campaign/  TASK.md · task.json · grader.json · steps/
+```
+
+The checks are the grader (`grader.json`): the request the task must make with the fields that matter (a timestamp
+and a random id in the same body were left out), where it ends, and what it shows. Digits in a text check may
+differ. Edit the file where the task allows other values.
+
+**Grade the clone on it, and compare it with the original step by step.**
+
+```bash
+pilot rl replay create-a-campaign --url http://localhost:3000
+pilot rl parity create-a-campaign --local http://localhost:3000
+```
+
+```
+parity "create a campaign": 3/4 steps behave the same; 1 difference at the end · grader: original 1, clone 0.6
+  step 4 click role=button[name="Save campaign"]
+    appeared on the original only: "Campaign saved"
+    appeared on the clone only: "Campaign created"
+    POST /api/campaigns body: missing on the clone type
+  end  disabled on the original, usable on the clone: button "Export CSV"
+```
+
+The original's side of `parity` is always simulated. `pilot rl states SITE --local URL` does the same for every menu,
+dialog and panel captured from the original; `pilot rl drift SITE` tells you when the original has changed since it
+was captured.
+
+**Make it safe and repeatable.**
+
+| Command | Answers |
+|---|---|
+| `pilot rl seed SITE --count 50` | Made-up records shaped like each list in the capture's API answers, to load through the backend's seed script |
+| `pilot rl check http://localhost:3000 --repo .` | Is the signed-in person's own data, a link to another site, a `data-bp-*` attribute or a word like "clone" or "demo data" on a page or in the code? |
+| `pilot rl consistency http://localhost:3000` | Does a count differ between pages ("Reviews 41" on the dashboard, "Reviews (40)" on the list)? |
+| `pilot rl determinism create-a-campaign --url http://localhost:3000 --reset "npm run db:reset"` | Do several runs give the same screens, requests and final screenshot? |
+
+`determinism` fixes the page's clock and random seed in each run. On the fixture, two runs without a reset differ
+(`"Campaigns (5)"` · `"Campaigns (6)"`, a number that changes: the first run's campaign is still there); with the
+reset they are `identical: every step, request and the final screen`; with the reset and `--no-freeze`, the request
+body's `createdAt` (a time or date) and `clientRef` (a random id) differ.
+
+**Export the demonstrations.** `pilot rl export create-a-campaign` writes one JSON line per step: the instruction,
+the observation (address, title, screenshot, the page as text) and the action, ending with `done`.
+
+### When the codebase already is an environment
+
+In a repository of the reference-clone template (a `grader/` folder with `core.py`, a backend that exports its
+database at `/api/v2/state` and grades at `POST /api/grade`), `pilot rl` lists an audit instead of a build path, and
+three things change. Set the environment's key first, as for its own grader: `export AUTH_KEY=…`.
+
+- **Tasks compare the database.** Recording reads it before and after; `task stop` lists the rows the task added,
+  changed and removed (`state-diff.json`) and turns them into checks.
+- **The environment's grader is tested.** `--grade KEY` names the environment task. Output on the test fixture:
+
+  ```
+  env grader "create-spring-sale": 0 on the untouched state, 1 after the demonstration
+    the grader tells the done task from the untouched state
+  ```
+
+  A grader that already gives 1 before anything was done gets a `WARNING`, and so does one that gives less than 1
+  after the task was done through the UI. `pilot rl replay TASK --url http://localhost:3000 --grade KEY --reset
+  "pnpm reset"` checks it again from a fresh database.
+- **The check uses the repository's own words.** The "Avoid implementation labels such as …" list in its `AGENTS.md`
+  is looked for on every page and in `/api/openapi.json`, which the environment's grader reads.
+
 ## Driving the browser: tabs of its own
 
 Browser Pilot does not need you to open pages for it. It opens the tabs the work needs in your signed-in browser,
@@ -521,8 +616,9 @@ See [Security and privacy](security.md#data-at-rest) for the full picture.
 
 ## Working through Claude Code
 
-Four skills are installed. Claude chooses one from what you ask for; you can also name one. In a plugin install
-their names carry the plugin's prefix: `/pilot:clone`, `/pilot:scaffold`, `/pilot:flow-sim`, `/pilot:QA`.
+Seven skills are installed. Claude chooses one from what you ask for; you can also name one. In a plugin install
+their names carry the plugin's prefix: `/pilot:clone`, `/pilot:scaffold`, `/pilot:flow-sim`, `/pilot:QA`,
+`/pilot:rl-env`, `/pilot:rl-tasks`, `/pilot:parity`.
 
 | Skill | Covers | A request that triggers it |
 |---|---|---|
@@ -530,6 +626,9 @@ their names carry the plugin's prefix: `/pilot:clone`, `/pilot:scaffold`, `/pilo
 | `scaffold` | Every route of a site, generated as code | "Scaffold the whole site that is open in my browser." |
 | `flow-sim` | Screens that cannot be reached for real, saved as a click-through file | "Show me what happens after payment without paying." |
 | `QA` | Checking a page or flow, fixing what is wrong, proving each fix, a summary of the fixes | "QA the checkout page." "The total shows NaN after a coupon: fix it." |
+| `rl-env` | Making a clone into an RL environment: the order of work, seed data, readiness, consistency, determinism | "Make this clone agent-ready." "Seed it with realistic fake data." |
+| `rl-tasks` | Tasks from one demonstration: instruction, grader, replay and score, training data | "Record a task for creating a campaign and a grader for it." |
+| `parity` | Whether the clone behaves like the original, task by task and state by state; whether the original changed | "Does the clone behave like the live app?" "Has the reference app changed?" |
 
 The skills carry rules for the model: write in the codebase's stack, never estimate what the kit measured, treat
 captured data as private, ask before anything that submits, buys, sends or deletes. Those rules are guidance to

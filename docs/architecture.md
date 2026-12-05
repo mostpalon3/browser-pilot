@@ -23,7 +23,7 @@ code for each part lives. Intended for engineers who review, operate or change i
 ```mermaid
 flowchart LR
   subgraph machine["One workstation"]
-    cc["Claude Code<br/>four skills"] --> cli["pilot CLI"]
+    cc["Claude Code<br/>seven skills"] --> cli["pilot CLI"]
     cli -- "HTTP on 127.0.0.1<br/>pairing key in a header" --> d["Daemon<br/>127.0.0.1:17373"]
     d --> kits[("Captures<br/>project/.pilot/")]
     subgraph browser["Browser profile, signed in"]
@@ -42,8 +42,8 @@ in the tab.
 
 | Component | Where | Role |
 |---|---|---|
-| Skills | `SKILL.md`, `skills/site-scaffold/`, `skills/flow-sim/`, `skills/qa/` | Instructions Claude Code loads: when to use which command, in what order, and the rules for handling what is captured. |
-| Plugin manifest | `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` | Make the repository a Claude Code plugin (its root `SKILL.md` through `"skills": ["."]`, the other two from `skills/`) and a one-plugin marketplace. |
+| Skills | `SKILL.md`, `skills/site-scaffold/`, `skills/flow-sim/`, `skills/qa/`, `skills/rl-env/`, `skills/rl-tasks/`, `skills/parity/` | Instructions Claude Code loads: when to use which command, in what order, and the rules for handling what is captured. |
+| Plugin manifest | `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` | Make the repository a Claude Code plugin (its root `SKILL.md` through `"skills": ["."]`, the others from `skills/`) and a one-plugin marketplace. |
 | CLI | `scripts/pilot`, `src/cli.mjs` | A thin client. Starts the daemon when needed, forwards the command, prints the answer. `setup` and `stop` are handled in the CLI itself. |
 | Daemon | `src/daemon.mjs` and the command modules | One background process per user. Holds the connection to each browser, the per-tab sessions and all capture, verification, generation and simulation logic. |
 | Extension | `extension/` | A Manifest V3 service worker. Connects out to the daemon and relays DevTools protocol commands to tabs through `chrome.debugger`. Contains no capture logic. |
@@ -337,6 +337,34 @@ addresses are left out). Findings at several widths are merged by kind and eleme
 width is marked with a box and a number per finding (`png.mjs` encodes it; the digits are a 5×7 bitmap font in
 `qa.mjs`). The previous run of the same address is found in the same folder by `qa.json`'s `key`.
 
+## RL environment
+
+`pilot rl` (`src/rl.mjs`) works on recorded tasks and on running copies of an app; it adds no process.
+
+- **Recording.** `pilot rl task start` puts a task object on the tab's session (`s.state.rltask`) and holds the
+  session. `walkStep` in `src/walkthrough.mjs`, which every drive command calls before it acts, hands the step (the
+  control's box, role, name and locator, and the value) to the task as well as to a walkthrough. The task takes a
+  screenshot and a snapshot per step and listens to `Network.requestWillBeSent` for requests that change data
+  (non-GET, not telemetry, not a GraphQL query); `pilot sim` holds such requests at the Fetch stage, after that
+  event, so simulated writes are recorded too. `task stop` derives the checks and writes the files.
+- **Replay.** Each run is a `withTempTab` background tab. The steps are done through the drive commands with an
+  internal context (as `pilot flow` does), each control tried by role and name, then by the recorded locator, then by
+  text. With `--sim`, and always for the original's side of `parity`, a `Sim` is started on the loaded page without a
+  reload, with the project's captures of that origin and the task's own rules; it is stopped with storage restored.
+  `--freeze` and `determinism` install a fixed `Date`, a seeded `Math.random` and `crypto.randomUUID` with
+  `Page.addScriptToEvaluateOnNewDocument` before navigating.
+- **Pages.** `check`, `consistency` and `states` read pages through `rlScan` and `rlControls` in `src/page/rl.js`
+  (isolated world). `check` and `consistency` crawl same-origin links with `qaLinks`, which leaves out risky ones.
+- **Drift** opens each kit's address in a background tab with the `Guard` and a `Recorder`, and compares the JSON
+  answers with the kit's `api/calls/` using `diffShape` (from `src/target.mjs`).
+- **An existing environment.** `src/rlenv.mjs` recognises a project with `grader/core.py`, reads its reset script and
+  the words its rules forbid, finds its backend at the app's own `/api` (or `--api`), exports its database from
+  `/api/v2/state` and diffs two exports by primary key, and calls `POST /api/grade`. It is used only for addresses on
+  this machine unless `--api` is given. The CLI passes the caller's `AUTH_KEY` to the daemon in the request body for
+  `pilot rl` only; the daemon puts it on that command's context and sends it as `Authorization: Basic`.
+- **Seed.** `src/rlseed.mjs` is pure: it finds lists in recorded answers, infers a schema per list and generates
+  records with a seeded generator (mulberry32).
+
 ## Files on disk
 
 | Location | Contents |
@@ -350,6 +378,7 @@ width is marked with a box and a number per finding (`png.mjs` encodes it; the d
 | `<project>/.pilot/sim/` | Rules and logs of simulation sessions |
 | `<project>/.pilot/context/context.json` | Saved context of the project: notes, known controls, log. Mode 600 |
 | `<project>/.pilot/qa/` | `pilot qa` reports: `QA.md`, `qa.json`, `screens/wN.png`, `screens/wN-marked.png` |
+| `<project>/.pilot/rl/` | `pilot rl`: `tasks/<task>/` (`TASK.md`, `task.json`, `grader.json`, `steps/`, `final.jpg`), `runs/` (replays: `run.json`, `final.png`), `reports/<kind>-<name>-<time>/` (`REPORT.md`, `report.json`), `seed/`, `datasets/` |
 | `~/Downloads/pilot/` | Walkthroughs of simulated flows, one HTML file each (`BROWSER_PILOT_DOWNLOADS` to change; `$BROWSER_PILOT_HOME/Downloads/pilot` for an isolated instance) |
 | `~/.browser-pilot/context/`, `~/.browser-pilot/contexts.json` | Saved context for work outside a project; the list of projects that have saved context |
 | `<project>/.pilot/.gitignore` | Ignores everything in `.pilot/` |
@@ -360,7 +389,7 @@ width is marked with a box and a number per finding (`png.mjs` encodes it; the d
 | File | Responsibility |
 |---|---|
 | `scripts/pilot` | Entry point: checks the Node version and loads `src/cli.mjs` |
-| `skills/qa/pilot`, `skills/flow-sim/pilot`, `skills/site-scaffold/pilot` | The same entry point, reached from a skill's own folder (`${CLAUDE_SKILL_DIR}/pilot`), so no skill gives Claude a path with `../..` in it |
+| `skills/*/pilot` (qa, flow-sim, site-scaffold, rl-env, rl-tasks, parity) | The same entry point, reached from a skill's own folder (`${CLAUDE_SKILL_DIR}/pilot`), so no skill gives Claude a path with `../..` in it |
 | `src/cli.mjs` | CLI client, `setup` (for a script install or a plugin install), daemon start and restart |
 | `src/daemon.mjs` | HTTP server, command dispatch, target-tab resolution, housekeeping |
 | `src/bridge.mjs` | Browser transports, extension endpoints, per-tab sessions, child sessions for frames and workers |
@@ -382,9 +411,13 @@ width is marked with a box and a number per finding (`png.mjs` encodes it; the d
 | `src/scaffold.mjs`, `src/emit.mjs` | Generating code from the intermediate representation |
 | `src/sim.mjs`, `src/simcmd.mjs`, `src/simlib.mjs` | The simulation engine, its commands, and pure helpers |
 | `src/png.mjs` | PNG decode, encode, stitch, crop and diff |
-| `src/walkthrough.mjs` | The steps of a simulated flow and the click-through HTML file they are written as |
+| `src/walkthrough.mjs` | The steps of a simulated flow and the click-through HTML file they are written as; `walkStep` also hands each step to a task being recorded (`pilot rl`) |
 | `src/qa.mjs` | `pilot qa`: the sweep at each width, console, network and link findings, the marked screenshots, the comparison with the previous run |
 | `src/page/qa.js` | In-page part of `pilot qa`: layout, text, image, control, contrast and document checks; the page's own links |
+| `src/rl.mjs` | `pilot rl`: recording tasks (through `walkStep`), graders, replay in background tabs, parity, determinism, states coverage, drift, the readiness check, consistency, export, status |
+| `src/rlenv.mjs` | `pilot rl` in a project that already is an RL environment: detection, word list, the backend's `/api`, database export and diff, the environment's grader, forbidden words in the API documentation |
+| `src/rlseed.mjs` | `pilot rl seed`: lists found in recorded API answers, their schema (types, formats, ranges, enumerations), and seeded made-up records |
+| `src/page/rl.js` | In-page part of `pilot rl`: links that leave the app, reproduction words, emails, `data-bp-*` attributes, labelled numbers, and the controls with their disabled state |
 | `src/util.mjs` | Configuration, the extension folder and whether this is a plugin install, argument parsing, shared helpers |
 | `src/kit-server.mjs` | Static and replay server for a kit |
 

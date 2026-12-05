@@ -12,6 +12,46 @@ the browser's extensions page in every profile.
 Version 0.4.2 of the extension. **Reload the extension** (extensions page → Browser Pilot → reload, in every profile);
 `pilot status` now says when the browser still runs an older build than the extension folder holds.
 
+### Added
+
+- **`pilot rl`: from a clone to an RL environment, and three skills that teach it.** One command family for what
+  turns a rebuilt web app into something agents can be trained and graded in; reports under `.pilot/rl/`:
+  - `pilot rl task start NAME` … `pilot rl task stop`: a task done once with pilot commands becomes `TASK.md`, the
+    steps with a screen and the page's text each, the requests it sent, and `grader.json` with request, end-address
+    and on-screen-text checks (timestamps, ids and secrets left out). `pilot rl replay TASK --url BASE` does it again
+    in a background tab and scores it; `pilot rl export TASK` writes observation / action pairs as JSONL.
+  - `pilot rl parity TASK --local URL`: the same task on the original, always simulated, and on the clone, compared
+    step by step (address, title, texts, requests and their body fields, controls disabled on one and usable on the
+    other), with the grader run on both.
+  - `pilot rl states KIT|SITE --local URL`: each UI state captured from the original, tried on the clone
+    (implemented, partial, missing, no trigger). `pilot rl drift KIT|SITE`: the original now against its capture,
+    write guard on (API fields added or gone, endpoints no longer called, controls added or removed).
+  - `pilot rl check URL [--repo DIR]`: the signed-in account's own values from the capture, links to other sites,
+    `data-bp-*` attributes and words such as "clone" or "demo data", on the clone's pages and in its code.
+    `pilot rl consistency URL`: labelled numbers that differ between pages.
+  - `pilot rl seed KIT|SITE`: made-up records shaped like every list in the capture's API answers, seeded, with only
+    structure and enumeration values taken from the capture.
+  - `pilot rl determinism TASK --url BASE [--reset CMD]`: the task several times with the page's clock and random
+    seed fixed; every difference in screen text, request bodies and the final screenshot, with a likely cause.
+  - `pilot rl`: each step of the path with its last result, and the next one.
+  - Skills `rl-env` (the order of work, seed, readiness, consistency, determinism), `rl-tasks` (tasks, graders,
+    training data) and `parity` (original against clone, states, drift), linked by `pilot setup` as `/rl-env`,
+    `/rl-tasks` and `/parity` (`/pilot:…` in a plugin install). New files `src/rl.mjs`, `src/rlseed.mjs`,
+    `src/page/rl.js`; `references/rl-environment.md` describes what they write. New test `test/rl.sh` with the
+    fixture `test/rl-server.mjs` (an original and a clone with known differences).
+  - A real replay or determinism run on the origin a task was recorded on under `pilot sim` is refused unless
+    `--sim` (replay) or `--live` is given: those requests were never really sent there.
+  - **In a codebase that already is an RL environment** (`grader/core.py`, the reference-clone template, as in the
+    Yotpo and CoverMyMeds environment repositories), `pilot rl` audits instead of building: it reads the database
+    before and after each task, replay and determinism run (`/api/v2/state`, by primary key; `state-diff.json` and
+    `state` checks), runs the environment's own grader with `--grade KEY` on the untouched database and after the
+    demonstration and warns when the grader already passes before anything was done or does not pass after, takes
+    the instruction from the task's `task.json`, looks for the words the repository's rules forbid on every page and in
+    `/api/openapi.json`, and names its reset script. The key comes from `AUTH_KEY` in the caller's shell, which the
+    CLI passes to the daemon for `pilot rl` only. New file `src/rlenv.mjs`.
+  - Seed data keeps times that belong together in order: `created_at` before `updated_at` (and `deleted_at`,
+    `published_at` …), a start before its end.
+
 ### Changed
 
 - **`pilot open` uses a tab it already has for the same page.** Opening an address that one of pilot's own tabs
@@ -21,6 +61,12 @@ Version 0.4.2 of the extension. **Reload the extension** (extensions page → Br
   `test/tabs.sh` asks for `--new` where it wants a second tab.
 
 ### Fixed
+
+- **The signed-in account's own details are found in a captured `/me` answer.** `pilot scrub`, `pilot site`,
+  `pilot scaffold` and `pilot explore` look for them in a kit's "who am I" calls, but chose those calls by file name,
+  and a kit names the call to `/api/me` `NNN-GET-api-me.json`, which the pattern for `/me` did not match, so such an
+  account's name and email went unflagged. The file name is now read as the path it stands for. Found while testing
+  `pilot rl check`.
 
 - **A simulation no longer signs an app out by answering its sign-in renewal.** A write to a sign-in address
   (`/oauth/token`, `/session/refresh`, …) with nothing recorded to answer it got a made-up body; a real app took it

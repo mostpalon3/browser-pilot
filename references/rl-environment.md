@@ -143,3 +143,103 @@ What the generator leaves for you, in this template's terms:
   where a responsibility boundary is obvious.
 - `<img>` is kept (it is what reproduces the reference exactly); `next lint` warns about it. Source pages' own
   accessibility defects (anchors without `href`, unnamed icon links) are reproduced too and must be fixed here.
+
+## Turning the clone into an environment: `pilot rl`
+
+A clone that looks right is not yet an environment. An agent also needs tasks with graders, made-up data, nothing
+personal or outbound in front of it, and the same result every time it does the same thing. `pilot rl` covers what
+a browser can check; the skills `rl-env` (the order of work), `rl-tasks` (tasks and graders) and `parity` (original
+against clone) say how to use it. Everything below is written under `<project>/.pilot/rl/`, which git ignores.
+
+### Where things go
+
+```
+.pilot/rl/
+  tasks/<task>/            one recorded task
+    TASK.md                the instruction, the steps, the checks, how to use them
+    task.json              everything recorded (below)
+    grader.json            the checks alone, for the environment's own grader
+    steps/NN-ACTION.jpg    the screen before each step; NN-ACTION.txt the page as text (snapshot with refs)
+    steps/00-start.jpg     the screen when recording started
+    final.jpg, final.txt   the screen at the end
+  runs/<task>-replay-<time>/   run.json (each step: ok, address, title, new texts, requests) and final.png
+  reports/<kind>-<name>-<time>/  REPORT.md and report.json, kind = replay, parity, determinism, states, drift, check,
+                           consistency or seed
+  seed/                    <endpoint>-<list>.json per list, SEED.md
+  datasets/<task>.jsonl    pilot rl export
+```
+
+### task.json
+
+| Field | Contents |
+|---|---|
+| `name`, `instruction` | The task's name and what the agent is asked to do |
+| `origin`, `startUrl`, `startRoute` | Where it was recorded; the start route with ids made general (`/campaigns/:id`) |
+| `steps[]` | `n`, `action` (`click`, `type`, `fill`, `clear`, `select`, `check`, `uncheck`, `press`, `upload`, `drag`, `goto`, `back`, `forward`, `reload`), `target` {`loc`, `role`, `name`, `tag`}, `value` (null with `secret: true` for a password, card number or code), `key`, `url`, `enter`, `at` (a click by position), `before` {`url`, `title`}, `screen` |
+| `writes[]` | Every request that changes data the task sent: `method`, `url`, `route`, `op` (GraphQL operation), `step` (the step that set it off), `simulated`, `body` (parsed JSON or form fields; secrets redacted) |
+| `final` | `url`, `route`, `title`, `shown` (texts new at the end), `screen` |
+| `checks[]` | The grader's checks (below) |
+| `simulated`, `simRules` | Whether `pilot sim` was on, and its rules, which a replay under simulation applies again |
+
+### grader.json
+
+```json
+{ "task": "create a campaign", "instruction": "Create an email campaign named Spring sale", "start": "/campaigns",
+  "checks": [
+    { "kind": "request", "method": "POST", "route": "/api/campaigns", "fields": { "name": "Spring sale", "type": "Email" } },
+    { "kind": "url", "route": "/campaigns/:id" },
+    { "kind": "text", "text": "Campaign saved" } ] }
+```
+
+A `request` check passes when the app received a request with that method and route (and GraphQL `op`, when given)
+whose body has each field with that value, compared as strings. `fields` leaves out ids, timestamps, tokens,
+secrets, nested objects and values longer than 200 characters, at most 8 fields. A `url` check compares the final
+route. A `text` check passes when the text is on the final screen or appeared during the run, with digits ignored
+on both sides. The score is the share of checks that pass. The checks are a first draft from one demonstration:
+edit them where the task allows other values (a free-text field) or needs more (a field the agent must set).
+
+### Training data (`pilot rl export`)
+
+One JSON object per line; the last line's action is `{"type": "done"}` on the final screen.
+
+```json
+{"task": "create a campaign", "instruction": "Create an email campaign named Spring sale", "step": 2,
+ "observation": {"url": "http://localhost:3000/campaigns", "title": "Campaigns", "screenshot": "/abs/path/steps/02-fill.jpg",
+                 "snapshot": "page \"Campaigns\" …\n  e8 textbox \"Campaign name\" value=\"\"\n  …"},
+ "action": {"type": "fill", "target": {"loc": "#name", "role": "textbox", "name": "Campaign name", "tag": "input"}, "value": "Spring sale"}}
+```
+
+`snapshot` is pilot's text view of the page with element refs (`e8`), the same an agent driving through pilot reads.
+Screens recorded on the original are screens of a signed-in account: record demonstrations meant to leave the
+machine on the clone, with its seed data.
+
+### For this kind of repository
+
+| Repo requirement | `pilot rl` |
+|---|---|
+| Behaviour mirrors the reference | `pilot rl parity TASK --local http://localhost:3000` per task; `pilot rl states SITE --local …` for menus, dialogs and panels |
+| No captured personal data; nothing reveals a reproduction | `pilot rl check http://localhost:3000 --repo .` before each push that touches UI, seeds or docs |
+| Seeds use generated records | `pilot rl seed SITE` gives records shaped like the reference's lists, to load through `backend` seed scripts (never copy kit files in) |
+| Graders | `grader.json` per task, as the starting point for the repo's `grader/` |
+| Deterministic episodes | `pilot rl determinism TASK --url … --reset "<the repo's reset script>"` |
+| The reference changes | `pilot rl drift SITE`; a change is re-captured and recorded where the repo's docs say known gaps go |
+
+### When the codebase already is an environment
+
+A repository of this template has its own tasks (`grader/tasks/<key>/grader.py` with `grader_fn(model_response,
+current_state)`, often a `task.json` and `auxiliary_data.json`), its own state export (`GET /api/v2/state`:
+`{"schema": [{name, columns: [{name, isPrimaryKey, …}]}], "state": {table: [rows]}}`), its own grading endpoint
+(`POST /api/grade {task_key, model_response}` → `{reward, metadata}`) and its own reset (`pnpm reset`: wipe the
+database, migrate, seed). `pilot rl` uses those instead of building its own:
+
+| Question | How |
+|---|---|
+| Does this task's grader tell a done task from an untouched database? | `pilot rl replay TASK --url http://localhost:3000 --grade KEY --reset "pnpm reset"`: the grader runs after the reset and after the demonstration; `0 … 1` is a working grader, `1` before is a grader that passes without the task, less than `1` after is a task the UI cannot satisfy (or a grader keyed to something the UI never sets). |
+| What exactly does the task change? | `state-diff.json` from `pilot rl task stop`: every row added, changed and removed. Write or check `grader.py` against it. |
+| Are episodes repeatable? | `pilot rl determinism TASK --url … --reset "pnpm reset"` compares the database changes of each run as well as the screens and requests. The template's backend clock (`RL_ENV_CLOCK_STARTED_AT`) starts at a fixed time and then moves, so a timestamp column written by the server can differ between runs by the seconds a run took; that shows as `a time or date`. |
+| Does anything user- or API-visible reveal a reproduction? | `pilot rl check http://localhost:3000` with `AUTH_KEY` set: the repository's own word list on every page and in `/api/openapi.json`, which the grader reads. |
+
+`pilot rl` does not read `grader.py` itself, and it does not convert the repository's tasks into its own: a task is
+still recorded once with pilot commands (`--grade KEY` links it to the environment task, and the prompt in its
+`task.json` becomes the instruction when it has one of the usual fields: `prompt`, `instruction`, `task`, `query`,
+`description`, `goal`).

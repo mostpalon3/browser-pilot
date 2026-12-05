@@ -55,9 +55,11 @@ function label(kind, p, x) {
 
 /**
  * Keep the action about to happen as a step of the walkthrough, with the screen it is taken on. A no-op unless the
- * tab is under `pilot sim` and recording; never lets a failure here stop the action itself.
+ * tab is under `pilot sim` and recording, or a task is being recorded; never lets a failure here stop the action itself.
  */
 export async function walkStep(s, kind, p, extra = {}) {
+  // a task being recorded (`pilot rl task start`, src/rl.mjs) takes the same step
+  if (s.state.rltask && s.state.rltask.onStep) { try { await s.state.rltask.onStep(kind, p, extra); } catch (e) {} }
   const sim = s.state.sim, w = sim && sim.walk;
   if (!w) return;
   try {

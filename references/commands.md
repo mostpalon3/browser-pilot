@@ -17,7 +17,7 @@ agents can each work in a tab of their own without sharing one pinned target.
 | Command | Does |
 |---|---|
 | `pilot help COMMAND` / `pilot COMMAND --help` | What one command does, without running it. For a name that is not a command, says so and names the closest ones (`pilot help go` → `Did you mean: pilot goto?`); a command run under a wrong name answers the same way. |
-| `pilot setup` | Creates the pairing key, links the four skills and the `pilot` command, prints the extension install steps. Installed as a Claude Code plugin, it links nothing, copies the extension to `~/.browser-pilot/extension`, and prints the command's full path. |
+| `pilot setup` | Creates the pairing key, links the seven skills and the `pilot` command, prints the extension install steps. Installed as a Claude Code plugin, it links nothing, copies the extension to `~/.browser-pilot/extension`, and prints the command's full path. |
 | `pilot status` | Daemon, connected browsers, each one's active tab, attached tabs. |
 | `pilot tabs [--mine] [--all]` | Tabs of every connected browser. Pilot's own carry a handle (`t3`), their name and how they came about; `--mine` lists only those. `--all` includes internal browser pages. |
 | `pilot use TAB` / `pilot use active` | Pin a tab as the target / follow the active tab again. The pin outlives a restart of the daemon. `pilot use` with no tab (or an empty one, from an unset shell variable) is refused and the target stays as it was. |
@@ -172,6 +172,66 @@ severity's colour and numbered as in the report. A later run of the same address
 says how many were fixed, are new and are still there, and names the fixed ones. Console errors and failed requests
 only count as fixed when both runs watched the page load. It does not judge behaviour or parity with an original:
 `pilot verify`, `pilot flow check` and `pilot contract` do; the QA skill combines them.
+
+## RL environment: from a clone to something an agent is trained and graded in
+
+Everything is written under `<project>/.pilot/rl/`; the file formats are in
+[rl-environment.md](rl-environment.md#turning-the-clone-into-an-environment-pilot-rl). Replays, crawls and drift
+work in background tabs of pilot's own, closed afterwards.
+
+| Command | Does |
+|---|---|
+| `pilot rl` | Each step of building an environment (capture, seed data, check, consistency, tasks, parity, states, determinism, drift) with the headline of its last report, and the next step. Also `pilot rl status`; `pilot rl help` lists the commands. |
+| `pilot rl task start NAME` | Record a task on the target tab. Every later `click`, `type`, `fill`, `select`, `check`, `uncheck`, `press`, `upload`, `drag`, `goto`, `back`, `forward` and `reload` on that tab is a step, kept with its control (role, accessible name, locator), value and the screen before it; every request that changes data the tab sends (also those `pilot sim` holds) is kept. Typed passwords, card numbers and codes are not kept (`secret`). |
+| `  --instruction TEXT` | What the agent is asked to do (also accepted by `task stop`). Default: `Do this in the app: NAME.` |
+| `  --force` | Record again over a task of the same name. |
+| `  --grade KEY` | In an existing environment (below): the environment task this demonstrates. Its grader runs before and after, its `task.json` prompt becomes the instruction when `--instruction` is not given. |
+| `  --answer TEXT` | The answer passed to the environment's grader as `model_response`, for tasks graded on what the agent says. |
+| `pilot rl task stop` | End it. Writes `TASK.md`, `task.json`, `grader.json`, `steps/NN-ACTION.jpg` and `.txt`, `final.jpg` and `final.txt`, and prints the checks: one `request` check per method and route the task sent (route with ids made general, the body's plain fields without ids, timestamps, tokens or secrets), a `url` check when it ended on another route, and up to three `text` checks (confirmations first, then headings, then other text new at the end). |
+| `pilot rl task list` | The tasks of this project: steps, checks, instruction. |
+| `pilot rl replay TASK --url BASE` | Open BASE + the task's start path in a background tab, do every step (control found by role and name, then the recorded locator, then its text), and grade the run with `grader.json`. Prints each step `ok` or `FAIL` with the reason, the score (share of checks that pass) and each failing check with what happened instead. Saves `runs/<task>-replay-<time>/run.json` and `final.png`. `upload` and `drag` steps are not replayed. |
+| `  --sim` | Hold every write of the run in the browser (for a replay on the original). |
+| `  --freeze` | Fix the page's clock and random seed, as `determinism` does. |
+| `  --grade KEY` | In an existing environment: run its grader for task KEY before and after the replay (default: the key the task was recorded with). |
+| `  --reset CMD` | A shell command run before the replay, as for `determinism`. |
+| `pilot rl export TASK` | The task as JSONL, one line per step plus a last `done`: `task`, `instruction`, `step`, `observation` (`url`, `title`, `screenshot` path, `snapshot`: the page as text), `action` (`type`, `target`, `value`, `key`, `url`, `enter`). `--out FILE` (default `.pilot/rl/datasets/<task>.jsonl`). |
+| `pilot rl parity TASK --local URL` | Replay the task on the original and on the clone and compare each step: could it be done, route, title, the texts that appeared (digits ignored), the requests that change data and their body fields; at the end, the final route and controls disabled on the original but usable on the clone. Grades both runs. **The original's run is always simulated** (nothing it sends that changes data leaves the browser) and starts on the page as loaded, without a reload. Writes `REPORT.md` with a table of the steps. |
+| `  --live URL` | The original (default: the origin the task was recorded on). |
+| `  --sim` | Simulate the clone's run too. |
+| `pilot rl determinism TASK --url BASE` | Replay the task several times on BASE, each in a fresh tab, and compare every step's screen text, every request body and the final screenshot with run 1. Each difference gets a likely cause (`a time or date`, `a random id`, `a number that changes`, `content that changes`). |
+| `  --runs 3` | How many runs (2 to 10). |
+| `  --reset CMD` | A shell command (`/bin/sh`, in the project folder, up to 3 minutes) run before every run, such as one that restores the database. A non-zero exit stops the command. |
+| `  --no-freeze` | Without it, each run's page has `Date` fixed at 2026-01-01 12:00 UTC and `Math.random` and `crypto.randomUUID` seeded, installed before the page's own scripts. |
+| `pilot rl states KIT\|SITE --local URL` | Each state captured from the original by `pilot explore` (`states/states.json`, origin `explore`), tried on the clone: the route loaded fresh, the trigger and the controls on the way to it done by role and name (then the captured selector), the state's texts looked for. Result per state: `implemented` (half or more of its texts), `partial`, `missing` (trigger done, nothing appeared), `no trigger` (the control is not there), `opened (nothing to compare)`. States from `pilot sim` and `pilot sim variants` are counted and not tried. |
+| `pilot rl drift KIT\|SITE` | Open each captured page of the original again (background tab, write guard on) and compare the JSON answers it loads with the recorded calls of the same method, host and route (`new fields`, `fields gone`, `types changed`, `new endpoint`, `not called any more (or not on this load)`), and its visible controls with `structure/a11y.txt`. `--max N` pages (default 12). |
+| `pilot rl check URL` | Crawl the running clone (same-origin links) and report what an agent must not meet: `captured personal data` (the signed-in account's own values, read from the "who am I" answers in the project's captures; error), `link out` to another site (error) or `mailto:`/`tel:` (warning), `capture attribute` (`data-bp-*`; error), `reproduction word` ("clone", "mock", "captured", "seeded", "demo data", "lorem ipsum" …; warning), `personal-looking email` (not on an example domain; warning). With `--repo`, the code too: captured values, `data-bp-` and `.pilot/clones` / `.pilot/sites` paths (errors). |
+| `  --pages 20` `--paths /a,/b` | How many pages to crawl / exactly these paths instead. |
+| `  --kit KIT` | Take the account's values from these captures only (comma-separated; default: every capture in the project). |
+| `  --repo DIR` | The code to scan (default: the project root, when there is a project). Text files only (code, JSON, SQL, YAML, Markdown, HTML, CSS, CSV); `node_modules`, `.git`, `.pilot`, build output and files over 1.5 MB are skipped. |
+| `pilot rl consistency URL` | Crawl the clone and list labels whose number differs between pages ("Reviews 41" on one, "Reviews (40)" on another). `--pages`, `--paths` as for `check`. |
+| `  --api URL` `--no-state` | In an existing environment: its backend's `/api` (default: the app's own address + `/api`) / do not read the database. |
+| `pilot rl seed KIT\|SITE` | Find every list of objects in the capture's recorded GET answers and write made-up records shaped like it: one JSON file per list, and `SEED.md` describing how each field is made and the count fields (`total` …) beside each list. Only field names, types, formats, ranges, how often a field is empty, and enumeration values are taken; enumerations holding the account's values or emails are not. |
+| `  --count 20` `--seed 1` `--out DIR` | Records per list (1 to 5000) / the random seed (the same seed writes the same data) / the folder (default `.pilot/rl/seed/`). |
+
+### In a codebase that already is an RL environment
+
+A project with `grader/core.py` is taken for an environment of the reference-clone template: a backend that exports
+its whole database at `/api/v2/state` and grades a task at `POST /api/grade`. Then:
+
+| Command | Changes |
+|---|---|
+| `pilot rl` | Lists the audit to run before a push (check, consistency, tasks, grader check, determinism, parity, states, drift), with the environment's task count, its reset script (`<package manager> reset` when `package.json` has one) and the number of words its rules forbid. |
+| `pilot rl task start` / `stop` | Read the database before and after (`state-diff.json`: rows added, changed, removed, by primary key) and add `state` checks to the grader (rows added with their plain fields, new values of changed columns, rows removed; tables named like logs, sessions, tokens, events, jobs or migrations are left out). With `--grade KEY`, the environment's grader runs on the untouched database and after the demonstration, and the result is printed: a grader that already gives 1 before anything was done, or less than 1 after, gets a `WARNING`. |
+| `pilot rl replay` | The same database check and `--grade` verdict for the run. A `state` check is left out of the score, not failed, when the database cannot be read. |
+| `pilot rl determinism` | Also compares what each run changed in the database, row by row; names the environment's reset script when `--reset` is not given (it does not run it: it wipes the local database). |
+| `pilot rl parity` | The clone's run is checked against `state` checks too; the original's run cannot be (`not read`). |
+| `pilot rl check` | Looks for the words the repository's rules forbid (the "Avoid implementation labels such as …" list in `AGENTS.md` or `CLAUDE.md`) on every page, as `reproduction word`, and in `/api/openapi.json` (titles, summaries, descriptions, examples), as `API docs word` (error). |
+
+The database and the grader are only asked at the app's own address + `/api` (the template's frontend proxies it) or
+at `--api`, and only for an address on this machine (`localhost`, `127.0.0.1`, `*.localhost`, `*.test`) unless
+`--api` is given. The state, grade and API documentation endpoints need the environment's key: `AUTH_KEY` in the
+shell that runs `pilot`, sent as `Authorization: Basic …` the way `grader/runner.py` sends it. Without it, those
+parts say they were not read.
 
 ## Form flows, part by part
 

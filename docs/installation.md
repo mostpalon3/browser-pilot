@@ -9,20 +9,20 @@ removing it. For a first walk through the features, continue with [Getting start
 |---|---|
 | Node.js | Version 20 or newer. Browser Pilot installs no npm packages. |
 | Browser | A Chromium-based browser, version 120 or newer, that can load an unpacked extension: Brave, Chrome, Edge, Arc. |
-| Claude Code | Needed to use the four skills. The `pilot` command works without it. |
+| Claude Code | Needed to use the seven skills. The `pilot` command works without it. |
 | Git | For a script install, and for a plugin installed from the repository rather than from your organisation's library. |
 | Operating system | macOS is the tested platform. See the [support matrix](limitations.md#support-matrix). |
 
 ## Install
 
-Browser Pilot installs in one of two ways. Both give the same four skills and the same `pilot` command, and both
+Browser Pilot installs in one of two ways. Both give the same seven skills and the same `pilot` command, and both
 end with the same manual step: loading the extension in the browser.
 
 | | As a Claude Code plugin | With the installer script |
 |---|---|---|
 | Suits | People who use Browser Pilot through Claude Code | Working on Browser Pilot itself, or using `pilot` in a terminal |
 | Where the code comes from | Claude Code installs it, from your organisation's plugin library or from the repository | `git clone` |
-| The skills | Loaded by Claude Code from the plugin, as `/pilot:clone`, `/pilot:scaffold`, `/pilot:flow-sim` and `/pilot:QA` | Linked into `~/.claude/skills/`, as `/clone`, `/scaffold`, `/flow-sim` and `/QA` |
+| The skills | Loaded by Claude Code from the plugin, as `/pilot:clone`, `/pilot:scaffold`, `/pilot:flow-sim`, `/pilot:QA`, `/pilot:rl-env`, `/pilot:rl-tasks` and `/pilot:parity` | Linked into `~/.claude/skills/`, as `/clone`, `/scaffold`, `/flow-sim`, `/QA`, `/rl-env`, `/rl-tasks` and `/parity` |
 | The `pilot` command | Not put on `PATH`. The skills give Claude its full path inside the plugin. | Linked into `~/.local/bin/` |
 | The extension folder to load | `~/.browser-pilot/extension`, a copy that stays where it is when the plugin updates | `extension/` in the repository |
 | Updating | Claude Code updates the plugin | `git pull` |
@@ -97,8 +97,9 @@ The installer:
 
 1. generates a pairing key and stores it, with the port, in `~/.browser-pilot/config.json` (readable by your user
    only), and writes the copy the extension reads to `extension/pilot.config.json` (ignored by git);
-2. links the skills into `~/.claude/skills/` (in folders named `browser-pilot`, `site-scaffold`, `flow-sim` and
-   `qa`), where Claude Code lists them as `/clone`, `/scaffold`, `/flow-sim` and `/QA`;
+2. links the skills into `~/.claude/skills/` (in folders named `browser-pilot`, `site-scaffold`, `flow-sim`,
+   `qa`, `rl-env`, `rl-tasks` and `parity`), where Claude Code lists them as `/clone`, `/scaffold`, `/flow-sim`, `/QA`,
+   `/rl-env`, `/rl-tasks` and `/parity`;
 3. links the `pilot` command into `~/.local/bin/` (creating the folder if needed), and says so when that folder is
    not on your `PATH`. A link left there that leads nowhere, such as one to `bin/pilot` from before the command moved
    to `scripts/pilot`, is replaced;
@@ -112,6 +113,9 @@ skill    /clone linked at /Users/you/.claude/skills/browser-pilot
 skill    /scaffold linked at /Users/you/.claude/skills/site-scaffold
 skill    /flow-sim linked at /Users/you/.claude/skills/flow-sim
 skill    /QA linked at /Users/you/.claude/skills/qa
+skill    /rl-env linked at /Users/you/.claude/skills/rl-env
+skill    /rl-tasks linked at /Users/you/.claude/skills/rl-tasks
+skill    /parity linked at /Users/you/.claude/skills/parity
 command  /Users/you/.local/bin/pilot
 
 One step left, once per browser profile (about 30 seconds):
@@ -212,6 +216,7 @@ Browser Pilot works without configuration. These are the files and settings that
 | `<project>/.pilot/context/context.json` | What pilot saved about that project for later sessions: notes, known controls, a log. See [Saved context](user-guide.md#saved-context-picking-up-where-the-last-session-stopped). |
 | `~/Downloads/pilot/` | The walkthroughs `pilot sim off` writes: one HTML file per simulated flow, with screenshots of the page. Created when the first one is written. |
 | `<project>/.pilot/qa/` | The reports of `pilot qa`: `QA.md`, `qa.json` and the screenshots of each run. |
+| `<project>/.pilot/rl/` | What `pilot rl` writes: recorded tasks with their graders and screens (`tasks/`), replay runs (`runs/`), reports (`reports/`), seed data (`seed/`), exported training data (`datasets/`). |
 | `~/.browser-pilot/contexts.json`, `~/.browser-pilot/context/` | The list of projects that have saved context; the store used outside a project. |
 
 | Environment variable | Effect |
@@ -280,7 +285,8 @@ rm -rf ~/.browser-pilot
 In a script install:
 
 ```bash
-rm ~/.claude/skills/browser-pilot ~/.claude/skills/site-scaffold ~/.claude/skills/flow-sim ~/.claude/skills/qa
+rm ~/.claude/skills/browser-pilot ~/.claude/skills/site-scaffold ~/.claude/skills/flow-sim ~/.claude/skills/qa \
+   ~/.claude/skills/rl-env ~/.claude/skills/rl-tasks ~/.claude/skills/parity
 rm ~/.local/bin/pilot
 rm -rf ~/.browser-pilot
 ```

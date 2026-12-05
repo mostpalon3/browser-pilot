@@ -455,6 +455,89 @@ keep a long simulation signed in, answer the renewal with a recorded one: `pilot
 - `walkthrough  NOT written: …` gives the reason, usually a folder that cannot be written; set
   `BROWSER_PILOT_DOWNLOADS` to another folder.
 
+## RL environment
+
+### `No task is being recorded on this tab. Start one with: pilot rl task start NAME`
+
+`pilot rl task stop` went to another tab than the one the task is recorded on (commands follow the active tab unless
+one is pinned), or the task was already stopped. Give the tab: `pilot rl task stop --tab t2`. A task's recording
+ends with the daemon too (`pilot stop`, a restart after an update): record it again with `--force`.
+
+### `A task is already being recorded on this tab ("…")`
+
+Each tab records one task at a time. Finish it with `pilot rl task stop`, or record the other task in another tab.
+
+### `A task named "…" exists (…)`
+
+Pick another name, or add `--force` to record it again over the old one (its files are replaced).
+
+### `"…" was recorded on … under pilot sim, so its requests were never really sent there`
+
+The task was recorded on the original with the simulation on, and the replay or determinism run was pointed at that
+same origin without `--sim`: it would have sent the task's writes for real. Point it at the clone (`--url
+http://localhost:3000`), add `--sim` to `pilot rl replay`, or `--live` when the original is yours to change.
+
+### A replay step says `no way to find the control again`, or `FAIL` with `No element matches`
+
+The control was found on the original by role and name, by pilot's locator and by its text, and none of them matches
+on this copy: the clone names it differently (a button without text, an icon without `aria-label`) or does not
+have it. Give the clone's control the same accessible name as the original's. A step that typed a password says
+`a secret value was typed here and is not kept`: it cannot be replayed; record the task on the clone with a test
+account.
+
+### `The reset command failed before run N (exit status …)`
+
+`--reset` runs its command with `/bin/sh` in the project folder before every run, and stops at the first non-zero
+exit. Run the command by hand from the project folder to see its error; quote it as one argument
+(`--reset "npm run db:reset"`).
+
+### `pilot rl determinism` still finds differences with `--reset`
+
+A difference with cause `a time or date` or `a random id` that remains with the clock fixed comes from the server
+(a server timestamp, a database id). Make the backend's clock and id generator fixed in its test mode. `a number
+that changes` usually means data left by an earlier run: the reset does not reset everything the task touches.
+
+### `The capture holds no lists in its recorded API answers`
+
+`pilot rl seed` found no list of objects in the GET answers of the capture's `api/calls/`. The capture was made
+without recording the API (`pilot clone` without `--reload`, or a page that renders its data on the server): capture
+again with `pilot clone --reload`, or `pilot site` (which records each route's API).
+
+### `… /api/v2/state answered 404: it needs the environment's key`
+
+In a project that already is an RL environment, the state, grade and API documentation endpoints need the key the
+backend accepts (its `basic_auth` keys). Set it in the shell that runs pilot, as for `grader/runner.py`:
+`AUTH_KEY=… pilot rl replay …`. Without it the database checks are left out of the score and the grader is not run.
+
+### `database  not read: no backend answered at …/api`
+
+Pilot asks only the app's own address + `/api` (the template's frontend proxies it to the backend). The backend is
+not running, or the frontend does not proxy `/api`: start the backend, or name it with `--api http://localhost:8000/api`.
+Addresses that are not on this machine are never asked, unless `--api` is given.
+
+### `WARNING it already rewards the state before anything was done`
+
+The environment's grader gave 1 on the database before the task was done. Either the database was not reset (the
+task was already done by an earlier run: add `--reset "pnpm reset"`), or the grader passes without the task, which
+is a grader defect to report.
+
+### `WARNING the task done through the UI is not fully rewarded`
+
+After the demonstration the environment's grader gave less than 1. Its metadata is printed beside it. The UI may not
+be able to do what the grader checks, or the grader checks a field the UI never sets; compare it with
+`state-diff.json`, which lists what the demonstration changed.
+
+### `env grader "…": the environment has no task "…"`
+
+`--grade` names a folder under `grader/tasks`, `grader/staging` or `grader/mcp` that holds a `grader.py`. Download
+the tasks first (`./tasks.sh` in the template) or check the key.
+
+### `pilot rl check` lists `captured personal data` for a value that is not personal
+
+The values come from the "who am I" answers recorded in the project's captures (fields such as `name`, `email`,
+`id`), so a test account's own name is reported too. Limit the captures it reads with `--kit`, or rename the
+value in the clone; a short id that is not identifying can be left, but say so.
+
 ## Tests
 
 ### `Set BROWSER_BIN to a Chromium-based browser that accepts --load-extension`

@@ -382,7 +382,7 @@ export function mapKit(kitDir, p) {
 function common(a, b) { const x = a.split('/'), y = b.split('/'); let n = 0; while (n < x.length && n < y.length && x[n] === y[n]) n++; return n; }
 
 // ---- live API parity ------------------------------------------------------------------------------------------
-function diffShape(want, got, at = '', out = [], depth = 0) {
+export function diffShape(want, got, at = '', out = [], depth = 0) {
   const ty = (v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
   if (out.length > 60 || depth > 8) return out;
   const a = ty(want), b = ty(got);
@@ -466,7 +466,7 @@ export function accountValues(kitDir) {
   const out = new Map(), dir = path.join(kitDir, 'api', 'calls');
   let names = []; try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).slice(0, 400); } catch { return out; }
   for (const f of names) {
-    if (!WHOAMI.test(f)) continue;
+    if (!WHOAMI.test(f.replace(/\.json$/, '').replace(/-/g, '/'))) continue;   // 002-GET-api-me.json is GET /api/me
     const call = safeJson(read(path.join(dir, f)));
     if (!call || !call.request || !call.response || !/^GET$/i.test(call.request.method || 'GET')) continue;
     let p = ''; try { p = new URL(call.request.url).pathname; } catch { continue; }

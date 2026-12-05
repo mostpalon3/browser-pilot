@@ -99,6 +99,28 @@ QA (check a page of the app in this codebase, measure what is wrong, prove each 
                                    boxed screenshots to .pilot/qa/; the next run of the same page lists what was fixed.
       --links 40 (same-site links fetched; 0: none. Links that could end the session are never fetched)  --out DIR  --json
 
+RL ENVIRONMENT (a clone an agent can be trained and graded in; reports in .pilot/rl/. Skills: rl-env, rl-tasks, parity)
+  pilot rl                         where the environment stands: each step with its last result, and the next one
+  pilot rl task start NAME [--instruction TEXT] [--force]   record a task on the target tab: each pilot action is a
+                                   step, the requests it sends are what it should change (under pilot sim on: held)
+  pilot rl task stop | list        stop writes TASK.md, task.json, grader.json and a screen per step
+  pilot rl replay TASK --url BASE [--sim] [--freeze]   the task on BASE in a background tab, graded by grader.json
+  pilot rl export TASK [--out FILE]   observation / action pairs as JSONL (screenshot path, page as text, action)
+  pilot rl parity TASK --local URL [--live URL] [--sim]   the task on the original (always simulated) and the clone,
+                                   compared step by step: address, title, texts, requests and bodies, gated controls
+  pilot rl states KIT|SITE --local URL   each UI state captured from the original, tried on the clone
+  pilot rl drift KIT|SITE [--max N]   the original now against its capture, write guard on: API shapes, controls
+  pilot rl check URL [--pages N] [--paths A,B] [--kit KIT] [--repo DIR]   the running clone and its code: personal
+                                   data from the capture, links out, data-bp-* attributes, words like "clone" or "mock"
+  pilot rl consistency URL [--pages N] [--paths A,B]   labelled numbers that differ between pages
+  pilot rl seed KIT|SITE [--count 20] [--seed 1] [--out DIR]   made-up records shaped like the recorded lists
+  pilot rl determinism TASK --url BASE [--runs 3] [--reset CMD] [--no-freeze]   the task several times (clock and
+                                   random seed fixed; CMD run in a shell before each run): what is not repeatable
+  pilot rl … in an existing RL environment (a project with grader/core.py): tasks, replays and determinism also
+                                   compare the database (/api/v2/state; AUTH_KEY in the shell); task start / replay --grade KEY
+                                   run its own grader before and after; check looks for the words its rules forbid on the pages
+                                   and in /api/openapi.json. --api URL names its backend, --no-state leaves the database alone
+
 SAVED CONTEXT (what pilot already knows about this project, kept on disk for every later session)
   pilot context                    the briefing: captures and their check results, notes, pages acted on, what was done
                                    last. Run it first in a new session instead of exploring .pilot/ by hand.
@@ -233,7 +255,7 @@ async function ensureDaemon() {
 async function rpc(args) {
   await ensureDaemon();
   let final = null;
-  await request('/rpc', { method: 'POST', body: { argv: args, cwd: process.cwd(), env: { tab: process.env.PILOT_TAB || undefined, browser: process.env.PILOT_BROWSER || undefined } }, onLine: (m) => { if (m.log !== undefined) process.stderr.write(m.log + '\n'); else final = m; } });
+  await request('/rpc', { method: 'POST', body: { argv: args, cwd: process.cwd(), env: { tab: process.env.PILOT_TAB || undefined, browser: process.env.PILOT_BROWSER || undefined, authKey: args[0] === 'rl' ? process.env.AUTH_KEY || undefined : undefined } }, onLine: (m) => { if (m.log !== undefined) process.stderr.write(m.log + '\n'); else final = m; } });
   if (!final) throw new Error('The daemon closed the connection before answering. See ' + LOG);
   if (!final.ok) { process.stderr.write('error: ' + final.error + '\n'); if (final.stack) process.stderr.write(final.stack + '\n'); process.exit(1); }
   if (final.out !== undefined && final.out !== null) process.stdout.write((typeof final.out === 'string' ? final.out : JSON.stringify(final.out, null, 2)) + '\n');
@@ -249,9 +271,9 @@ async function setup() {
   if (PLUGIN) notes.push(`plugin   skills come from the Claude Code plugin; the command is ${run}`);
   // Otherwise make the skills visible to Claude Code and put `pilot` on PATH (plain symlinks back to this folder).
   const skills = path.join(os.homedir(), '.claude', 'skills');
-  // The command a skill gets is the `name:` in its SKILL.md (/clone, /scaffold, /flow-sim, /QA); the link folders keep the
+  // The command a skill gets is the `name:` in its SKILL.md (/clone, /scaffold, /flow-sim, /QA, /rl-env, /rl-tasks, /parity); the link folders keep the
   // names earlier installs used, so updating does not leave a second link to the same skill.
-  if (!PLUGIN && !ROOT.startsWith(skills)) for (const [dir, target, cmd] of [['browser-pilot', ROOT, 'clone'], ['site-scaffold', path.join(ROOT, 'skills', 'site-scaffold'), 'scaffold'], ['flow-sim', path.join(ROOT, 'skills', 'flow-sim'), 'flow-sim'], ['qa', path.join(ROOT, 'skills', 'qa'), 'QA']]) {
+  if (!PLUGIN && !ROOT.startsWith(skills)) for (const [dir, target, cmd] of [['browser-pilot', ROOT, 'clone'], ['site-scaffold', path.join(ROOT, 'skills', 'site-scaffold'), 'scaffold'], ['flow-sim', path.join(ROOT, 'skills', 'flow-sim'), 'flow-sim'], ['qa', path.join(ROOT, 'skills', 'qa'), 'QA'], ['rl-env', path.join(ROOT, 'skills', 'rl-env'), 'rl-env'], ['rl-tasks', path.join(ROOT, 'skills', 'rl-tasks'), 'rl-tasks'], ['parity', path.join(ROOT, 'skills', 'parity'), 'parity']]) {
     const link = path.join(skills, dir);
     try {
       ensureDir(skills);
