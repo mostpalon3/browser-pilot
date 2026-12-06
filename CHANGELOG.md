@@ -15,6 +15,12 @@ the browser's extensions page in every profile.
   `claude plugin install pilot@browser-pilot` installed 0.5.0 with its seven skills in a throwaway Claude Code 2.1.337
   configuration, and its `pilot` ran; `docs/limitations.md` says so and keeps setup from that install as not exercised.
 
+### Removed
+
+- **A stray Playwright MCP console log.** `.playwright-mcp/console-2026-12-06T09-25-04-844Z.log` (one browser
+  warning, committed in d972774) is no longer in the repository, and `.gitignore` now ignores `.playwright-mcp/`, the
+  folder where the Playwright MCP server writes console logs of the pages it opens, so none are committed again.
+
 ## [0.5.0] - 2026-12-05
 
 Version 0.5.0 of the extension (its code changed since 0.4.1). **Reload the extension** (extensions page → Browser

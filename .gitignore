@@ -8,3 +8,5 @@ node_modules/
 .DS_Store
 # local test environments generated next to the tool: not part of the skill
 rl_test/
+# console logs the Playwright MCP server writes into the folder it is started from
+.playwright-mcp/
