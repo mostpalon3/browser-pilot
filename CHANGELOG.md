@@ -9,6 +9,8 @@ the browser's extensions page in every profile.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-07
+
 ### Changed
 
 - **The simulation walkthrough embeds each screen as the real page, not a screenshot.** `pilot sim off` and
