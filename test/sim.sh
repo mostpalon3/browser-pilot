@@ -95,6 +95,9 @@ check "… and commands stay on it while another tab is active" "$("$PILOT" eval
 "$PILOT" sim rule 're:/quotes/estimate$' --body '{"total":42}' >/dev/null 2>&1; w0=$(sent)
 check "a rule's answer reaches a cross-origin request (its preflight is left alone)" "$("$PILOT" eval 'quote()' 2>&1)" '^200$'
 check "… and that request was not sent"                     "writes=$(( $(sent) - w0 ))" '^writes=0$'
+"$PILOT" eval 'notice()' >/dev/null 2>&1; sleep 1; out=$("$PILOT" sim log --all 2>&1)
+check "a text method called on a JSON answer is named as the shape the page wanted" "$out" "the page used the answer as text, not as a JSON object \\(it called \\.replace on it\\): answer with text, pilot sim rule 'POST /api/notice'"
+check "… and is not reported as a missing field"            "$(echo "$out" | grep -c 'looked for, not in the answer: replace')" '^0$'
 "$PILOT" sim unrule all >/dev/null 2>&1
 out=$("$PILOT" sim rule 're:/quotes/estimate$' --send-to-server 2>&1)
 check "a send-to-server rule says what happens to storage"  "$out" 'pilot sim off --restore'
@@ -135,7 +138,8 @@ out=$("$PILOT" sim off --name checkout 2>&1)
 check "sim off writes the walkthrough of the flow"          "$out" 'walkthrough +.*/Downloads/pilot/127-0-0-1-[0-9]+-checkout-[0-9-]+\.html'
 file=$(echo "$out" | sed -n 's/^walkthrough *\(.*\.html\)$/\1/p')
 check "it is in pilot's Downloads folder (here the isolated home's)" "$file" "^$BROWSER_PILOT_HOME/Downloads/pilot/"
-check "the card number typed during the flow is not in it" "found=$(sed -E 's#data:image/jpeg;base64,[A-Za-z0-9+/=]+##g' "$file" | grep -c '4242' || true)" '^found=0$'
+check "the card number typed during the flow is not in it" "found=$(sed -E 's#data:[a-zA-Z0-9/.+-]+;base64,[A-Za-z0-9+/=]+##g' "$file" | grep -c '4242' || true)" '^found=0$'
+check "each screen is embedded as the page's own HTML, not an image" "$(grep -c '\"html\":\"' "$file" || true)" '^1$'
 check "… the step shows that a value was typed, hidden"    "$(grep -o 'Fill [^"]*' "$file" | head -1)" 'Fill .*••••'
 WP=$((SP + 3))
 node -e "const h=require('http'),f=require('fs'),p=require('path'),d=process.argv[1];h.createServer((q,r)=>{const x=p.join(d,decodeURIComponent(q.url.split('?')[0]));if(!x.startsWith(d)||!f.existsSync(x)||f.statSync(x).isDirectory()){r.writeHead(404);return r.end()}r.writeHead(200,{'content-type':'text/html; charset=utf-8'});f.createReadStream(x).pipe(r)}).listen(+process.argv[2],'127.0.0.1')" "$(dirname "$file")" $WP >/dev/null 2>&1 & WALK_PID=$!; disown $WALK_PID 2>/dev/null || true

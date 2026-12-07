@@ -1,11 +1,14 @@
 // Walkthrough of a simulated flow. While `pilot sim` is on for a tab, every drive action on it is kept as a step: the
 // screen it was taken on, where it landed and what it set off. `pilot sim off` (and `pilot sim walkthrough`) write the
 // steps as ONE self-contained HTML file that is clicked through like the app itself, into ~/Downloads/pilot/.
-// Typed secrets (passwords, card numbers, codes) never reach the file; the screenshots are the page as it looked.
+// Each screen is the real page: its DOM and styles are serialized and every reference inlined (src/snapshot.mjs), so
+// the screen can be scrolled and poked at offline, not just looked at. A screen that cannot be serialized falls back
+// to a screenshot. Typed secrets (passwords, card numbers, codes) never reach the file.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ISOLATED, HOME, ensureDir, slugify } from './util.mjs';
+import { makeInliner, SECRET_FIELD, looksSecret } from './snapshot.mjs';
 
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(2, 15);
 const pathOf = (u) => { try { const x = new URL(u); return x.pathname + x.search; } catch { return String(u || ''); } };
@@ -17,18 +20,21 @@ export function walkDir() {
 }
 export const walkDirShown = () => walkDir().replace(os.homedir(), '~');
 
-// A value typed into one of these, or one that looks like a card or account number, is shown as dots.
-const SECRET_FIELD = /pass|card|\bcc\b|cc-|cvv|cvc|csc|security code|expir|otp|one[- ]time|verification code|\bssn\b|social security|\bpin\b|iban|account (number|no)|routing|sort code|secret|token/i;
-const secretValue = (v) => /^[\d\s-]{12,}$/.test(String(v).trim());
+// A value typed into a field that SECRET_FIELD matches, or one that looks like a card or account number, is shown as
+// dots. SECRET_FIELD and looksSecret come from src/snapshot.mjs so the label and the embedded page agree on what is a secret.
+const secretValue = looksSecret;
 const q = (s, n = 48) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return '“' + (s.length > n ? s.slice(0, n - 1) + '…' : s) + '”'; };
 
-/** The viewport as the user sees it (pilot's pointer hidden), JPEG so that a long flow stays a few megabytes. */
+/** The viewport as the user sees it (pilot's pointer hidden), JPEG so a screen kept as a fallback stays small. */
 async function grab(s) {
   if (s.pointerShown) { await s.call('cursorHide').catch(() => {}); s.pointerShown = false; }
   const info = await s.call('info');
   const r = await s.send('Page.captureScreenshot', { format: 'jpeg', quality: 80, captureBeyondViewport: true, clip: { x: info.scrollX, y: info.scrollY, width: info.vw, height: info.vh, scale: 1 / (info.dpr || 1) } }, { timeout: 30000 });
   return { img: 'data:image/jpeg;base64,' + r.data, url: info.url, title: info.title, vw: info.vw, vh: info.vh };
 }
+
+/** The page's own HTML, every external reference still tokenised; inlined later (write time) so steps stay cheap. */
+async function serializeDoc(s) { try { return await s.callMs(60000, 'serialize', { dropData: true }); } catch { return null; } }
 
 function label(kind, p, x) {
   const who = p ? (p.name ? q(p.name) : p.role || p.tag || 'the element') : '';
@@ -64,8 +70,9 @@ export async function walkStep(s, kind, p, extra = {}) {
   if (!w) return;
   try {
     const shot = await grab(s);
+    const ser = await serializeDoc(s);
     const box = p && p.box && p.box[2] > 0 && p.box[3] > 0 ? p.box : null;
-    w.steps.push({ kind, label: label(kind, p, extra), box, screen: shot, logStart: sim.log.length, t: Date.now() });
+    w.steps.push({ kind, label: label(kind, p, extra), box, screen: shot, ser, logStart: sim.log.length, t: Date.now() });
   } catch (e) { w.errors = (w.errors || 0) + 1; }
 }
 
@@ -79,12 +86,20 @@ const reqLine = (e) => `${e.method} ${pathOf(e.path || e.url).slice(0, 90)}${e.o
 export async function writeWalkthrough(s, sim, { name, out } = {}) {
   const w = sim && sim.walk;
   if (!w || !w.steps.length) return null;
-  const last = await grab(s);
+  const last = await grab(s), lastSer = await serializeDoc(s);
   const steps = w.steps, host = (() => { try { return new URL(steps[0].screen.url).host; } catch { return 'page'; } })();
   const title = name || w.name || `${steps[0].screen.title || host}`;
+  // Each screen becomes the real page inlined to one HTML string; a screen that could not be serialized keeps its image.
+  const inl = makeInliner(s);
+  const shots = [...steps.map((st) => ({ shot: st.screen, ser: st.ser })), { shot: last, ser: lastSer }];
+  const screens = [];
+  for (const f of shots) {
+    const html = f.ser ? await inl.snapshot(f.ser).catch(() => null) : null;
+    screens.push({ html: html || null, img: html ? null : f.shot.img, url: f.shot.url, path: pathOf(f.shot.url), title: f.shot.title, vw: f.shot.vw, vh: f.shot.vh });
+  }
   const data = {
     title, host, start: steps[0].screen.url, captured: new Date().toISOString(),
-    screens: [...steps.map((st) => st.screen), last].map((x) => ({ img: x.img, url: x.url, path: pathOf(x.url), title: x.title, vw: x.vw, vh: x.vh })),
+    screens,
     steps: steps.map((st, i) => ({
       kind: st.kind, label: st.label, box: st.box,
       requests: sim.log.slice(st.logStart, i + 1 < steps.length ? steps[i + 1].logStart : sim.log.length).filter(answered).slice(0, 12).map(reqLine),
@@ -111,11 +126,12 @@ function page(data) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(data.title)} · walkthrough</title>
-<!-- Written by Browser Pilot (pilot sim). Screenshots of a signed-in page: keep this file private. -->
+<!-- Written by Browser Pilot (pilot sim). Each screen is the signed-in page's own HTML, inlined: keep this file private. -->
 <style>
 :root{--bg:#f5f4f0;--panel:#fff;--ink:#1c1b19;--mute:#6a6860;--line:#e2e0d9;--accent:#c2410c;--soft:rgba(194,65,12,.14);--chip:#f1efe8}
 @media (prefers-color-scheme:dark){:root{--bg:#141413;--panel:#1d1c1a;--ink:#ecebe5;--mute:#a19f96;--line:#34332f;--accent:#fb923c;--soft:rgba(251,146,60,.2);--chip:#262522}}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:12px 20px;background:var(--panel);border-bottom:1px solid var(--line)}
 header h1{margin:0;font-size:16px;font-weight:650}
@@ -124,12 +140,14 @@ header .meta{color:var(--mute);font-size:12.5px;overflow-wrap:anywhere}
 main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;padding:20px;max-width:1720px;margin:0 auto}
 @media (max-width:960px){main{grid-template-columns:minmax(0,1fr);padding:16px}.badge{margin-left:0}}
 .frame{position:relative;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.07)}
+.stage{position:relative;width:100%;overflow:hidden}
+.stage iframe{display:block;border:0;background:#fff;transform-origin:top left}
 .frame img{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none}
-.hot{position:absolute;padding:0;border:2px solid var(--accent);border-radius:6px;background:var(--soft);cursor:pointer;animation:pulse 1.8s ease-in-out infinite}
+.hot{position:absolute;z-index:2;padding:0;border:2px solid var(--accent);border-radius:6px;background:var(--soft);cursor:pointer;animation:pulse 1.8s ease-in-out infinite}
 .hot:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 0 var(--soft)}50%{box-shadow:0 0 0 9px var(--soft)}}
 .frame.quiet .hot{opacity:0;animation:none}.frame.quiet.flash .hot{opacity:1}
-.go{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);max-width:calc(100% - 32px);border:0;border-radius:999px;padding:9px 16px;background:var(--accent);color:#fff;font:inherit;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.25);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.go{position:absolute;z-index:2;left:50%;bottom:16px;transform:translateX(-50%);max-width:calc(100% - 32px);border:0;border-radius:999px;padding:9px 16px;background:var(--accent);color:#fff;font:inherit;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.25);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .go.end{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
 .bar{display:flex;align-items:center;gap:10px;margin-top:12px}
 .bar .what{flex:1;min-width:0}
@@ -158,7 +176,7 @@ kbd{font:11px ui-monospace,Menlo,monospace;border:1px solid var(--line);border-r
 </header>
 <main>
   <section>
-    <div class="frame quiet" id="frame"><img id="img" alt=""></div>
+    <div class="frame quiet" id="frame"><div class="stage" id="stage"><iframe id="doc" title="screen" sandbox referrerpolicy="no-referrer" hidden></iframe><img id="img" alt="" hidden></div></div>
     <div class="bar">
       <button class="nav" id="prev" aria-label="Previous screen">◀ Back</button>
       <div class="what" aria-live="polite"><b id="count"></b><span id="what"></span></div>
@@ -170,23 +188,32 @@ kbd{font:11px ui-monospace,Menlo,monospace;border:1px solid var(--line);border-r
     <ol id="list"></ol>
     <h2 id="reqh">Requests at this step</h2>
     <div class="reqs" id="reqs"></div>
-    <p class="hint">Click the highlighted control to go on, or use <kbd>←</kbd> <kbd>→</kbd>. <kbd>H</kbd> shows or hides the highlight.</p>
+    <p class="hint">Each screen is the real page: scroll it and poke at it. Click the highlighted control to go on, or use <kbd>←</kbd> <kbd>→</kbd>. <kbd>H</kbd> shows or hides the highlight.</p>
   </aside>
 </main>
 <script type="application/json" id="bp-walk">${json}</script>
 <script>
 (() => {
   const D = JSON.parse(document.getElementById('bp-walk').textContent), N = D.steps.length;
-  const $ = (id) => document.getElementById(id), frame = $('frame'), img = $('img');
+  const $ = (id) => document.getElementById(id), frame = $('frame'), stage = $('stage'), doc = $('doc'), img = $('img');
   let at = 0;
   $('ttl').textContent = D.title;
   $('meta').textContent = D.host + ' · ' + new Date(D.captured).toLocaleString() + ' · ' + N + ' step' + (N === 1 ? '' : 's');
   $('badge').textContent = D.simulated ? 'Simulated: ' + D.simulated + ' request' + (D.simulated === 1 ? '' : 's') + ' answered in the browser, nothing sent' : 'Recorded under pilot sim';
   D.steps.forEach((st, i) => { const li = document.createElement('li'), b = document.createElement('button'); b.textContent = st.label; b.onclick = () => show(i); li.appendChild(b); $('list').appendChild(li); });
+  // Lay the current screen out: the real page in a scaled iframe, else the fallback screenshot.
+  function fit() {
+    const sc = D.screens[at]; if (!sc) return;
+    if (sc.html != null) { const scale = (stage.clientWidth || frame.clientWidth) / sc.vw; doc.style.width = sc.vw + 'px'; doc.style.height = sc.vh + 'px'; doc.style.transform = 'scale(' + scale + ')'; stage.style.height = Math.round(sc.vh * scale) + 'px'; }
+    else { doc.style.transform = ''; stage.style.height = ''; }
+  }
+  addEventListener('resize', fit);
   function show(i) {
     at = Math.max(0, Math.min(N, i));
     const sc = D.screens[at], st = D.steps[at];
-    img.src = sc.img; img.alt = 'Screen ' + (at + 1) + ': ' + (sc.title || sc.path);
+    if (sc.html != null) { img.hidden = true; doc.hidden = false; doc.srcdoc = sc.html; }
+    else { doc.hidden = true; img.hidden = false; img.src = sc.img; img.alt = 'Screen ' + (at + 1) + ': ' + (sc.title || sc.path); }
+    fit();
     frame.querySelectorAll('.hot,.go').forEach((e) => e.remove());
     if (st && st.box) {
       const [x, y, w, h] = st.box, pad = Math.max(0, (24 - Math.min(w, h)) / 2), hot = document.createElement('button');

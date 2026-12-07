@@ -106,7 +106,8 @@ Each held request is reported with the source of its answer (the server's own ea
 of the same kind, the fields a GraphQL mutation asks for, or a placeholder marked as one) and with the fields the
 page read from it. Read [what the simulation guarantees](security.md#simulation-guarantees) before relying on it,
 and check `pilot sim status` before clicking anything that pays, submits or deletes. The walkthrough that
-`pilot sim off` writes is one HTML file: open it and click through the screens the flow went through.
+`pilot sim off` writes is one self-contained HTML file in which each screen is the real page, inlined: open it and
+click through the screens the flow went through, scrolling and poking at each one.
 
 ## 6. Driving the browser directly
 

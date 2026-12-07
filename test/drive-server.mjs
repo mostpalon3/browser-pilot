@@ -35,7 +35,7 @@ body{font:15px system-ui;margin:24px;width:900px} section{margin:14px 0;padding:
 <section><div id="track"><div id="knob"></div></div> <span id="val">0</span></section>
 <section><div class="zone" id="todo"><div class="card" draggable="true" id="c1">Write tests</div></div><div class="zone" id="done"></div></section>
 <section><button id="al">Show alert</button> <button id="cf">Delete account</button> <button id="pr">Rename</button> <span id="dlg"></span></section>
-<section><a id="away" href="http://localhost:${PORT}/elsewhere">Partner site</a></section>
+<section><a id="away" href="http://localhost:${PORT}/elsewhere">Partner site</a> <a id="gated" href="/step/5" onclick="return false">Step 5</a></section>
 <section><form id="f" novalidate>
   <label>Email <input name="email" type="email" required id="email"></label> <span class="err" id="eEmail"></span><br>
   <label>Age <input name="age" type="number" min="18" max="99" id="age"></label> <span class="err" id="eAge"></span><br>

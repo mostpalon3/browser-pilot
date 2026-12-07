@@ -317,12 +317,18 @@ The simulation (`src/sim.mjs`) adds three things to plain interception:
 Identifiers minted by a simulated answer are remembered. A later request that carries one is answered in the
 browser too, and a minted value found in a request header is removed before a read is sent.
 
-**The walkthrough** (`src/walkthrough.mjs`). While a simulation is on, each drive command on its tab calls
-`walkStep` just before it sends its input: a JPEG of the viewport (pilot's pointer hidden), the control's box in
-viewport pixels, a label (typed secrets replaced by dots) and the position in the simulation's log. The steps live in
-memory on the simulation object. `pilot sim off` and `pilot sim walkthrough` add the screen showing at that moment
-and write one HTML file with the data embedded as JSON and a small viewer script: no network access, nothing loaded
-from elsewhere. A simulation that ends any other way (daemon stopped, idle limit) writes no walkthrough.
+**The walkthrough** (`src/walkthrough.mjs`, `src/snapshot.mjs`). While a simulation is on, each drive command on its
+tab calls `walkStep` just before it sends its input: the page serialized to tokenised HTML (the serializer in
+`src/page/lib.js`, used by cloning), a JPEG of the viewport as a fallback, the control's box in viewport pixels, a
+label (typed secrets replaced by dots) and the position in the simulation's log. The steps live in memory on the
+simulation object. `pilot sim off` and `pilot sim walkthrough` add the screen showing at that moment and write one
+HTML file. At write time `src/snapshot.mjs` turns each step's serialized page into a single self-contained HTML
+string: every external reference is fetched through the user's own browser session (the `Assets` pipeline's
+`fetchRaw`) and inlined as a data URI, stylesheets' own `url()` references inlined recursively, child frames inlined
+as `data:` documents, and secret field values blanked. The screens (real HTML, each rendered in a sandboxed iframe by
+the viewer; a screen that failed to serialize keeps its JPEG) and the steps are embedded as JSON with a small viewer
+script: no network access, nothing loaded from elsewhere. A simulation that ends any other way (daemon stopped, idle
+limit) writes no walkthrough.
 
 ## QA sweep
 
@@ -411,7 +417,8 @@ width is marked with a box and a number per finding (`png.mjs` encodes it; the d
 | `src/scaffold.mjs`, `src/emit.mjs` | Generating code from the intermediate representation |
 | `src/sim.mjs`, `src/simcmd.mjs`, `src/simlib.mjs` | The simulation engine, its commands, and pure helpers |
 | `src/png.mjs` | PNG decode, encode, stitch, crop and diff |
-| `src/walkthrough.mjs` | The steps of a simulated flow and the click-through HTML file they are written as; `walkStep` also hands each step to a task being recorded (`pilot rl`) |
+| `src/walkthrough.mjs` | The steps of a simulated flow and the click-through HTML file they are written as (each screen the real page, inlined by `src/snapshot.mjs`); `walkStep` also hands each step to a task being recorded (`pilot rl`) |
+| `src/snapshot.mjs` | Turns one serialized page into a single self-contained HTML string: fetches every reference through the browser session and inlines it as a data URI, inlines child frames, and blanks secret field values. Used by the walkthrough |
 | `src/qa.mjs` | `pilot qa`: the sweep at each width, console, network and link findings, the marked screenshots, the comparison with the previous run |
 | `src/page/qa.js` | In-page part of `pilot qa`: layout, text, image, control, contrast and document checks; the page's own links |
 | `src/rl.mjs` | `pilot rl`: recording tasks (through `walkStep`), graders, replay in background tabs, parity, determinism, states coverage, drift, the readiness check, consistency, export, status |

@@ -425,8 +425,15 @@ async function effectEnd(s, began) {
   const ch = await s.call('diffEnd', !s.stateMark && !s.state.flow && !s.state.sim).catch(() => null);
   if (!ch || ch.navigated) return '';
   const mv = (ch.moved || []).map((m) => `moved: ${m.tag}${m.kids > 1 ? ` (${m.kids} items)` : ''} by ${m.dx},${m.dy}`);
-  if (!ch.count && !ch.added.length && !ch.removed.length) return mv.length ? '\n' + mv.join('\n') : '\nnothing visible changed';
+  // the page's own click handler cancelled a real link (a step menu that only works when opened, a "save first" guard):
+  // said whether or not something else on the page changed with the click
+  const stopped = ch.stopped ? `the page's own click handler stopped this link (it leads to ${String(ch.stopped).slice(0, 200)}; \`pilot goto\` opens that address)` : '';
+  if (!ch.count && !ch.added.length && !ch.removed.length) {
+    if (mv.length) return '\n' + [...mv, ...(stopped ? [stopped] : [])].join('\n');   // as before: a move is a change
+    return '\n' + (stopped ? `nothing visible changed: ${stopped}` : 'nothing visible changed');
+  }
   const L = [...mv];
+  if (stopped) L.push(stopped);
   if (ch.dialog) L.push(`dialog open: "${ch.dialog}"`);
   for (const r of ch.roots) L.push(`appeared: ${r.tag}${r.role ? '[' + r.role + ']' : ''} ${r.box[2]}×${r.box[3]} at ${r.box[0]},${r.box[1]}${r.text ? ` · "${r.text}"` : ''}`);
   if (!ch.roots.length && ch.added.length) L.push(`new text: ${ch.added.map((x) => `"${x.slice(0, 60)}"`).join(', ')}`);

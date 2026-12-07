@@ -246,6 +246,9 @@ sim #3  POST /api/payments
 ```
 
 - `pilot sim values status` lists the literal values the site's own code compares `.status` with.
+- `the page used the answer as text, not as a JSON object (it called .replace on it)` means the client expects a
+  string, often an HTML snippet that a server-rendered app writes into the page: answer with text
+  (`pilot sim rule 'POST /save' --body '…'`). `as a list` means a JSON array (`--body '[]'`).
 - `pilot sim log 3` shows the full request and answer of entry 3.
 - `pilot sim rule 'POST /api/payments' --set status=succeeded` changes the answer; repeat the step.
 - `pilot sim rule 'POST /api/payments' --status 402 --body '{"error":"card_declined"}'` gives the failure path.
@@ -278,12 +281,17 @@ A kit captured under simulation carries `sim/SIM.md`, listing every simulated an
 
 ### The walkthrough: the flow as a file to click through
 
-Everything pilot does on the simulated tab is kept as a step, with a screenshot of the screen it was done on.
-`pilot sim off` writes the steps as one HTML file in `~/Downloads/pilot/`, for example
+Everything pilot does on the simulated tab is kept as a step, with the screen it was done on. `pilot sim off` writes
+the steps as one HTML file in `~/Downloads/pilot/`, for example
 `~/Downloads/pilot/shop-example-com-after-payment-261203-104512.html`. Open it in any browser: the first screen
 shows the control that was used highlighted; click it (or press `→`) and the next screen comes up, the way the app
 went, until the screen the flow ended on. The side panel lists the steps and, for each, the requests it set off and
 how they were answered ("not sent, answered here → 200 · sibling: shaped like GET /api/payments/:id").
+
+Each screen is the real page, not a picture of it. Its HTML and styles are captured and every reference (stylesheet,
+image, font, child frame) is inlined into the file, so each screen renders and can be scrolled and poked at with the
+file open offline. A screen that could not be serialized falls back to a screenshot of the viewport. Because the whole
+page is embedded, a style-heavy app makes a large file (tens of MB for a few screens).
 
 ```bash
 pilot sim on
@@ -293,8 +301,10 @@ pilot sim off --name "after payment"        # → walkthrough  ~/Downloads/pilot
 ```
 
 - `pilot sim walkthrough NAME` writes it without ending the simulation; `--no-walkthrough` skips it.
-- Typed passwords, card numbers and codes appear in it as `••••`. The screenshots show the page as it was, so the
-  file is as private as any capture: share it only with people who may see that account.
+- A value typed into a field that looks like a password, card, security code, SSN, government ID, PIN, account or
+  routing number, secret or token is blanked in the embedded page and shown as `••••` in the step label. The page's
+  own prefilled content (names, addresses) is embedded as it stood, so the file is as private as any capture: share
+  it only with people who may see that account.
 - Only what pilot did is in it: not clicks made by hand in the browser, and not hovering.
 
 ## Workflow D: QA a page and fix it

@@ -121,14 +121,24 @@
 
   // What one action changed on screen, without disturbing a comparison that is already running (explore, sim).
   let held = null;
-  bp.diffBegin = () => { held = { visSet: bp.visSet, visList: bp.visList, visText: bp.visText, visBox: bp.visBox, textSet: bp.textSet, visUrl: bp.visUrl, stateRoots: bp.stateRoots }; bp.markVisible(); return true; };
+  // A click on a real link (not "#" or javascript:) that the page's own handler cancelled: listened for at the window,
+  // after the page's handlers, so that "nothing visible changed" can say why and where the link leads.
+  let linkClick = null;
+  const onLinkClick = (ev) => {
+    const a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+    if (!a || /^\s*(#|javascript:)/i.test(a.getAttribute('href') || '')) return;
+    linkClick = { href: a.href, prevented: ev.defaultPrevented };
+  };
+  bp.diffBegin = () => { held = { visSet: bp.visSet, visList: bp.visList, visText: bp.visText, visBox: bp.visBox, textSet: bp.textSet, visUrl: bp.visUrl, stateRoots: bp.stateRoots }; bp.markVisible(); linkClick = null; removeEventListener('click', onLinkClick); addEventListener('click', onLinkClick); return true; };
   /** keep: leave the "before" of this action in place, so `pilot state save` can still tell what the action revealed. */
   bp.diffEnd = (keep) => {
     if (!held) return null;
+    removeEventListener('click', onLinkClick);
     let ch = null; try { ch = bp.changes(); } catch (e) {}
-    if (keep) { const roots = bp.stateRoots; held = null; bp.stateRoots = roots; return ch && { count: ch.count, navigated: ch.navigated, dialog: ch.dialog, moved: ch.moved.slice(0, 2), roots: ch.roots.slice(0, 3).map((r) => ({ tag: r.tag, role: r.role, box: r.box, text: cut(r.text, 90), nodes: r.nodes })), added: ch.added.slice(0, 6), removed: ch.removed.slice(0, 4) }; }
+    if (ch && linkClick && linkClick.prevented) ch.stopped = linkClick.href;
+    if (keep) { const roots = bp.stateRoots; held = null; bp.stateRoots = roots; return ch && { count: ch.count, navigated: ch.navigated, dialog: ch.dialog, stopped: ch.stopped, moved: ch.moved.slice(0, 2), roots: ch.roots.slice(0, 3).map((r) => ({ tag: r.tag, role: r.role, box: r.box, text: cut(r.text, 90), nodes: r.nodes })), added: ch.added.slice(0, 6), removed: ch.removed.slice(0, 4) }; }
     bp.visSet = held.visSet; bp.visList = held.visList; bp.visText = held.visText; bp.visBox = held.visBox; bp.textSet = held.textSet; bp.visUrl = held.visUrl; bp.stateRoots = held.stateRoots; held = null;
-    return ch && { count: ch.count, navigated: ch.navigated, dialog: ch.dialog, moved: ch.moved.slice(0, 2), roots: ch.roots.slice(0, 3).map((r) => ({ tag: r.tag, role: r.role, box: r.box, text: cut(r.text, 90), nodes: r.nodes })), added: ch.added.slice(0, 6), removed: ch.removed.slice(0, 4) };
+    return ch && { count: ch.count, navigated: ch.navigated, dialog: ch.dialog, stopped: ch.stopped, moved: ch.moved.slice(0, 2), roots: ch.roots.slice(0, 3).map((r) => ({ tag: r.tag, role: r.role, box: r.box, text: cut(r.text, 90), nodes: r.nodes })), added: ch.added.slice(0, 6), removed: ch.removed.slice(0, 4) };
   };
 
   const ownText = (el) => { let t = ''; for (const n of el.childNodes) if (n.nodeType === 3) t += n.nodeValue; return norm(t); };

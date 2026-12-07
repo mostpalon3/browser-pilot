@@ -68,6 +68,10 @@ case, with the data shaped from evidence, never the real data. Say so when it ma
    - `looked for, not in the answer: …` are fields the page reached for and did not find. `page error right
      after: …` is what broke, unless it is marked `(a network failure, not this answer …)`: then another request
      failed at that moment (often one the browser's content blocker stopped), not the simulated answer.
+   - `the page used the answer as text, not as a JSON object (it called .replace on it)`: the client formats the
+     answer as a string (often an HTML snippet a server-rendered app writes into the page). Answer with text,
+     `--body '…'`; when the client code does not show what the text says, the least that is not invented is a
+     single space. `as a list` means it wanted a JSON array: `--body '[]'`.
    - `pilot sim values status` lists the literal values the site's own code compares `.status` with
      (`"succeeded"`, `"requires_action"` …). Pick from that list.
    - `pilot sim log 3` shows the full request and answer of entry 3.
@@ -110,13 +114,19 @@ line). Opened in a browser, it shows the first screen with the control that was 
 brings up the next screen, the way the app went, and each step lists the requests it set off and how they were
 answered. The last screen is the one the flow reached. Typed passwords, card numbers and codes appear as `••••`.
 
+- **Each screen is the real page, not a screenshot.** Its DOM and styles are captured and every reference
+  (stylesheet, image, font, child frame) is inlined, so the screen renders and can be scrolled and poked at with the
+  file offline. A screen that could not be serialized falls back to a screenshot of the viewport. Because the whole
+  page is embedded, a heavy page makes a large file (tens of MB for a few screens of a style-heavy app).
 - **When the user asked to see what comes next** ("show me the screen after paying"), this file is the answer to
   hand over: name it, `pilot sim off --name "after payment"`, and give them the path. `pilot sim walkthrough NAME`
   writes it without ending the simulation (later steps go into the file `sim off` writes).
 - Only what pilot does is kept: not clicks made by hand in the browser, not `hover`, not the clicks of
-  `explore --writes` or `pilot flow part`. Each screen is the visible part of the page, as a screenshot.
-- It holds screenshots of a signed-in page: private, like any capture. `--no-walkthrough` (on `sim on` or `sim off`)
-  skips it.
+  `explore --writes` or `pilot flow part`.
+- It holds the signed-in page's own HTML: private, like any capture. A value typed into a field that looks like a
+  password, card, security code, SSN, government ID, PIN, account or routing number, secret or token is blanked in
+  the embedded page as well as in the step label; other prefilled content is embedded as it stood.
+  `--no-walkthrough` (on `sim on` or `sim off`) skips the file.
 
 ## A form that ends in a submit: capture it part by part
 

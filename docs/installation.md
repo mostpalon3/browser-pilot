@@ -247,7 +247,7 @@ Browser Pilot works without configuration. These are the files and settings that
 | `<repository>/extension/pilot.config.json` | The copy of port and key that the extension reads, in a script install. Ignored by git. Rewritten by any `pilot` command when it differs from the config. |
 | `~/.browser-pilot/extension/` | In a plugin install: the copy of the extension the browser loads, with its `pilot.config.json`. Any `pilot` command refreshes the files from the installed plugin version. |
 | `<project>/.pilot/context/context.json` | What pilot saved about that project for later sessions: notes, known controls, a log. See [Saved context](user-guide.md#saved-context-picking-up-where-the-last-session-stopped). |
-| `~/Downloads/pilot/` | The walkthroughs `pilot sim off` writes: one HTML file per simulated flow, with screenshots of the page. Created when the first one is written. |
+| `~/Downloads/pilot/` | The walkthroughs `pilot sim off` writes: one self-contained HTML file per simulated flow, each screen the page's own HTML inlined (a screen that could not be serialized falls back to a screenshot). Created when the first one is written. |
 | `<project>/.pilot/qa/` | The reports of `pilot qa`: `QA.md`, `qa.json` and the screenshots of each run. |
 | `<project>/.pilot/rl/` | What `pilot rl` writes: recorded tasks with their graders and screens (`tasks/`), replay runs (`runs/`), reports (`reports/`), seed data (`seed/`), exported training data (`datasets/`). |
 | `~/.browser-pilot/contexts.json`, `~/.browser-pilot/context/` | The list of projects that have saved context; the store used outside a project. |

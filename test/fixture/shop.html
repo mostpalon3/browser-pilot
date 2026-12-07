@@ -55,5 +55,7 @@ const KINDS = ['CARD', 'BANK_ACCOUNT'];
 const listable = (m) => KINDS.includes(m.accountType);
 // A price quote: a read sent as POST, to another origin (so a CORS preflight goes first), at a long address.
 window.quote = () => fetch('http://localhost:' + location.port + '/api/members/' + 'm'.repeat(80) + '+11+1/quotes/estimate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"items":1}' }).then((r) => r.status);
+// A save whose answer the page formats as text (an HTML snippet with {0} in it), as some server-rendered apps do.
+window.notice = () => fetch('/api/notice', { method: 'POST', body: 'x=1' }).then((r) => r.json()).then((t) => t.replace('{0}', 'ok')).then(() => 'formatted', () => 'broke');
 addEventListener('message', (e) => { if (e.data && e.data.frameDone) $('result').insertAdjacentHTML('beforeend', '<p class="frame">Provider answered ' + e.data.frameDone + '</p>'); });
 </script></body></html>

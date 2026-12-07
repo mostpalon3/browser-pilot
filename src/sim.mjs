@@ -27,6 +27,22 @@ const midShort = (s, n) => (s.length > n ? s.slice(0, Math.ceil(n * 0.4)) + '…
 // The browser's own content blocker (an ad blocker, Brave Shields) refused a resource: not something the answer caused.
 const BLOCKED = /net::ERR_BLOCKED_BY_CLIENT/;
 const NETERR = /\bNetwork ?Error\b|Failed to fetch|NetworkError when attempting|net::ERR_[A-Z_]+/;
+// A text or list method the page called on an answer it got as a JSON object: it wanted text (or a list) there, so the
+// method is not a missing field. `answer.replace(…)` on `{}` is traced as the read `replace`.
+const TEXT_METHOD = /^(replace|replaceAll|split|trim|trimStart|trimEnd|indexOf|lastIndexOf|toLowerCase|toUpperCase|substring|substr|startsWith|endsWith|charAt|charCodeAt|match|matchAll|padStart|padEnd|normalize|localeCompare)$/;
+const LIST_METHOD = /^(map|forEach|filter|find|findIndex|some|every|reduce|flatMap|join)$/;
+/** The reads of an entry: fields found, fields missing, and places the page used as text or as a list. */
+function readsOf(e) {
+  const found = [], missing = [], shapes = [];
+  for (const [p, k] of Object.entries(e.reads || {})) {
+    if (k !== 'missing') { found.push(p); continue; }
+    const i = p.lastIndexOf('.'), last = p.slice(i + 1), at = i < 0 ? '' : p.slice(0, i);
+    const as = TEXT_METHOD.test(last) ? 'text' : LIST_METHOD.test(last) ? 'a list' : null;
+    if (!as) missing.push(p);
+    else if (!shapes.some((x) => x.at === at)) shapes.push({ at, as, m: last });
+  }
+  return { found, missing, shapes };
+}
 const one = (v) => String(v).split('\n')[0];
 
 /** Request bodies go into a log on disk: card numbers and the like never do. */
@@ -549,9 +565,11 @@ export class Sim {
     const what = e.method === 'WS' ? `${e.type} frame → ${midShort(e.url, 70)}` : `${e.method ? e.method + ' ' : ''}${e.host && e.host !== this.host ? e.host : ''}${full ? (e.path || '') : midShort(e.path || '', 90)}${e.op ? ` (${e.op})` : ''}`;
     const L = [`sim #${e.n}  ${what}${e.where && e.where !== 'page' ? `  [from ${/^[aeiou]/.test(e.where) ? 'an' : 'a'} ${e.where.replace('_', ' ')}]` : ''}`, `          ${e.action}${e.status ? ` → ${e.status}` : ''} · ${e.source}`];
     if (e.note) L.push(`          note: ${e.note}`);
-    const found = Object.entries(e.reads).filter(([, k]) => k !== 'missing').map(([p]) => p), missing = Object.entries(e.reads).filter(([, k]) => k === 'missing').map(([p]) => p);
+    const { found, missing, shapes } = readsOf(e);
     if (found.length) L.push(`          the page read: ${short(found.slice(0, 30).join(', '), 400)}`);
     if (missing.length) L.push(`          looked for, not in the answer: ${short(missing.slice(0, 30).join(', '), 400)}`);
+    for (const x of shapes) L.push(x.at ? `          the page used \`${x.at}\` as ${x.as} (it called .${x.m} on it): give it ${x.as === 'text' ? 'text' : 'a list'} there`
+      : `          the page used the answer as ${x.as}, not as a JSON object (it called .${x.m} on it): answer with ${x.as === 'text' ? 'text' : 'a JSON list'}, pilot sim rule '${e.method} ${(e.path || '').split('?')[0]}' --body ${x.as === 'text' ? "'…'" : "'[]'"}`);
     const err = e.action === 'refused by the server' ? [] : this.errorsAfter(e);
     if (err.length) L.push(...err.map((x) => `          page error right after: ${x}`));
     if (full) {
@@ -599,7 +617,7 @@ export class Sim {
     const L = ['# Simulated requests', '', 'These requests were answered inside the browser instead of by the server. Screens reached this way show how the client behaves **given these answers**; they are not proof of what the real server would send.',
       'Before building an API from an answer below, look at its source: `recorded` is the server\'s own data, `sibling`/`selection` have the right fields with borrowed values, `echo`/`empty` are placeholders.', '',
       '| # | request | outcome | source | the page read | looked for, missing |', '|---|---|---|---|---|---|',
-      ...this.log.map((e) => `| ${e.n} | \`${e.method} ${short((e.path || e.url || '').replace(/\|/g, '/'), 60)}\`${e.op ? ' ' + e.op : ''} | ${e.action}${e.status ? ' → ' + e.status : ''} | ${(e.source || '').replace(/\|/g, '/')}${e.grade ? ` (**${grade[e.grade] || e.grade}**)` : ''} | ${Object.entries(e.reads).filter(([, k]) => k !== 'missing').map(([p]) => '`' + p + '`').slice(0, 14).join(' ')} | ${Object.entries(e.reads).filter(([, k]) => k === 'missing').map(([p]) => '`' + p + '`').slice(0, 14).join(' ')} |`), ''];
+      ...this.log.map((e) => `| ${e.n} | \`${e.method} ${short((e.path || e.url || '').replace(/\|/g, '/'), 60)}\`${e.op ? ' ' + e.op : ''} | ${e.action}${e.status ? ' → ' + e.status : ''} | ${(e.source || '').replace(/\|/g, '/')}${e.grade ? ` (**${grade[e.grade] || e.grade}**)` : ''} | ${Object.entries(e.reads).filter(([, k]) => k !== 'missing').map(([p]) => '`' + p + '`').slice(0, 14).join(' ')} | ${(() => { const r = readsOf(e); return [...r.missing.map((p) => '`' + p + '`').slice(0, 14), ...r.shapes.map((x) => `${x.at ? '`' + x.at + '`' : 'the answer'} as ${x.as} (.${x.m})`)].join(' '); })()} |`), ''];
     if (this.rules.length) L.push('## Rules in force', '', 'Replay them with `pilot sim on --rules ' + path.join(path.basename(dir), 'rules.json') + '`, or one by one:', '', '```bash', ...this.rules.map((r) => this.ruleText(r)), '```', '');
     L.push('Full requests and answers: `log.json`.', '');
     fs.writeFileSync(path.join(dir, 'SIM.md'), L.join('\n'));

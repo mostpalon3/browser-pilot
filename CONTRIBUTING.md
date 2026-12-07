@@ -85,10 +85,12 @@ non-`GET` request and every WebSocket frame it receives, and the script asserts 
 this script passes, and a new way for data to leave a page needs a new check in it. It also covers what keeps
 the simulation on its tab and its answers reaching the page: a cross-origin request answered by a rule (its CORS
 preflight left alone), commands staying on the simulated tab while another tab is in front, and storage after a
-request let through with `--send-to-server`. Its last section is the test of the walkthrough: a card number typed
-during the flow must not be in the file, and the file is opened in the test browser and clicked through to the
-screen the flow ended on. A change to `src/walkthrough.mjs`, or to the `walkStep` calls in `src/control.mjs`, is
-not done until it passes.
+request let through with `--send-to-server`. Its last section is the test of the walkthrough: each screen is embedded
+as the page's own HTML rather than an image, a card number typed during the flow must not be in the file, and the file
+is opened in the test browser and clicked through to the screen the flow ended on. A change to `src/walkthrough.mjs`,
+`src/snapshot.mjs`, or to the `walkStep` calls in `src/control.mjs`, is not done until it passes. The fixture page has
+no external references, so the inlining of a real page's stylesheets, images and fonts in `src/snapshot.mjs` is checked
+by hand (see "Not yet exercised" in `docs/limitations.md`).
 
 `test/qa.sh` is the test of `pilot qa`. Its fixture page (`test/fixture/qa/bad.html`) has one of each defect the
 sweep looks for, and the script checks each is found, by kind and element, at the right width; the clean page next

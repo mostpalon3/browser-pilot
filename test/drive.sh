@@ -57,6 +57,7 @@ out=$("$PILOT" resize 390 800 2>&1);                        check "resize lays t
 "$PILOT" resize reset >/dev/null 2>&1
 out=$("$PILOT" shot -o shot.png 2>&1);                      check "shot -o writes where asked"                     "$(ls shot.png 2>&1)" '^shot.png$'
 out=$("$PILOT" text --tab 99999999 2>&1 || true);           check "a tab id that does not exist is an error"       "$out" 'No tab matches'
+out=$("$PILOT" click "#gated" 2>&1);                        check "a link the page's own handler stops is said so, with where it leads" "$out" "the page's own click handler stopped this link \\(it leads to http://(localhost|127\\.0\\.0\\.1):[0-9]+/step/5"
 out=$("$PILOT" click "#away" 2>&1);                         check "leaving for another site is said loudly"        "$out" 'WARNING: this tab LEFT'
 "$PILOT" back >/dev/null 2>&1
 out=$("$PILOT" click "#acct" 2>&1 && "$PILOT" state save nokit 2>&1 || true); check "state save needs a kit"       "$out" 'Not a clone kit'

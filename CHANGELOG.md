@@ -11,6 +11,29 @@ the browser's extensions page in every profile.
 
 ### Changed
 
+- **The simulation walkthrough embeds each screen as the real page, not a screenshot.** `pilot sim off` and
+  `pilot sim walkthrough` still write one self-contained, offline HTML file to click through, but each screen is now
+  the page's own HTML: its DOM and styles are serialized and every reference (stylesheet, image, font, child frame)
+  is fetched through the user's own browser session and inlined as a data URI (new `src/snapshot.mjs`), so a screen
+  renders and can be scrolled and poked at, not just looked at. A screen that could not be serialized falls back to a
+  screenshot of the viewport. Secret handling is widened and now applies to the embedded page as well as the step
+  label: a value typed into a field that looks like a password, card, security code, SSN, government ID, tax ID,
+  national ID, passport, licence, PIN, IBAN, account or routing number, secret or token — and any value of 12+ digits —
+  is blanked. Because the whole page is embedded, a style-heavy app makes a large file. The fixture-based part of
+  `test/sim.sh` covers the new format; a real application's resource inlining is exercised by hand (see
+  `docs/limitations.md` → "Not yet exercised"). Tested in `test/sim.sh`.
+- **`pilot sim` says when the page wanted text or a list, not JSON.** When the page called a text method (`.replace`,
+  `.split`, `.trim` …) or a list method (`.map`, `.forEach` …) on a simulated answer it got as a JSON object, the report
+  used to list the method as a missing field (`looked for, not in the answer: replace`). It now says
+  `the page used the answer as text, not as a JSON object (it called .replace on it): answer with text, pilot sim rule
+  'POST /path' --body '…'` (for a field inside the answer: `the page used \`notice\` as text …`), and leaves the method
+  out of the missing fields; `SIM.md` does the same. Found on a server-rendered application form whose save answers
+  with an HTML snippet. Tested in `test/sim.sh`.
+- **A link the page's own click handler stops is named.** A click on a real link that the page cancelled (a step menu
+  that only works when it is opened, a "save first" guard) used to report only `nothing visible changed`. It now adds
+  `the page's own click handler stopped this link (it leads to URL; \`pilot goto\` opens that address)`, also when the
+  click changed something else on the page. Tested in `test/drive.sh`.
+
 - **Installing from GitHub has been tried.** `claude plugin marketplace add mostpalon3/browser-pilot` and
   `claude plugin install pilot@browser-pilot` installed 0.5.0 with its seven skills in a throwaway Claude Code 2.1.337
   configuration, and its `pilot` ran; `docs/limitations.md` says so and keeps setup from that install as not exercised.

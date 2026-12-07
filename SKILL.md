@@ -291,7 +291,8 @@ unless `pilot dialog accept [TEXT]` was given first, and each is reported in the
 `WARNING` line: read it, because every later command acts there.
 
 Actions answer with what they changed: `appeared: div 240×180 at 1078,50 · "Practo Profile …"`, `new text`,
-`gone`, or `nothing visible changed`. That makes one command enough to learn what a control does. A state opened this way is saved with
+`gone`, or `nothing visible changed` (with `the page's own click handler stopped this link (it leads to URL …)` when the
+page cancelled a real link: a step menu that only works when opened, a "save first" guard). That makes one command enough to learn what a control does. A state opened this way is saved with
 `pilot state save KIT NAME`: it records the action as the state's trigger, so the scaffold mounts and wires it (for
 a state several actions deep: `pilot state mark`, the actions, `pilot state save`). Do the same
 action on the original and on the rebuild (`--tab localhost`) and compare the two answers. Prefer this over a

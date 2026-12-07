@@ -34,7 +34,8 @@ Do not include data captured from a real account in a report.
 - A command given without `--tab` that acts on another tab after the target tab was closed, while the same daemon
   runs and before `pilot use`, `pilot open` or `pilot sim on` named a new one.
 - Secrets written to a kit, a log or a simulation record that the documentation says are redacted, and a value
-  typed into a password, card or code field that appears in the text of a walkthrough file.
+  typed into a field that looks like a password, card, security code, PIN, SSN, government ID, account or routing
+  number, secret or token that appears in a walkthrough file, in either the embedded page or a step label.
 - A link that `pilot qa` fetches although its address or text is one the documentation says is never fetched.
 - A request that changes data leaving a tab during `pilot flow part`, `pilot flow try`, `pilot flow end` (started
   without `--live`) or `pilot flow check`, and a password field's value written into a flow spec.

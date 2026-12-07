@@ -86,8 +86,10 @@ SIMULATE (screens that cannot be reached for real: after a payment or submit, be
   pilot sim variants SITE|KIT      each route's loading / empty / error state  ·  pilot explore KIT --writes
   pilot sim off [--keep|--restore] back to the live app (storage restored, tab reloaded). Everything done under the
                                    simulation is also written as ONE HTML file to click through, like the app itself:
-                                   every action with the screen it was taken on and the requests it set off, typed
-                                   secrets hidden, into ~/Downloads/pilot/.  --name NAME  --no-walkthrough
+                                   each screen is the real page (its HTML and styles inlined, so it renders offline and
+                                   can be scrolled and poked at; a screen that cannot be serialized falls back to a
+                                   screenshot), with the requests each action set off and typed secrets hidden, into
+                                   ~/Downloads/pilot/.  --name NAME  --no-walkthrough
   pilot sim walkthrough [NAME]     write that file now; the simulation stays on (--out FILE|DIR)
 
 QA (check a page of the app in this codebase, measure what is wrong, prove each fix)

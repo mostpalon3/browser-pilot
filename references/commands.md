@@ -108,7 +108,7 @@ forgotten the first time it fails.
 | `  --no-shim` `--no-trace` `--ws pass` `--no-restore` `--ttl MIN` | No in-page part at all / no read tracing / let socket frames through / leave browser storage alone at the end / idle limit (default 60). |
 | `  --no-walkthrough` | Do not keep the steps for the walkthrough file (below). |
 | `pilot sim off [--keep\|--restore] [--name NAME] [--no-walkthrough]` | End it: write the walkthrough (below), go back to the address the simulation began on if the page left its site, put back localStorage, sessionStorage and deleted cookies, reload the tab onto the live app, write `SIM.md`, and give back the target (the tab pinned before `sim on`, else the active tab). After a `--send-to-server` rule has sent something, storage is left as it is; `--restore` puts it back anyway, for when what was sent only read. `--keep` leaves the simulated screen up; the page then refuses writes until reloaded. |
-| `pilot sim status` / `pilot sim log [N] [--all] [--json]` | What is covered and counted / each held or changed request with its source, the fields the page read or missed, and page errors right after. `N`: the full request and answer of one entry, with the full address (`--json`: that entry as JSON). Errors from the browser's own content blocker (`net::ERR_BLOCKED_BY_CLIENT`) are not counted as page errors. A network failure (`Network Error`, `Failed to fetch`, `net::ERR_…`) after an answer that arrived (2xx or 3xx, with no CORS complaint) is marked `(a network failure, not this answer: …)`, naming the request the content blocker stopped then when there is one. |
+| `pilot sim status` / `pilot sim log [N] [--all] [--json]` | What is covered and counted / each held or changed request with its source, the fields the page read or missed (a text or list method the page called on a JSON answer is reported as `the page used the answer as text` / `as a list`, with the rule to give), and page errors right after. `N`: the full request and answer of one entry, with the full address (`--json`: that entry as JSON). Errors from the browser's own content blocker (`net::ERR_BLOCKED_BY_CLIENT`) are not counted as page errors. A network failure (`Network Error`, `Failed to fetch`, `net::ERR_…`) after an answer that arrived (2xx or 3xx, with no CORS complaint) is marked `(a network failure, not this answer: …)`, naming the request the content blocker stopped then when there is one. |
 | `pilot sim rule 'MATCH' …` | Shape answers. MATCH: `POST /api/pay`, `/api/orders/*`, a full URL with `*`, `op:GraphQLName`, `re:REGEX`, any of them after a method (`POST re:/orders$`). Later rules win. A CORS preflight (`OPTIONS`) is matched only by a rule that names `OPTIONS`; otherwise it passes untouched. |
 | `  --status N` `--body JSON\|@FILE` `--from-call FILE` `--echo` | Answer here: a status, a body (may use `$id $uuid $int $now $req.a.b $path.-1`), a recorded call from a kit's `api/calls/`, or the request body plus an id. |
 | `  --set a.b=V` `--del a.b` `--empty [a.b]` `--merge JSON` | Change the answer: the automatic one for a write, the server's own for a read. `--set` and `--del` repeat; `items[].x` reaches every element. |
@@ -125,16 +125,20 @@ forgotten the first time it fails.
 | `pilot site add SITE --current [--as /route]` | Add the screen showing in the tab, as it stands, as a route of a site capture. |
 
 **The walkthrough.** While the simulation is on, every `click`, `type`, `fill`, `select`, `check`, `uncheck`,
-`press`, `upload`, `drag`, `goto`, `back`, `forward` and `reload` on the tab is kept as a step: a screenshot of the
-visible part of the page just before it, the box of the control it acted on, and the requests it set off. `sim off`
-and `sim walkthrough` write the steps, plus the screen showing at that moment as the last one, as one self-contained
-HTML file (no network, works offline). Opened in a browser it shows step 1 with its control highlighted; clicking the
-control, or `→`, shows the next screen; the side panel lists the steps and each step's requests (method, path, how
-it was answered, its source). A value typed into a field whose type, name or label says password, card, security
-code, expiry, one-time code, PIN, social security, IBAN, account or routing number, secret or token, and any value
-made only of 12 or more digits, spaces and dashes, is written as `••••`. The screenshots show the page as it was: the file is as private
-as any capture. Not kept: actions done by hand in the browser, `hover`, and the clicks of `explore --writes` and
-`pilot flow part`.
+`press`, `upload`, `drag`, `goto`, `back`, `forward` and `reload` on the tab is kept as a step: the screen just
+before it, the box of the control it acted on, and the requests it set off. `sim off` and `sim walkthrough` write the
+steps, plus the screen showing at that moment as the last one, as one self-contained HTML file (no network, works
+offline). Each screen is the real page: its DOM and styles are captured and every reference (stylesheet, image, font,
+child frame) is inlined, so the screen renders and can be scrolled and poked at; a screen that could not be serialized
+falls back to a screenshot of the viewport. Embedding the whole page makes the file large for a style-heavy app (tens
+of MB for a few screens). Opened in a browser it shows step 1 with its control highlighted; clicking the control, or
+`→`, shows the next screen; the side panel lists the steps and each step's requests (method, path, how it was
+answered, its source). A value typed into a field whose type, name or label says password, card, security code,
+expiry, one-time code, PIN, SSN or social security, government ID, tax ID, national ID, passport, licence, IBAN,
+account or routing number, secret or token, and any value made only of 12 or more digits, spaces and dashes, is
+blanked in the embedded page and written as `••••` in the step label. The page's own prefilled content is embedded as
+it stood: the file is as private as any capture. Not kept: actions done by hand in the browser, `hover`, and the
+clicks of `explore --writes` and `pilot flow part`.
 
 ## QA: measure what is wrong with a page
 
@@ -291,7 +295,7 @@ the extension is reloaded, and the tabs then count as the user's.
 | `pilot goto URL`, `back`, `forward`, `reload` | Navigation in the target tab. |
 | `pilot snap [--viewport] [--max N] [--all]` | Roles, names, values and text with refs. The content of an `<iframe>` of the page's own origin is listed under its `iframe` line with refs of its own, and its controls are found by the same locators; a frame of another site is one line that says where it is on screen (`on screen at 100,200 300×160`), followed by what it holds, read through DevTools: `frame of another site URL on screen at X,Y`, its text (200 characters) and up to 30 visible controls with their place on the page's screen (`button "Connect" at 180,240`), for `click --at` / `type --at` / `scroll --at` (up to four frames; not a frame inside such a frame). When a layer covers most of the page (an open dialog's backdrop, a drawer, a cookie wall) and sits over controls that are not part of it, a `covered by eN div over 100% of the page` line under the header says so: what is listed behind it cannot be clicked until it is closed, and a click on it is refused with the layer named. Content inside a **closed** shadow root, which no script on the page can see, is read through the DevTools protocol and listed after the snapshot (`closed shadow root in x-wizard …`): its texts, and its controls with their place on screen (`button "Next" at 120,245`), to use with `pilot click --at` / `type --at` (up to six such roots, 30 lines each). |
 | `pilot snap --diff` | Only what is new (`+`), changed (`~`) or gone (`-`) since the last snapshot of this tab. The whole page is shown instead when it is a new page, or when the diff would be longer than the page. |
-| `pilot click REF [--double] [--right]`, `hover REF` | Real mouse input at the element. Waits for the element to appear (`--timeout MS`, default 5000). Reports if it is covered, where the page ended up, and what the action changed on screen (`appeared: …`, `new text`, `gone`, or `nothing visible changed`). |
+| `pilot click REF [--double] [--right]`, `hover REF` | Real mouse input at the element. Waits for the element to appear (`--timeout MS`, default 5000). Reports if it is covered, where the page ended up, and what the action changed on screen (`appeared: …`, `new text`, `gone`, or `nothing visible changed`). A real link that the page's own click handler cancelled is named, with where it leads: `the page's own click handler stopped this link (it leads to URL; \`pilot goto\` opens that address)`. |
 | `pilot fill REF TEXT`, `pilot check REF`, `pilot uncheck REF` | Replace a field's value; set a checkbox, radio or ARIA switch (a no-op when it already is). A date, time, month, week, colour or slider field is not typed into: its value is set directly (`pilot fill label="Start date" 2027-03-15`, `pilot fill role=slider 5`) and the page gets the `input` and `change` events. A value the field does not take is refused with the form it takes, and the field is left as it was. |
 | `pilot find TEXT [--role ROLE]` | The lines of a full snapshot that contain TEXT (any case): refs of the page and its same-site frames, and the controls of closed shadow roots and of frames of other sites with their place. `--role button` keeps only that role. Each line with a ref also gives where the element is now (`at 140,46`, `off screen`, or `hidden: not on screen now`), without scrolling, so several that say the same can be told apart. When nothing contains TEXT as typed, it tries again with letters and digits only (`order #10521` finds `order 10521`) and says so. Its refs count as the latest snapshot of the tab. Says so when nothing contains TEXT. |
 | `pilot click --at X,Y [--double] [--right]`, `pilot hover --at X,Y`, `pilot type --at X,Y TEXT [--enter]` | Act at a point of the viewport instead of on an element: X,Y are CSS pixels from the top-left corner, the same as a pixel of `pilot shot` (without `--full`). This reaches inside a frame of another site, which cannot be read; the output says when the point is in one, and changes in there are only seen in a screenshot. `type --at` clicks the point, then types into whatever has focus. A point outside the viewport, negative ones included (an element scrolled out of sight), is refused with the advice to scroll and take the place again. Under `pilot sim`, what `type --at` types into another site's frame is hidden in the walkthrough. |
@@ -332,8 +336,8 @@ Every drive command also reports what the page set off besides changing itself:
 
 ## Files and safety
 
-- `~/Downloads/pilot/`: the walkthroughs `pilot sim off` and `pilot sim walkthrough` write (screenshots of the page;
-  private). `.pilot/qa/`: the reports of `pilot qa`.
+- `~/Downloads/pilot/`: the walkthroughs `pilot sim off` and `pilot sim walkthrough` write (each screen is the
+  signed-in page's own HTML, inlined; private). `.pilot/qa/`: the reports of `pilot qa`.
 - `~/.browser-pilot/config.json`: port and pairing key (mode 600). `daemon.log` next to it. In a plugin install the
   extension the browser loads is the copy in `~/.browser-pilot/extension/`, with the key in its `pilot.config.json`.
 - Which tabs are pilot's own, and which tab is pinned, is kept in the extension's session storage: tab ids only, gone

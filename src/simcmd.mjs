@@ -142,7 +142,7 @@ async function off(ctx) {
 function walkLine(w) {
   if (!w) return 'walkthrough  not written: no action was taken under the simulation';
   if (w.error) return `walkthrough  NOT written: ${w.error}`;
-  return `walkthrough  ${w.file}\n             ${w.steps} step${w.steps === 1 ? '' : 's'}, ${w.screens} screens, ${(w.bytes / 1048576).toFixed(1)} MB. Open it in a browser and click the highlighted control to go on. It holds screenshots of this page: keep it private.`;
+  return `walkthrough  ${w.file}\n             ${w.steps} step${w.steps === 1 ? '' : 's'}, ${w.screens} screens, ${(w.bytes / 1048576).toFixed(1)} MB. Open it in a browser and click the highlighted control to go on. Each screen is this page's own HTML, inlined: keep it private.`;
 }
 
 async function logCmd(ctx, s) {

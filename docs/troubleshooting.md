@@ -241,6 +241,13 @@ DevTools and lists it after the snapshot as `closed shadow root in …`, with it
 with `pilot click --at X,Y`. If nothing is listed either, it may be drawn on a canvas or be inside a frame of
 another site (`pilot shot`, then `click --at`).
 
+### A click reports `the page's own click handler stopped this link`
+
+The link has a real address, but the page's script cancelled the click: a step menu whose links only work while the
+menu is expanded, a guard that wants the current step saved first, or a link reserved for a later state. pilot
+names the address the link leads to. Do what the page wants first (open the menu, save), or open the address with
+`pilot goto URL` when going there directly is what you meant; the server may still send you back.
+
 ### `… is behind eN div, a layer over N% of the page`
 
 Something covers most of the page: an open dialog's backdrop, a drawer, a cookie banner over everything. The
@@ -402,6 +409,15 @@ The answer did not contain what the client expects. Read the `looked for, not in
 use `pilot sim values FIELD` to see what the site's code compares the field with, and shape the answer with
 `pilot sim rule`. See [User guide](user-guide.md#when-the-page-does-not-move-on).
 
+### `the page used the answer as text, not as a JSON object (it called .replace on it)`
+
+The page treats the answer of that request as a string: many server-rendered apps answer a save with an HTML snippet
+that the page writes into a notice box. The simulation's placeholder is a JSON object, so the page breaks
+(`page error right after: … .replace is not a function`). Answer with text:
+`pilot sim rule 'POST /path' --body '…'`, then repeat the action. When the client code does not show what the text
+normally says, a single space (`--body ' '`) is the least that invents nothing. `as a list` means a JSON array:
+`--body '[]'`.
+
 ### `pilot reload` prints `NOT reloaded`
 
 The current address carries an identifier that a simulated answer invented, so a real reload would send it to the
@@ -454,6 +470,18 @@ keep a long simulation signed in, answer the renewal with a recorded one: `pilot
   were lost with it. Start again and end with `pilot sim off`.
 - `walkthrough  NOT written: …` gives the reason, usually a folder that cannot be written; set
   `BROWSER_PILOT_DOWNLOADS` to another folder.
+
+### The walkthrough file is very large
+
+Each screen embeds the whole page — its HTML with every stylesheet, image and font inlined — so a style-heavy app
+makes a big file (the `walkthrough` line prints the size in MB). This is expected; the file is meant to be a complete,
+offline copy of each screen. To keep it small, record fewer steps, or split a long flow with
+`pilot sim walkthrough NAME` at points along the way.
+
+### A screen in the walkthrough is a flat image, not the real page
+
+That screen could not be serialized (for example it was mid-navigation when the step was taken), so it fell back to a
+screenshot of the viewport. Take the step again once the page has settled (`pilot wait idle`), or re-record that step.
 
 ## RL environment
 
